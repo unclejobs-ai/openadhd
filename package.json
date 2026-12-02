@@ -1,0 +1,16 @@
+{
+  "name": "keel-harness",
+  "version": "0.1.0",
+  "description": "Keep product builds on course — a philosophy-first harness for coding agents.",
+  "type": "module",
+  "bin": {
+    "keel": "core/keel.mjs"
+  },
+  "scripts": {
+    "test": "node --test core/keel.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,13 @@
+{
+  "name": "keel",
+  "owner": {
+    "name": "UncleJobs"
+  },
+  "plugins": [
+    {
+      "name": "keel",
+      "source": "./",
+      "description": "Keel — stay on course while building a product."
+    }
+  ]
+}

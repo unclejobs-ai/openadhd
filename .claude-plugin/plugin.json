@@ -1,0 +1,9 @@
+{
+  "name": "keel",
+  "version": "0.1.0",
+  "description": "Keep product builds on course: north star, stage gates, scope budget, decision receipts, last-mile shipping, and guards for irreversible and heavy commands.",
+  "author": {
+    "name": "UncleJobs"
+  },
+  "license": "MIT"
+}
