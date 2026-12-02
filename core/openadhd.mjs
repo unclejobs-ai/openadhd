@@ -536,7 +536,10 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd() } 
           return { block: `openadhd(되돌릴 수 없는 명령: ${hit.d.what}) — 먼저 대상을 보여 주세요(ls, git log, git status, SELECT count 등). 그다음 같은 명령 끝에 \`# openadhd:confirmed ${target || "<대상>"}\`처럼 지울 대상을 그대로 적어 다시 실행하세요. 확인 표시는 그 대상에만 적용됩니다.` };
         }
       }
-      if (HEAVY.some((re) => re.test(cmd)) && !/\badhd(\.mjs)?\s+heavy\s+run\b/.test(cmd)) {
+      // Only segments that actually start a heavy program count; grep/ps/echo that merely mention one don't.
+      const READ_ONLY_HEAD = /^\s*(sudo\s+)?(grep|rg|pgrep|pkill|ps|ls|cat|echo|printf|head|tail|sed|awk|which|man|wc|less|kill)\b/;
+      const heavySeg = segments(cmd).parts.some((seg) => !READ_ONLY_HEAD.test(seg) && HEAVY.some((re) => re.test(seg)));
+      if (heavySeg && !/\b(open)?adhd(\.mjs)?\s+heavy\s+run\b/.test(cmd)) {
         const live = runningHeavy();
         if (live) {
           logEvent(root, { rule: "heavy-block" });

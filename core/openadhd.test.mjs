@@ -138,6 +138,13 @@ test("hook protocol: compass only at start and on change; deny shape", () => {
   assert.equal(b.hookSpecificOutput.permissionDecision, "deny");
 });
 
+test("read-only mentions are not heavy; the openadhd wrapper is allowed", () => {
+  const d = repo();
+  assert.deepEqual(bash(d, "pgrep -fl ghidra | head"), {});
+  assert.deepEqual(bash(d, "ps aux | grep xcodebuild"), {});
+  assert.ok(!bash(d, "openadhd heavy run -- pnpm build").block);
+});
+
 test("heavy lock is atomic and detects stale owners", () => {
   const dir = path.join(os.homedir(), ".openadhd", "heavy.lock.d");
   if (fs.existsSync(dir)) return; // a real heavy job is running; don't touch it
