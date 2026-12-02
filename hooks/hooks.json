@@ -1,5 +1,5 @@
 {
-  "description": "Keel: compass on every prompt, guards on irreversible and heavy commands, scope warnings, stop reminders.",
+  "description": "Keel: compass at start and on change, guards on irreversible and heavy commands, scope warnings, stop reminders.",
   "hooks": {
     "SessionStart": [
       {
@@ -25,7 +25,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|Write|Edit|MultiEdit",
+        "matcher": "Bash|PowerShell|Monitor|Write|Edit|NotebookEdit",
         "hooks": [
           {
             "type": "command",
@@ -37,7 +37,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash|Write|Edit|MultiEdit",
+        "matcher": "Write|Edit|NotebookEdit|Bash",
         "hooks": [
           {
             "type": "command",

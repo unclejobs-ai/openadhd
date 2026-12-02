@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 // Keel core: one dependency-free file shared by the CLI and every agent adapter.
-// Fail-open by design: any internal error lets the agent continue.
+// Fail-open by design: an internal error never stops the agent.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 export const STAGES = ["frame", "prove", "ship", "learn", "grow"];
-const STAGE_KO = { frame: "정하기", prove: "증명", ship: "출시", learn: "배우기", grow: "키우기" };
-const DEFAULT_BUDGET = 3;
+const STAGE_KO = { frame: "정하기", prove: "증명", ship: "출시", learn: "배우기", grow: "키우기", stopped: "멈춤" };
+const DEFAULT_BUDGET = 1; // active build bets; more ideas wait in the queue
+const QUEUE_MAX = 2;
+const DEFAULT_BET_WEEKS = 2;
+const VERDICTS = ["continue", "narrow", "pivot", "stop"];
 
 // ---------- state ----------
 export function findRoot(start = process.cwd()) {
@@ -22,81 +25,82 @@ export function findRoot(start = process.cwd()) {
     dir = up;
   }
 }
-const statePath = (root) => path.join(root, ".keel", "keel.json");
+const kpath = (root, f) => path.join(root, ".keel", f);
 export function load(root) {
-  return JSON.parse(fs.readFileSync(statePath(root), "utf8"));
+  return JSON.parse(fs.readFileSync(kpath(root, "keel.json"), "utf8"));
 }
 function save(root, s) {
-  fs.writeFileSync(statePath(root), JSON.stringify(s, null, 2) + "\n");
+  fs.writeFileSync(kpath(root, "keel.json"), JSON.stringify(s, null, 2) + "\n");
 }
 export function isOff(root) {
   if (process.env.KEEL_OFF === "1") return true;
   if (fs.existsSync(path.join(os.homedir(), ".keel", "off"))) return true;
-  return !!root && fs.existsSync(path.join(root, ".keel", "off"));
+  return !!root && fs.existsSync(kpath(root, "off"));
 }
-function appendJsonl(file, obj) {
-  fs.appendFileSync(file, JSON.stringify(obj) + "\n");
-}
+const appendJsonl = (file, obj) => fs.appendFileSync(file, JSON.stringify(obj) + "\n");
+const readJsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 const now = () => new Date().toISOString();
+const days = (ms) => ms / 86400000;
 
 export function init(dir, { name, northStar = "", stage = "frame" } = {}) {
   const root = path.resolve(dir);
-  const k = path.join(root, ".keel");
-  if (fs.existsSync(statePath(root))) return { root, created: false };
-  fs.mkdirSync(path.join(k, "runtime"), { recursive: true });
-  const s = {
-    version: 1,
+  if (fs.existsSync(kpath(root, "keel.json"))) return { root, created: false };
+  fs.mkdirSync(kpath(root, "runtime"), { recursive: true });
+  save(root, {
+    version: 2,
     name: name || path.basename(root),
     northStar: { who: "", pain: "", promise: "", sentence: northStar },
     nonGoals: [],
+    channel: "",
     stage,
     budget: DEFAULT_BUDGET,
     freezeInShip: true,
     bets: [],
     gates: {},
     createdAt: now(),
-  };
-  save(root, s);
-  fs.writeFileSync(path.join(k, "parking.md"), "# 주차장\n\n떠오른 아이디어를 여기 적고 원래 일로 돌아온다.\n\n");
-  fs.writeFileSync(path.join(k, "decisions.jsonl"), "");
-  fs.writeFileSync(path.join(k, ".gitignore"), "runtime/\noff\n");
+  });
+  fs.writeFileSync(kpath(root, "parking.md"), "# 주차장\n\n떠오른 아이디어를 여기 적고 원래 일로 돌아온다.\n\n");
+  for (const f of ["decisions.jsonl", "lessons.jsonl", "demos.jsonl"]) fs.writeFileSync(kpath(root, f), "");
+  fs.writeFileSync(kpath(root, "refs.md"), "# 레퍼런스 · 라이브러리 · 오픈소스\n\n| 이름 | 링크 | 왜 | 라이선스 | 최근 활동 | 확인한 날 |\n|---|---|---|---|---|---|\n");
+  fs.writeFileSync(kpath(root, ".gitignore"), "runtime/\noff\n");
   return { root, created: true };
 }
 
-// ---------- compass ----------
+// ---------- compass (facts, short) ----------
 export function compass(root) {
   const s = load(root);
-  const ns = s.northStar?.sentence || [s.northStar?.who, s.northStar?.pain, s.northStar?.promise].filter(Boolean).join(" / ");
+  const ns = s.northStar?.sentence || "";
   const active = s.bets.filter((b) => b.status === "active");
-  const lines = [
-    `[Keel] ${s.name} · 단계 ${STAGES.indexOf(s.stage)} ${STAGE_KO[s.stage] || s.stage} · 내기 ${active.length}/${s.budget}`,
-    `북극성: ${ns || "(아직 없음 — keel-frame 스킬로 먼저 정하세요)"}`,
-  ];
-  if (active.length) lines.push(`진행 중: ${active.map((b) => `${b.id} ${b.title}${b.paths?.length ? ` [${b.paths.join(", ")}]` : ""}`).join(" · ")}`);
-  if (s.nonGoals?.length) lines.push(`하지 않을 것: ${s.nonGoals.slice(0, 5).join(" · ")}`);
-  lines.push(stageHint(s.stage));
-  lines.push("새 아이디어는 `keel park`, 결정은 `keel decide`, 무거운 명령은 `keel heavy run --`.");
-  return lines.join("\n");
+  const queued = s.bets.filter((b) => b.status === "queued").length;
+  const parked = (fs.existsSync(kpath(root, "parking.md")) ? fs.readFileSync(kpath(root, "parking.md"), "utf8").match(/^- /gm) || [] : []).length;
+  const bet = active.map((b) => {
+    const left = b.due ? Math.ceil(days(new Date(b.due) - Date.now())) : null;
+    const due = left === null ? "" : left < 0 ? ` · 기한 ${-left}일 지남` : ` · ${left}일 남음`;
+    return `${b.id} ${b.title}${b.paths?.length ? ` (${b.paths.join(", ")})` : ""}${due}`;
+  }).join(" / ") || "없음";
+  return [
+    `Keel 상태 — ${s.name}: ${STAGES.indexOf(s.stage) >= 0 ? STAGES.indexOf(s.stage) + " " : ""}${STAGE_KO[s.stage] || s.stage} 단계. 북극성: ${ns || "아직 정하지 않음"}.`,
+    `진행 중인 내기: ${bet}. 대기 ${queued} · 주차장 ${parked}.${s.nonGoals?.length ? ` 하지 않기로 한 것: ${s.nonGoals.slice(0, 3).join(" · ")}.` : ""}`,
+  ].join("\n");
 }
-function stageHint(stage) {
-  return {
-    frame: "지금 할 일: 대상 · 고통 · 약속을 정하고 근거를 모은다. 코드는 아직 아니다.",
-    prove: "지금 할 일: 핵심 흐름 하나를 끝까지 잇고 한 사람에게 써 보게 한다. 화면을 늘리지 않는다.",
-    ship: "지금 할 일: 서명 · 결제 · 업데이트 · 자동 검사 · 오류 추적. 기능 동결 중 — 내기 밖에 새 파일을 만들지 않는다.",
-    learn: "지금 할 일: 지표 하나를 재고 사용자에게 듣는다. 지표와 무관한 기능은 주차장으로.",
-    grow: "지금 할 일: 한 번에 하나씩 넓힌다. 넓힐 때마다 결정 영수증.",
-  }[stage] || "";
+function compassHash(root) {
+  try { const st = fs.statSync(kpath(root, "keel.json")); return `${st.mtimeMs}:${st.size}`; } catch { return ""; }
 }
 
-// ---------- bets / parking / decisions ----------
-export function betAdd(root, title, paths = []) {
+// ---------- bets / parking / decisions / lessons / demos ----------
+export function betAdd(root, title, paths = [], weeks = DEFAULT_BET_WEEKS) {
   const s = load(root);
-  const active = s.bets.filter((b) => b.status === "active");
-  if (active.length >= s.budget) {
-    throw new Error(`범위 예산 초과: 진행 중인 내기 ${active.length}/${s.budget}. 하나를 끝내거나(keel bet done) 주차장에 두세요(keel park).`);
-  }
+  const active = s.bets.filter((b) => b.status === "active").length;
+  const queued = s.bets.filter((b) => b.status === "queued").length;
   const id = "B" + (s.bets.length + 1);
-  s.bets.push({ id, title, paths, status: "active", startedAt: now() });
+  const due = new Date(Date.now() + weeks * 7 * 86400000).toISOString();
+  if (active < s.budget) {
+    s.bets.push({ id, title, paths, status: "active", startedAt: now(), due, weeks });
+  } else if (queued < QUEUE_MAX) {
+    s.bets.push({ id, title, paths, status: "queued", queuedAt: now(), weeks });
+  } else {
+    throw new Error(`범위 예산 초과: 진행 ${active}/${s.budget}, 대기 ${queued}/${QUEUE_MAX}. 하나를 끝내거나(keel bet done) 접거나(keel bet drop) 주차장에 두세요(keel park).`);
+  }
   save(root, s);
   return id;
 }
@@ -106,15 +110,51 @@ export function betDone(root, id, status = "done") {
   if (!b) throw new Error(`내기 ${id}를 찾지 못했습니다.`);
   b.status = status;
   b.endedAt = now();
+  const next = s.bets.find((x) => x.status === "queued");
+  if (next && s.bets.filter((x) => x.status === "active").length < s.budget) {
+    next.status = "active"; next.startedAt = now();
+    next.due = new Date(Date.now() + (next.weeks || DEFAULT_BET_WEEKS) * 7 * 86400000).toISOString();
+  }
   save(root, s);
+  return next?.status === "active" ? next.id : null;
 }
 export function park(root, idea) {
-  fs.appendFileSync(path.join(root, ".keel", "parking.md"), `- ${now().slice(0, 10)} ${idea}\n`);
+  fs.appendFileSync(kpath(root, "parking.md"), `- ${now().slice(0, 10)} ${idea}\n`);
 }
 export function decide(root, d) {
   const rec = { at: now(), ...d };
-  appendJsonl(path.join(root, ".keel", "decisions.jsonl"), rec);
+  appendJsonl(kpath(root, "decisions.jsonl"), rec);
   return rec;
+}
+export function verdict(root, v, why) {
+  if (!VERDICTS.includes(v)) throw new Error("판정: continue(계속) | narrow(좁히기) | pivot(방향 바꾸기) | stop(멈추기)");
+  if (!why) throw new Error("--why가 필요합니다. 무엇을 보고 그렇게 판단했나요?");
+  const s = load(root);
+  decide(root, { question: `${s.stage} 단계 판정`, options: VERDICTS, chose: v, why, kind: "verdict" });
+  if (v === "stop") { s.stoppedFrom = s.stage; s.stage = "stopped"; }
+  if (v === "pivot") { s.pivots = (s.pivots || 0) + 1; s.stage = "frame"; }
+  save(root, s);
+  return s.stage;
+}
+export function lesson(root, mistake, rule) {
+  if (!mistake || !rule) throw new Error('keel lesson "<에이전트가 한 실수>" --rule "<다시 안 하게 하는 규칙>"');
+  appendJsonl(kpath(root, "lessons.jsonl"), { at: now(), mistake, rule });
+  // Harness engineering (Mitchell Hashimoto): every mistake becomes a line the agent reads at start.
+  const file = path.join(root, "AGENTS.md");
+  const start = "<!-- keel:lessons:start -->", end = "<!-- keel:lessons:end -->";
+  const all = readJsonl(kpath(root, "lessons.jsonl"));
+  const block = `${start}\n## Keel lessons (keel lesson으로만 추가)\n${all.map((l) => `- ${l.rule} — ${l.at.slice(0, 10)}: ${l.mistake}`).join("\n")}\n${end}`;
+  const cur = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  const next = cur.includes(start) ? cur.replace(new RegExp(`${start}[\\s\\S]*?${end}`), block) : (cur ? cur.trimEnd() + "\n\n" : "") + block + "\n";
+  fs.writeFileSync(file, next);
+  return all.length;
+}
+export function demo(root, what) {
+  appendJsonl(kpath(root, "demos.jsonl"), { at: now(), what });
+}
+function daysSinceDemo(root) {
+  const d = readJsonl(kpath(root, "demos.jsonl")).pop();
+  return d ? days(Date.now() - new Date(d.at)) : Infinity;
 }
 
 // ---------- repo check ----------
@@ -126,9 +166,12 @@ function git(root, args) {
   }
 }
 const lines = (t) => t.split("\n").filter(Boolean);
-const EXCLUDE = [":(exclude)**/node_modules/**", ":(exclude)**/dist/**", ":(exclude)**/*.lock", ":(exclude)**/package-lock.json", ":(exclude).keel/**"];
-// Shipped code only: notes, handoffs, docs, tests and fixtures may mention paths, IPs and blank IDs on purpose.
+const EXCLUDE = ["*/node_modules/*", "node_modules/*", "dist/*", "*/dist/*", "*.lock", "*package-lock.json", ".keel/*"].map((g) => ":(exclude)" + g);
+// Shipped code only: notes, docs, tests and fixtures may mention paths, IPs and blank IDs on purpose.
 const CODE_ONLY = [...EXCLUDE, ...["*.md", "*.txt", "*.css", "*.svg", "*.json", ".claude/*", ".codex/*", "docs/*", "design/*", "drivers/*", "*__tests__*", "test/*", "*/test/*", "tests/*", "*/tests/*", "Tests/*", "*/Tests/*", "e2e/*", "*/e2e/*", "*fixtures*", "*.test.*", "*.spec.*", "*_test.*", "*Tests.swift"].map((g) => ":(exclude)" + g)];
+const SECRET_RE = "(AKIA[0-9A-Z]{16}|sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9]{32,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|polar_(oat|pat|at)_[A-Za-z0-9]{20,}|sk_live_[A-Za-z0-9]{20,})";
+const isCode = (f) => /\.(ts|tsx|js|jsx|mjs|cjs|swift|rs|go|py|kt|java|rb|c|cc|cpp|vue|svelte)$/.test(f) && !/(^|\/)(node_modules|dist|build|vendor)\//.test(f);
+const isTest = (f) => /(^|\/)(tests?|__tests__|spec|Tests|e2e)\/|[._-](test|spec)\.|Tests?\.swift$|_test\.(go|py|rs)$/.test(f);
 
 export function check(root) {
   const r = { root, items: [] };
@@ -138,45 +181,60 @@ export function check(root) {
   try { s = load(root); } catch {}
 
   if (s) {
-    const ns = s.northStar?.sentence || "";
-    add("northStar", ns ? "ok" : "fail", "북극성 한 문장", ns || "keel-frame으로 정하세요");
+    add("northStar", s.northStar?.sentence ? "ok" : "fail", "북극성 한 문장", s.northStar?.sentence || "keel-frame으로 정하세요");
     add("nonGoals", (s.nonGoals?.length || 0) >= 3 ? "ok" : "warn", "하지 않을 것 3개 이상", `${s.nonGoals?.length || 0}개`);
-    const active = s.bets.filter((b) => b.status === "active").length;
-    add("budget", active <= s.budget ? "ok" : "fail", "범위 예산", `${active}/${s.budget}`);
+    const active = s.bets.filter((b) => b.status === "active");
+    add("budget", active.length <= s.budget ? "ok" : "fail", "진행 중인 내기", `${active.length}/${s.budget}`);
+    const overdue = active.filter((b) => b.due && new Date(b.due) < new Date());
+    add("overdue", overdue.length ? "warn" : "ok", "기한 지난 내기", overdue.length ? overdue.map((b) => `${b.id} ${b.title}`).join(", ") + " → 끝내기·좁히기·접기 중 하나" : "없음");
   } else {
     add("keel", "warn", "Keel 상태 없음", "keel init");
   }
-  if (!isGit) {
-    add("git", "warn", "git 저장소 아님", "");
-    return finish(r);
+  if (!isGit) { add("git", "warn", "git 저장소 아님", ""); return finish(r); }
+
+  const status = lines(git(root, ["status", "--porcelain"]));
+  let oldest = 0;
+  for (const l of status.slice(0, 400)) {
+    const f = l.slice(3).split(" -> ").pop().replace(/^"|"$/g, "");
+    try { const age = days(Date.now() - fs.statSync(path.join(root, f)).mtimeMs); if (age > oldest) oldest = age; } catch {}
   }
-  const dirty = lines(git(root, ["status", "--porcelain"])).length;
-  add("dirty", dirty <= 50 ? (dirty <= 15 ? "ok" : "warn") : "fail", "커밋 안 한 변경", `${dirty}개`);
-  const branches = lines(git(root, ["branch", "--list"])).length;
-  add("branches", branches <= 10 ? "ok" : "warn", "로컬 브랜치 수", `${branches}개`);
+  const dirtyBad = status.length > 50 || (status.length > 0 && oldest > 7);
+  add("dirty", dirtyBad ? (status.length > 50 ? "fail" : "warn") : "ok", "커밋 안 한 변경", `${status.length}개${status.length ? `, 가장 오래된 것 ${Math.floor(oldest)}일` : ""}`);
+
+  const br = lines(git(root, ["for-each-ref", "--format=%(committerdate:unix) %(refname:short)", "refs/heads"]));
+  const fresh = br.filter((l) => days(Date.now() - Number(l.split(" ")[0]) * 1000) <= 14).length;
+  add("branches", fresh <= 3 ? "ok" : "warn", "최근 2주 활동 브랜치 (권장 3개 이하)", `${fresh}개 / 전체 ${br.length}개`);
   const behind = git(root, ["rev-list", "--count", "HEAD..@{u}"]).trim();
-  if (behind) add("behind", Number(behind) === 0 ? "ok" : "warn", "원격보다 뒤처짐(마지막 fetch 기준)", `${behind}커밋`);
+  if (behind) add("behind", Number(behind) === 0 ? "ok" : "warn", "원격보다 뒤처짐 (마지막 fetch 기준)", `${behind}커밋`);
 
   const files = lines(git(root, ["ls-files"]));
   const wf = files.filter((f) => /^\.github\/workflows\/.+\.ya?ml$/.test(f) || f === ".gitlab-ci.yml" || f.startsWith(".circleci/"));
   add("ci", wf.length ? "ok" : "fail", "자동 검사(CI) 설정", wf.length ? wf.slice(0, 3).join(", ") : "없음");
-  const code = files.filter((f) => /\.(ts|tsx|js|jsx|mjs|swift|rs|go|py|kt|java|rb|c|cc|cpp)$/.test(f) && !/(^|\/)(node_modules|dist|build|vendor)\//.test(f));
-  const tests = code.filter((f) => /(^|\/)(tests?|__tests__|spec|Tests)\/|[._-](test|spec)\.|Tests?\.swift$|_test\.(go|py|rs)$/.test(f));
-  const ratio = code.length ? tests.length / code.length : 0;
-  add("tests", ratio >= 0.15 ? "ok" : ratio > 0 ? "warn" : "fail", "테스트 파일 비율", `${tests.length}/${code.length} (${Math.round(ratio * 100)}%)`);
+
+  // Code changed without tests in recent commits (better signal than a file ratio).
+  const log = git(root, ["log", "-n", "20", "--name-only", "--format=@@%h"]).split("@@").slice(1);
+  let codeOnly = 0, codeCommits = 0;
+  for (const c of log) {
+    const fs_ = lines(c).slice(1);
+    const code = fs_.filter((f) => isCode(f) && !isTest(f)).length;
+    if (!code) continue;
+    codeCommits++;
+    if (!fs_.some(isTest)) codeOnly++;
+  }
+  if (codeCommits) add("testsWithChanges", codeOnly / codeCommits <= 0.7 ? "ok" : "warn", "최근 코드 커밋 중 테스트 없이 바뀐 비율", `${codeOnly}/${codeCommits}`);
 
   const versions = collectVersions(root, files);
   const uniq = [...new Set(versions.map((v) => v.version))];
-  if (versions.length) add("versions", uniq.length <= 1 ? "ok" : "warn", "버전 표기 한 가지", versions.map((v) => `${v.file}=${v.version}`).slice(0, 6).join(", "));
+  if (versions.length) add("versions", uniq.length <= 1 ? "ok" : "warn", "앱 버전 표기 한 가지", versions.map((v) => `${v.file}=${v.version}`).slice(0, 6).join(", "));
 
-  const personal = lines(git(root, ["grep", "-I", "-l", "-E", "/Users/[A-Za-z0-9._-]+/", "--", ".", ...CODE_ONLY]));
-  add("personalPaths", personal.length ? "warn" : "ok", "코드에 개인 경로(/Users/이름/)", personal.length ? `${personal.length}개 파일: ${personal.slice(0, 4).join(", ")}` : "없음");
-  const ips = lines(git(root, ["grep", "-I", "-l", "-E", "(^|[^0-9.])(100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])|192\\.168)\\.[0-9]{1,3}\\.[0-9]{1,3}([^0-9]|$)", "--", ".", ...CODE_ONLY]));
-  add("privateIPs", ips.length ? "warn" : "ok", "코드에 사설 IP(Tailscale·공유기)", ips.length ? `${ips.length}개 파일: ${ips.slice(0, 4).join(", ")}` : "없음");
+  const personal = lines(git(root, ["grep", "-I", "-l", "-E", "(/Users/|/home/)[A-Za-z0-9._-]+/|[A-Za-z]:\\\\Users\\\\[A-Za-z0-9._-]+", "--", ".", ...CODE_ONLY]));
+  add("personalPaths", personal.length ? "warn" : "ok", "출시 코드에 개인 경로", personal.length ? `${personal.length}개 파일: ${personal.slice(0, 4).join(", ")}` : "없음");
+  const ips = lines(git(root, ["grep", "-I", "-l", "-E", "(^|[^0-9.])(100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])|192\\.168|10\\.[0-9]{1,3}|172\\.(1[6-9]|2[0-9]|3[01]))\\.[0-9]{1,3}\\.[0-9]{1,3}([^0-9]|$)", "--", ".", ...CODE_ONLY]));
+  add("privateIPs", ips.length ? "warn" : "ok", "출시 코드에 사설 IP", ips.length ? `${ips.length}개 파일: ${ips.slice(0, 4).join(", ")}` : "없음");
   const empty = lines(git(root, ["grep", "-I", "-n", "-i", "-E", "(product_?id|organi[sz]ation_?id|org_?id|price_?id|checkout_?url|merchant_?id|store_?id)[\"']?[[:space:]]*[:=][[:space:]]*[\"'][\"']", "--", ".", ...CODE_ONLY]));
-  add("emptyPayment", empty.length ? "fail" : "ok", "결제 설정 빈 값", empty.length ? empty.slice(0, 3).join(" | ").slice(0, 300) : "없음");
-  const todo = lines(git(root, ["grep", "-I", "-c", "-w", "-E", "(TODO|FIXME|HACK|XXX)", "--", ".", ...EXCLUDE])).reduce((n, l) => n + Number(l.split(":").pop() || 0), 0);
-  add("todos", todo <= 50 ? "ok" : "warn", "TODO/FIXME/HACK", `${todo}개`);
+  add("emptyPayment", empty.length ? "fail" : "ok", "결제 설정 빈 값", empty.length ? empty.slice(0, 3).map((l) => l.split(":").slice(0, 2).join(":")).join(", ") : "없음");
+  const secrets = lines(git(root, ["grep", "-I", "-l", "-E", SECRET_RE, "--", ".", ...EXCLUDE]));
+  add("secrets", secrets.length ? "fail" : "ok", "저장소에 비밀 키 모양 문자열", secrets.length ? `${secrets.length}개 파일: ${secrets.slice(0, 4).join(", ")} (값은 표시하지 않음 · gitleaks로 재확인)` : "없음");
   return finish(r);
 }
 function finish(r) {
@@ -189,16 +247,12 @@ function collectVersions(root, files) {
   const read = (f) => { try { return fs.readFileSync(path.join(root, f), "utf8"); } catch { return ""; } };
   for (const f of files) {
     const base = path.basename(f);
-    if (/(^|\/)(node_modules|vendor|examples?|fixtures?|test|tests)\//.test(f)) continue;
-    if (base === "package.json" && f.split("/").length <= 3) {
-      const m = read(f).match(/"version"\s*:\s*"([^"]+)"/); if (m) out.push({ file: f, version: m[1] });
-    } else if (base === "Cargo.toml" && f.split("/").length <= 3) {
-      const m = read(f).match(/^\s*version\s*=\s*"([^"]+)"/m); if (m) out.push({ file: f, version: m[1] });
-    } else if (base === "Info.plist" && f.split("/").length <= 4) {
-      const m = read(f).match(/CFBundleShortVersionString<\/key>\s*<string>([^<$]+)<\/string>/); if (m) out.push({ file: f, version: m[1] });
-    } else if (base === "pyproject.toml" && f.split("/").length <= 2) {
-      const m = read(f).match(/^\s*version\s*=\s*"([^"]+)"/m); if (m) out.push({ file: f, version: m[1] });
-    }
+    if (/(^|\/)(node_modules|vendor|examples?|fixtures?|tests?|services|packages|tools|scripts|site|promo[^/]*)\//.test(f)) continue;
+    const depth = f.split("/").length;
+    if (base === "package.json" && depth <= 2) { const m = read(f).match(/"version"\s*:\s*"([^"]+)"/); if (m && m[1] !== "0.0.0") out.push({ file: f, version: m[1] }); }
+    else if (base === "Cargo.toml" && depth <= 3) { const m = read(f).match(/^\s*version\s*=\s*"([^"]+)"/m); if (m) out.push({ file: f, version: m[1] }); }
+    else if (base === "Info.plist" && depth <= 4) { const m = read(f).match(/CFBundleShortVersionString<\/key>\s*<string>([^<$]+)<\/string>/); if (m) out.push({ file: f, version: m[1] }); }
+    else if (base === "pyproject.toml" && depth <= 2) { const m = read(f).match(/^\s*version\s*=\s*"([^"]+)"/m); if (m) out.push({ file: f, version: m[1] }); }
   }
   return out.slice(0, 12);
 }
@@ -208,32 +262,34 @@ const GATES = {
   frame: [
     { id: "northStar", label: "북극성 한 문장", auto: "northStar" },
     { id: "nonGoals", label: "하지 않을 것 3개 이상", auto: "nonGoals" },
-    { id: "evidence5", label: "대상 사용자 5명 또는 그만큼의 근거" },
-    { id: "competitors3", label: "경쟁 제품 3개를 써 보고 차이를 적음" },
+    { id: "commitment", label: "대상 사용자가 시간·돈·평판 중 하나를 걸었다 (대기 명단, 선결제, 다음 약속 등)" },
+    { id: "alternatives", label: "지금 그 사람들이 쓰는 대안을 직접 써 보고 차이를 적음" },
+    { id: "channel", label: "첫 사용자를 어디서 데려올지(판매 경로) 한 줄 가설" },
   ],
   prove: [
-    { id: "tracer", label: "핵심 흐름 하나가 끝까지 돈다" },
+    { id: "pretotype", label: "만들기 전에 가짜 시제품으로 수요를 쟀다 (가짜 문, 랜딩, 손으로 대신하기)" },
+    { id: "tracer", label: "핵심 흐름 하나가 끝까지 돈다 (데모)" },
     { id: "oneUser", label: "내가 아닌 한 사람이 써 봤다" },
+    { id: "externalWaits", label: "기다려야 하는 외부 일을 신청함 (서명 인증서, 결제 계정, 스토어 심사)" },
     { id: "budget", label: "범위 예산 안", auto: "budget" },
   ],
   ship: [
     { id: "ci", label: "PR 자동 검사", auto: "ci" },
     { id: "emptyPayment", label: "결제 설정 빈 값 없음", auto: "emptyPayment" },
-    { id: "personalPaths", label: "개인 경로 없음", auto: "personalPaths" },
-    { id: "privateIPs", label: "사설 IP 없음", auto: "privateIPs" },
-    { id: "versions", label: "버전 표기 한 가지", auto: "versions" },
-    { id: "dirty", label: "커밋 안 한 변경 50개 이하", auto: "dirty" },
-    { id: "cleanInstall", label: "깨끗한 기기에서 설치→결제→업데이트" },
+    { id: "secrets", label: "비밀 키 없음", auto: "secrets" },
+    { id: "personalPaths", label: "출시 코드에 개인 경로 없음", auto: "personalPaths" },
+    { id: "privateIPs", label: "출시 코드에 사설 IP 없음", auto: "privateIPs" },
+    { id: "cleanInstall", label: "깨끗한 기기에서 설치 → 결제 → 업데이트" },
     { id: "signedOrHttps", label: "서명·공증 또는 공개 HTTPS" },
-    { id: "errorsPrivacy", label: "오류 추적과 개인정보 고지" },
   ],
   learn: [
-    { id: "metric4w", label: "핵심 지표를 4주 동안 쟀다" },
-    { id: "users10", label: "실사용자 10명 또는 유료 사용자" },
-    { id: "reviews4", label: "주간 리뷰 4번" },
+    { id: "channelRun", label: "판매 경로 하나를 실제로 돌려 사람을 데려왔다" },
+    { id: "metric", label: "핵심 지표 하나를 정하고 매주 잰다" },
+    { id: "retained", label: "다시 돌아온 사용자 또는 돈을 낸 사용자가 있다" },
   ],
   grow: [],
 };
+const STRICT_AUTO = new Set(["personalPaths", "privateIPs", "secrets"]);
 export function gate(root, stage) {
   const s = load(root);
   const st = stage || s.stage;
@@ -243,16 +299,16 @@ export function gate(root, stage) {
   const items = (GATES[st] || []).map((g) => {
     if (g.auto) {
       const it = byId[g.auto];
-      const passed = it ? it.status !== "fail" && !(g.auto === "personalPaths" || g.auto === "privateIPs" || g.auto === "versions" ? it.status === "warn" : false) : false;
+      const passed = !!it && it.status !== "fail" && !(STRICT_AUTO.has(g.auto) && it.status === "warn");
       return { ...g, passed, detail: it?.detail || "확인 불가" };
     }
     const t = ticks[g.id];
-    return { ...g, passed: !!t, detail: t ? `${t.evidence} (${t.at.slice(0, 10)})` : "근거 필요: keel gate tick " + g.id + ' --evidence "..."' };
+    return { ...g, passed: !!t, detail: t ? `${t.evidence} (${t.at.slice(0, 10)})` : `근거 필요: keel gate tick ${g.id} --evidence "..."` };
   });
   return { stage: st, items, passed: items.every((i) => i.passed) };
 }
 export function gateTick(root, id, evidence, stage) {
-  if (!evidence || evidence.trim().length < 4) throw new Error("근거 없이 체크할 수 없습니다. --evidence \"파일·링크·누가·언제\"");
+  if (!evidence || evidence.trim().length < 4) throw new Error('근거 없이 체크할 수 없습니다. --evidence "파일·링크·누가·언제"');
   const s = load(root);
   const st = stage || s.stage;
   if (!(GATES[st] || []).some((g) => g.id === id && !g.auto)) throw new Error(`${st} 단계에 사람이 체크하는 항목 ${id}가 없습니다.`);
@@ -264,15 +320,16 @@ export function gateTick(root, id, evidence, stage) {
 export function stageNext(root, { force = false, why = "" } = {}) {
   const s = load(root);
   const i = STAGES.indexOf(s.stage);
+  if (i < 0) throw new Error(`지금은 ${STAGE_KO[s.stage] || s.stage} 상태입니다. 다시 시작하려면 keel set stage frame.`);
   if (i >= STAGES.length - 1) throw new Error("이미 마지막 단계입니다.");
   const g = gate(root);
   if (!g.passed && !force) {
     const miss = g.items.filter((x) => !x.passed).map((x) => `- ${x.label}: ${x.detail}`).join("\n");
-    throw new Error(`관문을 아직 못 넘었습니다.\n${miss}\n억지로 넘기려면 --force --why "이유" (결정 영수증이 남습니다).`);
+    throw new Error(`관문을 아직 못 넘었습니다.\n${miss}\n억지로 넘기려면 --force --why "이유" (결정 영수증이 남습니다). 접거나 좁히려면 keel verdict.`);
   }
   if (!g.passed) {
     if (!why) throw new Error("--force에는 --why가 필요합니다.");
-    decide(root, { question: `${s.stage} 관문을 못 넘은 채 다음 단계로 가는가`, options: ["기다린다", "넘긴다"], chose: "넘긴다", why, undo: "keel stage set " + s.stage, missing: g.items.filter((x) => !x.passed).map((x) => x.id) });
+    decide(root, { question: `${s.stage} 관문을 못 넘은 채 다음 단계로 가는가`, options: ["기다린다", "넘긴다"], chose: "넘긴다", why, undo: "keel set stage " + s.stage, missing: g.items.filter((x) => !x.passed).map((x) => x.id) });
   }
   s.stage = STAGES[i + 1];
   save(root, s);
@@ -280,96 +337,211 @@ export function stageNext(root, { force = false, why = "" } = {}) {
 }
 
 // ---------- tool-call policy (shared by all adapters) ----------
+const SHELL_TOOLS = /^(bash|shell|powershell|monitor|exec|exec_command|run_terminal_cmd|terminal)$/i;
+const WRITE_TOOLS = /^(write|edit|multiedit|create|notebookedit|str_replace|str_replace_editor|write_file|edit_file)$/i;
+const PATCH_TOOLS = /^(apply_patch|patch)$/i;
 const HEAVY = [
   /\bghidra\b|analyzeHeadless|--provider\s+ghidra/i,
   /\bxcodebuild\b(?!.*-list)/,
   /\bcargo\s+build\b.*--release/,
-  /\bdocker\s+(build|compose\s+up\s+--build)\b/,
-  /\b(next|vite|turbo)\s+build\b/,
+  /\bdocker\s+(build|buildx\s+build|compose\s+up\s+--build)\b/,
+  /\b(next|vite|turbo|nx)\s+build\b/,
   /\b(pnpm|npm|yarn|bun)\s+(run\s+)?(build|test:all|e2e)\b/,
   /\bplaywright\s+test\b(?!.*--grep)/,
   /\b(npm|pnpm)\s+(ci|install)\b/,
+  /\bswift\s+build\b.*-c\s+release/,
 ];
-const IRREVERSIBLE = [
-  { re: /\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)\b/, what: "rm -rf" },
-  { re: /\bgit\s+push\b.*(\s--force(?!-with-lease)\b|\s-f\b)/, what: "강제 push" },
-  { re: /\bgit\s+reset\s+--hard\b/, what: "git reset --hard" },
-  { re: /\bgit\s+clean\s+-[a-zA-Z]*f/, what: "git clean -f" },
-  { re: /\bgit\s+branch\s+-D\b/, what: "git branch -D" },
-  { re: /\b(drop\s+(table|database|schema)|truncate\s+table)\b/i, what: "DB 지우기" },
-  { re: /\bdd\s+if=.*\bof=\/dev\//, what: "디스크 덮어쓰기" },
+// Segment-level destructive patterns. `target` extracts what would be destroyed.
+const DESTRUCTIVE = [
+  { what: "rm -rf", re: /^\s*(sudo\s+)?rm\s+(-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*|-r\s+-f|-f\s+-r|--recursive\s+--force|--force\s+--recursive)\s+(.+)$/, target: (m) => m[3] },
+  { what: "find -delete", re: /^\s*find\s+(\S+).*\s-delete\b/, target: (m) => m[1] },
+  { what: "xargs rm", re: /\bxargs\b.*\brm\b/, target: () => "" },
+  { what: "강제 push", re: /^\s*git\s+push\b(?!.*--force-with-lease)(?=.*(\s--force\b|\s-f\b|\s\+[\w./-]+|\s--mirror\b)).*$/, target: (m) => pushRefs(m[0]) },
+  { what: "원격 브랜치 삭제", re: /^\s*git\s+push\b.*(\s--delete\b|\s-d\b|\s:[\w./-]+).*$/, target: (m) => pushRefs(m[0]) },
+  { what: "git reset --hard", re: /^\s*git\s+reset\s+--hard\b(.*)$/, target: (m) => m[1] },
+  { what: "git clean -f", re: /^\s*git\s+clean\s+-[a-zA-Z]*f/, target: () => "" },
+  { what: "git branch -D", re: /^\s*git\s+branch\s+(-D|--delete\s+--force)\s+(.+)$/, target: (m) => m[2] },
+  { what: "DB 지우기", re: /\b(drop\s+(table|database|schema)|truncate\s+table)\b/i, target: () => "" },
+  { what: "디스크 덮어쓰기", re: /^\s*(sudo\s+)?dd\b(?=.*\bof=\/dev\/)/, target: () => "/dev" },
+  { what: "인프라 파괴", re: /\b(terraform|tofu|pulumi)\s+destroy\b|\bkubectl\s+delete\s+(ns|namespace)\b/, target: () => "" },
 ];
-const CONFIRM = /keel:confirmed\b/;
-const heavyLock = () => path.join(os.homedir(), ".keel", "heavy.lock");
-function liveHeavy() {
-  try {
-    const { pid, cmd, at } = JSON.parse(fs.readFileSync(heavyLock(), "utf8"));
-    process.kill(pid, 0);
-    return { pid, cmd, at };
-  } catch {
-    return null;
+function pushRefs(seg) { return seg.replace(/^\s*git\s+push\s*/, "").split(/\s+/).filter((x) => x && !x.startsWith("-")).join(" "); }
+const KILL_SWITCH_TOUCH = /(\.keel\/off\b|KEEL_OFF\s*=\s*1)/;
+const CONFIRM = /#\s*keel:confirmed\s+(.+)$/;
+
+/** Split a shell command into simple segments; the confirm marker is taken off first. */
+export function segments(cmd) {
+  const m = cmd.match(CONFIRM);
+  const body = m ? cmd.slice(0, m.index) : cmd;
+  return { confirmed: m ? m[1].trim() : "", parts: body.split(/\s*(?:&&|\|\||;|\||\n)\s*/).filter((x) => x.trim()) };
+}
+function expandHome(p) { return p.replace(/^~(?=\/|$)/, os.homedir()).replace(/^\$HOME(?=\/|$)/, os.homedir()).replace(/^\$\{HOME\}(?=\/|$)/, os.homedir()); }
+/** Paths that can never be confirmed away: the filesystem root, home itself, or anything outside the project. */
+function forbiddenTarget(targetStr, cwd, root, allowDot = false) {
+  const base = root || gitRoot(cwd) || cwd;
+  for (const raw of targetStr.split(/\s+/).filter((t) => t && !t.startsWith("-"))) {
+    const t = raw.replace(/^["']|["']$/g, "");
+    if (allowDot && (t === "." || t === "./")) continue;
+    if (/^(\/|~|\$HOME|\$\{HOME\}|\*|\.\.?\/?\*?)$/.test(t)) return t;
+    if (/[$`]/.test(t) && !/^\$(HOME|\{HOME\})\//.test(t)) return t; // unknown expansion
+    const abs = path.resolve(cwd, expandHome(t));
+    if (abs === os.homedir() || abs === "/" || path.relative(base, abs).startsWith("..")) return t;
   }
+  return "";
+}
+function gitRoot(cwd) {
+  try { return execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null; } catch { return null; }
 }
 function commandOf(input) {
   if (!input || typeof input !== "object") return "";
-  const c = input.command ?? input.cmd ?? input.script ?? input.code;
+  const c = input.command ?? input.cmd ?? input.script;
   return Array.isArray(c) ? c.join(" ") : typeof c === "string" ? c : "";
 }
-function pathOf(input) {
-  if (!input || typeof input !== "object") return "";
-  return input.file_path ?? input.filePath ?? input.path ?? input.target_file ?? "";
+/** Files touched by a patch (Codex apply_patch, OpenCode patch, unified diff, omp hashline headers). */
+export function patchPaths(text) {
+  const out = [];
+  for (const m of String(text).matchAll(/^\*\*\* (Add|Update|Delete) File: (.+)$/gm)) out.push({ path: m[2].trim(), kind: m[1].toLowerCase() });
+  for (const m of String(text).matchAll(/^\*\*\* Move to: (.+)$/gm)) out.push({ path: m[1].trim(), kind: "add" });
+  for (const m of String(text).matchAll(/^\+\+\+ (?:b\/)?(.+)$/gm)) if (m[1] !== "/dev/null") out.push({ path: m[1].trim(), kind: "update" });
+  for (const m of String(text).matchAll(/^\[([^\]\n]+)#[0-9A-Fa-f]{4}\]/gm)) out.push({ path: m[1].trim(), kind: "update" });
+  return out;
 }
-const WRITE_TOOLS = /^(write|edit|multiedit|create|apply_patch|str_replace|notebookedit)$/i;
+function writeTargets(tool, input) {
+  if (!input || typeof input !== "object") return [];
+  if (PATCH_TOOLS.test(tool)) return patchPaths(input.patchText ?? input.patch ?? input.input ?? input.command ?? "");
+  if (tool === "edit" && typeof input.input === "string" && /^\[[^\]\n]+#[0-9A-Fa-f]{4}\]/m.test(input.input)) return patchPaths(input.input); // omp hashline edit
+  if (WRITE_TOOLS.test(tool)) {
+    const p = input.file_path ?? input.filePath ?? input.path ?? input.target_file ?? input.notebook_path;
+    return p ? [{ path: String(p), kind: "write" }] : [];
+  }
+  return [];
+}
 function globToRe(g) {
   const esc = g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\u0000/g, ".*");
   return new RegExp("^" + esc + (g.endsWith("/") ? ".*" : "(/.*)?") + "$");
 }
 function insideBets(rel, bets) {
   const pats = bets.flatMap((b) => b.paths || []);
-  if (!pats.length) return null; // no paths declared: cannot judge
+  if (!pats.length) return null;
   return pats.some((p) => globToRe(p).test(rel));
 }
-const ALWAYS_OK = /^(\.keel\/|docs?\/|README|CHANGELOG|AGENTS\.md|CLAUDE\.md|\.github\/)/i;
+const ALWAYS_OK = /^(\.keel\/(?!off)|docs?\/|README|CHANGELOG|AGENTS\.md|CLAUDE\.md|\.github\/)/i;
+
+function logEvent(root, ev) {
+  try { if (root) appendJsonl(kpath(root, path.join("runtime", "events.jsonl")), { at: now(), ...ev }); } catch {}
+}
+function warnedRecently(root, key) {
+  try {
+    const f = kpath(root, path.join("runtime", "warned.json"));
+    const m = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : {};
+    if (m[key] && Date.now() - m[key] < 6 * 3600000) return true;
+    m[key] = Date.now();
+    fs.writeFileSync(f, JSON.stringify(m));
+  } catch {}
+  return false;
+}
+
+function heavyLockDir() { return path.join(os.homedir(), ".keel", "heavy.lock.d"); }
+function procStart(pid) {
+  try { return execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; }
+}
+export function liveHeavy() {
+  try {
+    const info = JSON.parse(fs.readFileSync(path.join(heavyLockDir(), "owner.json"), "utf8"));
+    if (info.start && procStart(info.pid) === info.start) return info;
+    fs.rmSync(heavyLockDir(), { recursive: true, force: true }); // stale (dead or reused PID)
+  } catch {}
+  return null;
+}
+/** Heavy processes already running on this machine, wrapped or not. */
+export function runningHeavy(selfPid = process.pid) {
+  const lock = liveHeavy();
+  if (lock) return { pid: lock.pid, cmd: lock.cmd, at: lock.at };
+  try {
+    const ps = execFileSync("ps", ["-Ao", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 << 20 });
+    for (const l of ps.split("\n")) {
+      const m = l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
+      if (!m || Number(m[1]) === selfPid || Number(m[2]) === selfPid) continue;
+      if (/keel(\.mjs)?\s+(hook|check)/.test(m[3])) continue;
+      if (HEAVY.some((re) => re.test(m[3]))) return { pid: Number(m[1]), cmd: m[3].slice(0, 120), at: "running" };
+    }
+  } catch {}
+  return null;
+}
 
 /** Returns { block?: string, warn?: string } for one tool call. Never throws. */
 export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd() } = {}) {
   try {
     const root = findRoot(cwd);
     if (isOff(root)) return {};
-    const cmd = commandOf(input);
+    const t = String(tool);
+    const isPatch = PATCH_TOOLS.test(t);
+    const cmd = !isPatch && (SHELL_TOOLS.test(t) || !WRITE_TOOLS.test(t)) ? commandOf(input) : "";
     if (cmd) {
-      if (!CONFIRM.test(cmd)) {
-        const hit = IRREVERSIBLE.find((x) => x.re.test(cmd));
-        if (hit) {
-          return {
-            block: `Keel(되돌릴 수 없는 명령: ${hit.what}) — 먼저 대상을 눈으로 확인하세요: 어떤 기기·폴더·브랜치·DB인지 출력(ls, git log, SELECT count 등)해서 사용자에게 보여 준 뒤, 같은 명령 끝에 \`# keel:confirmed <대상>\`을 붙여 다시 실행하세요. (법전 A28)`,
-          };
+      if (KILL_SWITCH_TOUCH.test(cmd)) {
+        logEvent(root, { rule: "killswitch", tool: t });
+        return { block: "Keel(끄기 스위치) — Keel을 끄는 일은 사람이 직접 터미널에서 합니다. 에이전트는 끌 수 없습니다. 필요하면 사용자에게 이유와 함께 요청하세요." };
+      }
+      const { confirmed, parts } = segments(cmd);
+      for (const seg of parts) {
+        const hit = DESTRUCTIVE.map((d) => ({ d, m: seg.match(d.re) })).find((x) => x.m);
+        if (!hit) continue;
+        const target = (hit.d.target(hit.m) || "").trim();
+        if (/^rm|find/.test(hit.d.what) || hit.d.what === "xargs rm") {
+          const bad = target ? forbiddenTarget(target, cwd, root, hit.d.what === "find -delete") : "";
+          if (bad) {
+            logEvent(root, { rule: "forbidden-delete", target: bad });
+            return { block: `Keel(지울 수 없는 대상: ${bad}) — 파일 시스템 루트·홈 폴더·프로젝트 밖·알 수 없는 변수는 확인 표시로도 지울 수 없습니다. 꼭 필요하면 사용자가 직접 터미널에서 하게 하세요.` };
+          }
+        }
+        const ok = confirmed && (target ? target.split(/\s+/).filter((x) => x && !x.startsWith("-")).every((x) => confirmed.includes(x.replace(/^["']|["']$/g, ""))) : confirmed.length >= 3);
+        if (!ok) {
+          logEvent(root, { rule: "irreversible", what: hit.d.what });
+          return { block: `Keel(되돌릴 수 없는 명령: ${hit.d.what}) — 먼저 대상을 보여 주세요(ls, git log, git status, SELECT count 등). 그다음 같은 명령 끝에 \`# keel:confirmed ${target || "<대상>"}\`처럼 지울 대상을 그대로 적어 다시 실행하세요. 확인 표시는 그 대상에만 적용됩니다.` };
         }
       }
-      if (HEAVY.some((re) => re.test(cmd)) && !/\bkeel\s+heavy\s+run\b/.test(cmd)) {
-        const live = liveHeavy();
-        if (live) return { block: `Keel(무거운 작업은 기기당 하나) — 이미 돌고 있습니다: pid ${live.pid} \`${String(live.cmd).slice(0, 80)}\` (${live.at}). 끝날 때까지 기다리거나 다른 기기에서 실행하세요.` };
-        return { warn: "Keel: 무거운 명령으로 보입니다. 같은 기기에서 다른 무거운 일이 겹치지 않게 `keel heavy run -- <명령>`으로 감싸 실행하세요." };
+      if (HEAVY.some((re) => re.test(cmd)) && !/\bkeel(\.mjs)?\s+heavy\s+run\b/.test(cmd)) {
+        const live = runningHeavy();
+        if (live) {
+          logEvent(root, { rule: "heavy-block" });
+          return { block: `Keel(무거운 작업은 기기당 하나) — 이미 돌고 있습니다: pid ${live.pid} \`${String(live.cmd).slice(0, 80)}\`. 끝날 때까지 기다리거나(\`keel heavy run -- <명령>\`은 줄 서서 기다립니다) 다른 기기에서 실행하세요.` };
+        }
+        if (root && !warnedRecently(root, "heavy")) return { warn: "Keel: 무거운 명령입니다. 다음부터는 `keel heavy run -- <명령>`으로 감싸면 다른 무거운 일과 겹치지 않게 줄을 섭니다." };
+      }
+      return {};
+    }
+    const targets = writeTargets(t, input);
+    if (!targets.length) return {};
+    for (const w of targets) {
+      const abs = path.resolve(cwd, expandHome(w.path));
+      if (/(^|\/)\.keel\/off$/.test(abs) || abs === path.join(os.homedir(), ".keel", "off")) {
+        logEvent(root, { rule: "killswitch", tool: t });
+        return { block: "Keel(끄기 스위치) — Keel을 끄는 일은 사람이 직접 합니다." };
       }
     }
     if (!root) return {};
-    const p = pathOf(input);
-    if (p && WRITE_TOOLS.test(tool)) {
-      const s = load(root);
-      const rel = path.relative(root, path.resolve(cwd, p));
-      if (rel.startsWith("..") || ALWAYS_OK.test(rel)) return {};
-      const active = s.bets.filter((b) => b.status === "active");
+    const s = load(root);
+    const active = s.bets.filter((b) => b.status === "active");
+    const outside = [];
+    for (const w of targets) {
+      const abs = path.resolve(cwd, expandHome(w.path));
+      const rel = path.relative(root, abs);
+      if (rel.startsWith("..") || ALWAYS_OK.test(rel)) continue;
       const inside = insideBets(rel, active);
-      const exists = fs.existsSync(path.resolve(cwd, p));
-      if (s.stage === "ship" && s.freezeInShip && inside === false && !exists) {
+      const isNew = w.kind === "add" || (w.kind === "write" && !fs.existsSync(abs));
+      if (s.stage === "ship" && s.freezeInShip && inside === false && isNew) {
+        logEvent(root, { rule: "ship-freeze", path: rel });
         return { block: `Keel(출시 단계 기능 동결) — ${rel}은 진행 중인 내기 밖의 새 파일입니다. 출시에 꼭 필요하면 \`keel bet add\`로 내기에 넣고, 아니면 \`keel park\`로 주차장에 두세요.` };
       }
-      if (inside === false) {
-        return { warn: `Keel(범위) — ${rel}은 진행 중인 내기(${active.map((b) => b.id).join(", ")}) 밖입니다. 지금 단계의 일이 맞는지 확인하고, 딴길이면 \`keel park "<아이디어>"\`에 적고 돌아오세요.` };
+      if (inside === false) outside.push(rel);
+      if (inside === null && STAGES.indexOf(s.stage) <= 1 && !active.length && !warnedRecently(root, "nobet")) {
+        return { warn: "Keel: 진행 중인 내기가 없습니다. 지금 하는 일을 `keel bet add \"<제목>\" --paths \"<경로>\"`로 적어 두면 범위를 지키기 쉽습니다." };
       }
-      if (inside === null && STAGES.indexOf(s.stage) <= 1 && !active.length) {
-        return { warn: "Keel: 진행 중인 내기가 없습니다. 지금 하는 일을 `keel bet add \"<제목>\" --paths \"<경로>\"`로 먼저 적어 두세요." };
-      }
+    }
+    const fresh = outside.filter((rel) => !warnedRecently(root, "scope:" + rel));
+    if (fresh.length) {
+      logEvent(root, { rule: "scope-warn", paths: fresh });
+      return { warn: `Keel(범위) — ${fresh.slice(0, 3).join(", ")}은 진행 중인 내기(${active.map((b) => b.id).join(", ")}) 밖입니다. 딴길이면 \`keel park "<아이디어>"\`에 적고 돌아가고, 꼭 필요하면 keel-scope로 내기를 바꾸세요.` };
     }
     return {};
   } catch {
@@ -382,12 +554,13 @@ export function stopReminders(cwd = process.cwd()) {
     const root = findRoot(cwd);
     if (!root || isOff(root)) return "";
     const out = [];
-    const dirty = lines(git(root, ["status", "--porcelain"])).length;
-    if (dirty > 50) out.push(`커밋 안 한 변경이 ${dirty}개입니다. 묶어서 커밋하거나 버리세요(투두는 130개까지 쌓였었습니다).`);
     const s = load(root);
-    if (!s.northStar?.sentence) out.push("북극성 문장이 아직 없습니다 (keel-frame).");
-    const active = s.bets.filter((b) => b.status === "active");
-    if (active.length > s.budget) out.push(`내기 ${active.length}/${s.budget} — 예산을 넘었습니다.`);
+    const dirty = lines(git(root, ["status", "--porcelain"])).length;
+    if (dirty > 50) out.push(`커밋 안 한 변경 ${dirty}개 — 묶어서 커밋하거나 버리기.`);
+    if (!s.northStar?.sentence) out.push("북극성 문장이 아직 없음 (keel-frame).");
+    const overdue = s.bets.filter((b) => b.status === "active" && b.due && new Date(b.due) < new Date());
+    if (overdue.length) out.push(`기한 지난 내기 ${overdue.map((b) => b.id).join(", ")} — 끝내기·좁히기·접기.`);
+    if (["prove", "ship"].includes(s.stage) && daysSinceDemo(root) > 7) out.push("7일 넘게 데모가 없음 — 눈에 보이는 작은 결과 하나를 만들고 `keel demo`로 남기기.");
     return out.length ? "[Keel] " + out.join(" ") : "";
   } catch {
     return "";
@@ -404,6 +577,13 @@ export function hookResponse(event, payload) {
   if (isOff(root)) return null;
   if (event === "SessionStart" || event === "UserPromptSubmit") {
     if (!root) return null;
+    // Inject at session start, then only when the state changed (each injection stays in context).
+    const f = kpath(root, path.join("runtime", "compass.seen"));
+    const h = compassHash(root);
+    let seen = "";
+    try { seen = fs.readFileSync(f, "utf8"); } catch {}
+    if (event === "UserPromptSubmit" && seen === h) return null;
+    try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, h); } catch {}
     return { hookSpecificOutput: { hookEventName: event, additionalContext: compass(root) } };
   }
   if (event === "PreToolUse") {
@@ -424,22 +604,28 @@ export function hookResponse(event, payload) {
   return null;
 }
 
-// ---------- heavy run ----------
-function heavyRun(argv) {
-  const live = liveHeavy();
-  if (live) {
-    console.error(`[Keel] 무거운 작업이 이미 돌고 있습니다: pid ${live.pid} ${live.cmd} (${live.at})`);
-    process.exit(75);
+// ---------- heavy run (queues instead of refusing) ----------
+function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
+function heavyRun(argv, waitSec = 3600) {
+  const dir = heavyLockDir();
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  const deadline = Date.now() + waitSec * 1000;
+  let told = false;
+  for (;;) {
+    liveHeavy(); // clears stale locks
+    try { fs.mkdirSync(dir); break; } catch {} // atomic acquire
+    if (Date.now() > deadline) { console.error("[Keel] 기다리다 시간 초과. 다른 무거운 작업이 아직 돌고 있습니다."); return 75; }
+    if (!told) { const l = liveHeavy(); console.error(`[Keel] 줄 서는 중: ${l ? `pid ${l.pid} ${l.cmd}` : "다른 작업"} 이 끝나면 시작합니다.`); told = true; }
+    sleep(3000);
   }
-  fs.mkdirSync(path.dirname(heavyLock()), { recursive: true });
-  fs.writeFileSync(heavyLock(), JSON.stringify({ pid: process.pid, cmd: argv.join(" "), at: now() }));
+  fs.writeFileSync(path.join(dir, "owner.json"), JSON.stringify({ pid: process.pid, start: procStart(process.pid), cmd: argv.join(" "), at: now() }));
   try {
     execFileSync(argv[0], argv.slice(1), { stdio: "inherit" });
     return 0;
   } catch (e) {
     return typeof e.status === "number" ? e.status : 1;
   } finally {
-    try { fs.unlinkSync(heavyLock()); } catch {}
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -456,6 +642,7 @@ function need(root) {
   if (!root) { console.error("Keel 상태가 없습니다. 저장소 맨 위에서 `keel init`을 먼저 실행하세요."); process.exit(2); }
   return root;
 }
+const str = (v) => (typeof v === "string" ? v : "");
 
 export function main(argv = process.argv.slice(2)) {
   const args = [...argv];
@@ -464,9 +651,8 @@ export function main(argv = process.argv.slice(2)) {
   try {
     switch (cmd) {
       case "init": {
-        const name = flag(args, "name");
-        const r = init(cwd, { name });
-        console.log(r.created ? `Keel을 시작했습니다: ${r.root}/.keel/\n다음: keel-frame 스킬로 북극성을 정하거나 \`keel set north "<한 문장>"\`` : `이미 있습니다: ${r.root}/.keel/`);
+        const r = init(cwd, { name: str(flag(args, "name")) });
+        console.log(r.created ? `Keel을 시작했습니다: ${r.root}/.keel/\n다음: keel-frame 스킬로 누구·고통·약속을 정하세요.` : `이미 있습니다: ${r.root}/.keel/`);
         return 0;
       }
       case "status":
@@ -480,12 +666,13 @@ export function main(argv = process.argv.slice(2)) {
         const key = args.shift(); const val = args.join(" ");
         const s = load(root);
         if (key === "north") s.northStar.sentence = val;
-        else if (key === "who" || key === "pain" || key === "promise") s.northStar[key] = val;
+        else if (["who", "pain", "promise"].includes(key)) s.northStar[key] = val;
         else if (key === "nongoal") s.nonGoals.push(val);
+        else if (key === "channel") s.channel = val;
         else if (key === "budget") s.budget = Math.max(1, Number(val) || DEFAULT_BUDGET);
-        else if (key === "stage") { if (!STAGES.includes(val)) throw new Error("단계: " + STAGES.join(", ")); decide(root, { question: "단계를 직접 바꾸는가", chose: val, why: "keel set stage", from: s.stage }); s.stage = val; }
+        else if (key === "stage") { if (![...STAGES, "stopped"].includes(val)) throw new Error("단계: " + STAGES.join(", ")); decide(root, { question: "단계를 직접 바꾸는가", chose: val, why: "keel set stage", from: s.stage }); s.stage = val; }
         else if (key === "freeze") s.freezeInShip = val !== "off";
-        else throw new Error("set north|who|pain|promise|nongoal|budget|stage|freeze <값>");
+        else throw new Error("set north|who|pain|promise|nongoal|channel|budget|stage|freeze <값>");
         save(root, s);
         console.log("저장했습니다.");
         return 0;
@@ -494,34 +681,46 @@ export function main(argv = process.argv.slice(2)) {
         const root = need(findRoot(cwd));
         const sub = args.shift();
         if (sub === "add") {
-          const paths = String(flag(args, "paths", "") || "").split(",").map((x) => x.trim()).filter(Boolean);
-          const id = betAdd(root, args.join(" "), paths);
-          console.log(`내기 ${id}를 시작했습니다.`);
+          const paths = str(flag(args, "paths", "")).split(",").map((x) => x.trim()).filter(Boolean);
+          const weeks = Number(flag(args, "weeks", DEFAULT_BET_WEEKS)) || DEFAULT_BET_WEEKS;
+          const id = betAdd(root, args.join(" "), paths, weeks);
+          const b = load(root).bets.find((x) => x.id === id);
+          console.log(b.status === "active" ? `내기 ${id} 시작 · 기한 ${b.due.slice(0, 10)} (${weeks}주). 기한이 지나면 연장보다 좁히거나 접기.` : `내기 ${id}는 대기열에 들어갔습니다 (진행 중인 내기를 끝내면 자동 시작).`);
         } else if (sub === "done" || sub === "drop") {
-          betDone(root, args[0], sub === "done" ? "done" : "dropped");
-          console.log(`${args[0]}: ${sub}`);
+          const next = betDone(root, args[0], sub === "done" ? "done" : "dropped");
+          console.log(`${args[0]}: ${sub === "done" ? "끝" : "접음"}${next ? ` · 대기 중이던 ${next} 시작` : ""}`);
         } else {
-          for (const b of load(root).bets) console.log(`${b.id}\t${b.status}\t${b.title}\t${(b.paths || []).join(",")}`);
+          for (const b of load(root).bets) console.log(`${b.id}\t${b.status}\t${b.title}\t${(b.paths || []).join(",")}\t${b.due ? b.due.slice(0, 10) : ""}`);
         }
         return 0;
       }
-      case "park": {
-        const root = need(findRoot(cwd));
-        park(root, args.join(" "));
-        console.log("주차장에 적었습니다. 원래 하던 일로 돌아가세요.");
-        return 0;
-      }
+      case "park": { const root = need(findRoot(cwd)); park(root, args.join(" ")); console.log("주차장에 적었습니다. 원래 하던 일로 돌아가세요."); return 0; }
       case "decide": {
         const root = need(findRoot(cwd));
-        const options = String(flag(args, "options", "") || "").split("|").filter(Boolean);
-        const chose = flag(args, "chose"); const why = flag(args, "why"); const undo = flag(args, "undo", "");
+        const options = str(flag(args, "options", "")).split("|").filter(Boolean);
+        const chose = str(flag(args, "chose")); const why = str(flag(args, "why")); const undo = str(flag(args, "undo", ""));
         if (!chose || !why) throw new Error('keel decide "<질문>" --options "A|B" --chose A --why "<이유>" [--undo "<되돌리는 법>"]');
         decide(root, { question: args.join(" "), options, chose, why, undo });
         console.log("결정 영수증을 남겼습니다: .keel/decisions.jsonl");
         return 0;
       }
+      case "verdict": {
+        const root = need(findRoot(cwd));
+        const why = str(flag(args, "why"));
+        const st = verdict(root, args[0], why);
+        console.log({ continue: "계속합니다.", narrow: "좁힙니다. 내기를 더 작게 다시 적으세요.", pivot: "방향을 바꿉니다. 0단계(정하기)로 돌아갔습니다.", stop: "멈췄습니다. 접는 것도 진전입니다 — 배운 것을 남기세요." }[args[0]] + ` (단계: ${st})`);
+        return 0;
+      }
+      case "lesson": {
+        const root = need(findRoot(cwd));
+        const rule = str(flag(args, "rule"));
+        const n = lesson(root, args.join(" "), rule);
+        console.log(`교훈 ${n}개째. AGENTS.md의 Keel lessons 블록에 반영했습니다.`);
+        return 0;
+      }
+      case "demo": { const root = need(findRoot(cwd)); demo(root, args.join(" ")); console.log("데모를 남겼습니다. 눈에 보이는 진전이 다음 일을 끌고 갑니다."); return 0; }
       case "check": {
-        const root = findRoot(cwd) || cwd;
+        const root = findRoot(cwd) || gitRoot(cwd) || cwd;
         const r = check(root);
         if (flag(args, "json")) { console.log(JSON.stringify(r, null, 2)); return 0; }
         console.log(`Keel check · ${root} · 점수 ${r.score}/100`);
@@ -530,29 +729,33 @@ export function main(argv = process.argv.slice(2)) {
       }
       case "gate": {
         const root = need(findRoot(cwd));
-        if (args[0] === "tick") {
-          const id = args[1]; const evidence = flag(args, "evidence");
-          gateTick(root, id, typeof evidence === "string" ? evidence : "");
-          console.log(`${id}: 근거와 함께 체크했습니다.`);
-          return 0;
-        }
-        const g = gate(root, flag(args, "stage"));
+        if (args[0] === "tick") { gateTick(root, args[1], str(flag(args, "evidence"))); console.log(`${args[1]}: 근거와 함께 체크했습니다.`); return 0; }
+        const g = gate(root, str(flag(args, "stage")) || undefined);
         console.log(`관문 · ${g.stage} (${STAGE_KO[g.stage]}) · ${g.passed ? "통과" : "아직"}`);
         for (const i of g.items) console.log(`${i.passed ? "✅" : "⬜"} ${i.label}${i.auto ? " [auto]" : " [근거]"} — ${i.detail}`);
         return 0;
       }
       case "stage": {
         const root = need(findRoot(cwd));
-        if (args[0] !== "next") throw new Error("keel stage next [--force --why \"...\"]");
-        const force = !!flag(args, "force"); const why = flag(args, "why", "");
-        console.log(`다음 단계: ${stageNext(root, { force, why: typeof why === "string" ? why : "" })}`);
+        if (args[0] !== "next") throw new Error('keel stage next [--force --why "..."]');
+        const force = !!flag(args, "force");
+        console.log(`다음 단계: ${stageNext(root, { force, why: str(flag(args, "why", "")) })}`);
         return 0;
       }
       case "heavy": {
-        if (args[0] !== "run") throw new Error("keel heavy run -- <명령>");
-        const rest = args.slice(args.indexOf("--") + 1);
+        if (args[0] !== "run") throw new Error("keel heavy run [--wait 초] -- <명령>");
+        const wait = Number(flag(args, "wait", 3600)) || 3600;
+        const rest = args.indexOf("--") >= 0 ? args.slice(args.indexOf("--") + 1) : [];
         if (!rest.length) throw new Error("keel heavy run -- <명령>");
-        return heavyRun(rest);
+        return heavyRun(rest, wait);
+      }
+      case "stats": {
+        const root = need(findRoot(cwd));
+        const ev = readJsonl(kpath(root, path.join("runtime", "events.jsonl")));
+        const by = {};
+        for (const e of ev) by[e.rule] = (by[e.rule] || 0) + 1;
+        console.log(Object.keys(by).length ? Object.entries(by).map(([k, v]) => `${k}\t${v}`).join("\n") : "아직 기록 없음");
+        return 0;
       }
       case "hook": {
         const event = args.shift();
@@ -566,18 +769,22 @@ export function main(argv = process.argv.slice(2)) {
         console.log(VERSION);
         return 0;
       default:
-        console.log(`keel ${VERSION} — 제품이 옆으로 새지 않게
-  keel init                         시작 (.keel/ 생성)
-  keel status                       나침반 보기
-  keel set north "<한 문장>"         북극성 (who|pain|promise|nongoal|budget|stage|freeze)
-  keel bet add "<제목>" --paths "src/a/**,src/b.ts"   내기 시작 (예산 기본 3)
-  keel bet done|drop B1             내기 끝내기
-  keel park "<아이디어>"             주차장에 적기
+        console.log(`keel ${VERSION} — 제품이 옆으로 새지 않게, 그리고 끝까지 가게
+  keel init                          시작 (.keel/ 생성)
+  keel status                        나침반
+  keel set north|who|pain|promise|nongoal|channel <값>
+  keel bet add "<제목>" --paths "src/a/**" [--weeks 2]   내기 (진행 1 · 대기 2)
+  keel bet done|drop B1              끝내기 / 접기
+  keel park "<아이디어>"              주차장
   keel decide "<질문>" --options "A|B" --chose A --why "..." [--undo "..."]
-  keel check [--json]               저장소 점검
+  keel verdict continue|narrow|pivot|stop --why "..."   단계 판정
+  keel demo "<보여 준 것>"            데모 기록 (주 1~2회)
+  keel lesson "<실수>" --rule "<규칙>"   실수 하나에 장치 하나 → AGENTS.md
+  keel check [--json]                저장소 점검
   keel gate | keel gate tick <id> --evidence "..."
   keel stage next [--force --why "..."]
-  keel heavy run -- <명령>           기기당 무거운 작업 하나`);
+  keel heavy run [--wait 초] -- <명령>   기기당 무거운 작업 하나 (줄 서기)
+  keel stats                         규칙별로 막고 알린 횟수`);
         return cmd ? 1 : 0;
     }
   } catch (e) {
@@ -586,5 +793,7 @@ export function main(argv = process.argv.slice(2)) {
   }
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isMain = (() => {
+  try { return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; }
+})();
 if (isMain) process.exitCode = main();

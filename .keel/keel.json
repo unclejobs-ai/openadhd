@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "name": "keel",
   "northStar": {
     "who": "조직 경험 없이 에이전트와 혼자 제품을 만드는 빌더",
@@ -13,7 +13,7 @@
     "사람의 결정을 대신하지 않는다 (막는 건 3가지뿐)"
   ],
   "stage": "prove",
-  "budget": 3,
+  "budget": 1,
   "freezeInShip": true,
   "bets": [
     {
@@ -25,9 +25,12 @@
         "install.mjs"
       ],
       "status": "active",
-      "startedAt": "2026-12-02T17:52:39.773Z"
+      "startedAt": "2026-12-02T17:52:39.773Z",
+      "due": "2026-12-16T18:42:35.293067Z",
+      "weeks": 2
     }
   ],
   "gates": {},
-  "createdAt": "2026-12-02T17:52:39.517Z"
+  "createdAt": "2026-12-02T17:52:39.517Z",
+  "channel": "Threads·X의 바이브코딩 커뮤니티 + 대표님 유튜브(엉클잡스)"
 }

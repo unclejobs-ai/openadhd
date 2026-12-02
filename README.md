@@ -2,7 +2,7 @@
 
 **Keep product builds on course.** A philosophy-first harness for coding agents (Claude Code, Codex, OpenCode, Pi / Oh My Pi).
 
-A keel doesn't make a boat faster. It keeps the wind from pushing it sideways. Keel does the same for a builder and their agents: one north star, one stage at a time, a scope budget, decision receipts, and a last mile that actually gets finished.
+A keel doesn't make a boat faster. It keeps the wind from pushing it sideways. Keel does the same for a builder and their agents. It is both an **inspector** (what's wrong, with evidence) and a **mentor** (the way through): who to build for and how they'll find you, how to test demand before building, which boring stack and existing open source to borrow, how to keep a demo in sight so you don't burn out, and how to finish the last mile.
 
 > 한국어: 제품을 만들 때 옆으로 새지 않게 잡아 주는 하네스. 철학은 [PHILOSOPHY.md](PHILOSOPHY.md), 단계와 관문은 [ROADMAP.md](ROADMAP.md), 구조는 [DESIGN.md](DESIGN.md).
 
@@ -14,12 +14,15 @@ We reviewed five of our own products in one day. All five got the same verdict �
 |---|---|
 | **Compass** | Every prompt starts with 3 lines: north star, current stage, active bets. |
 | **Five stages + gates** | frame → prove → ship → learn → grow. Gates need evidence; forcing past one writes a decision receipt. |
-| **Scope budget** | Max 3 active bets, each with the paths it may touch. Edits outside them get a nudge; in the ship stage new files outside them are blocked (feature freeze). |
+| **Scope budget** | One active bet (two queued), each with paths and a 2-week appetite. Edits outside get one nudge per path; in the ship stage new files outside are blocked (feature freeze). |
+| **Verdicts** | `keel verdict continue / narrow / pivot / stop` — stopping is progress. |
+| **Momentum** | `keel demo` (1–2 demos a week), `keel lesson` turns each agent mistake into an AGENTS.md rule (harness engineering, after Mitchell Hashimoto). |
 | **Detour protocol** | `keel park "<idea>"` — keep the idea, keep the course. |
 | **Decision receipts** | `keel decide` — question, options, choice, why, how to undo. |
 | **Last-mile check** | `keel check` finds empty payment IDs, personal paths, private IPs, version drift, missing CI, piles of uncommitted work. |
-| **Guards** | Irreversible commands (rm -rf, force push, reset --hard, DB drops) are blocked once until the target is shown. One heavy job per machine (`keel heavy run --`). |
-| **7 skills, not 3,000** | keel · keel-frame · keel-scope · keel-decide · keel-evidence · keel-ship · keel-review |
+| **Guards** | Irreversible commands are blocked until the exact target is shown and named; deleting /, home or outside the project can't be confirmed by an agent. One heavy job per machine (`keel heavy run --` queues). Only a human can turn Keel off. |
+| **Repo check** | missing CI, empty payment IDs, secrets, personal paths, private IPs, version drift, stale uncommitted work, too many active branches, code changed without tests. |
+| **7 skills, not 3,000** | keel (mentor + router) · keel-frame (customer, channel, journey) · keel-pretotype (test demand, deadlines) · keel-architect (boring stacks, open source, references) · keel-scope · keel-ship · keel-rhythm (demos, rhythm, rescue) |
 
 Keel never phones home, writes only to `.keel/` in your repo (and `~/.keel/heavy.lock`), and fails open. Turn it off with `KEEL_OFF=1` or a `.keel/off` file.
 
@@ -36,9 +39,9 @@ Claude Code: `/plugin marketplace add ~/project/keel` then `/plugin install keel
 cd your-product && keel init
 keel set north "For solo Mac devs juggling 3+ agents, X shows which agent needs them now."
 keel set nongoal "No team features before 10 paying users"
-keel bet add "Agent inbox v1" --paths "src/inbox/**"
+keel bet add "Agent inbox v1" --paths "src/inbox/**" --weeks 2
 keel check && keel gate
 ```
 
 ## Status
-v0.1.0 — first version. See DESIGN.md for what is verified per platform.
+v0.2.0 — integrations checked against each agent's official docs; end-to-end runs in all four agents are the next step. See DESIGN.md.

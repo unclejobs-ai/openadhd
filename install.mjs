@@ -29,7 +29,7 @@ function link(target, at, label) {
   }, show: `${UNINSTALL ? "remove link" : "link"} ${at} -> ${target}` });
 }
 function skillsInto(dir, label) {
-  if (!fs.existsSync(path.dirname(dir))) return;
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
   for (const s of SKILLS) link(path.join(ROOT, "skills", s), path.join(dir, s), label);
 }
 function mergeCodexHooks() {
@@ -47,16 +47,16 @@ function mergeCodexHooks() {
 }
 
 if (want("cli")) link(path.join(ROOT, "core", "keel.mjs"), path.join(HOME, ".local", "bin", "keel"), "cli");
-if (want("codex")) { skillsInto(path.join(HOME, ".codex", "skills"), "codex"); mergeCodexHooks(); }
+// Codex, OpenCode, Pi and omp all read ~/.agents/skills, so skills are linked once there.
+if (want("codex") || want("opencode") || want("pi")) skillsInto(path.join(HOME, ".agents", "skills"), "skills");
+if (want("codex")) mergeCodexHooks();
 if (want("opencode") && fs.existsSync(path.join(HOME, ".config", "opencode"))) {
   link(path.join(ROOT, "adapters", "opencode", "keel.js"), path.join(HOME, ".config", "opencode", "plugins", "keel.js"), "opencode");
-  skillsInto(path.join(HOME, ".config", "opencode", "skills"), "opencode");
 }
 if (want("pi")) {
   for (const base of [path.join(HOME, ".omp", "agent"), path.join(HOME, ".pi", "agent")]) {
     if (!fs.existsSync(base)) continue;
     link(path.join(ROOT, "adapters", "pi", "keel.ts"), path.join(base, "extensions", "keel.ts"), "pi");
-    skillsInto(path.join(base, "skills"), "pi");
   }
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "keel-harness",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Keep product builds on course — a philosophy-first harness for coding agents.",
   "type": "module",
   "bin": {

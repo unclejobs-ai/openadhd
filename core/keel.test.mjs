@@ -7,95 +7,148 @@ import { execFileSync } from "node:child_process";
 import * as k from "./keel.mjs";
 
 function repo() {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), "keel-"));
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "keel-")));
   execFileSync("git", ["init", "-q", d]);
   k.init(d, { name: "demo" });
   return d;
 }
+const bash = (d, command) => k.evaluateToolCall({ tool: "Bash", input: { command }, cwd: d });
 
-test("init and compass", () => {
+test("init, compass is short and factual", () => {
   const d = repo();
-  assert.ok(fs.existsSync(path.join(d, ".keel", "keel.json")));
-  assert.match(k.compass(d), /단계 0 정하기/);
-  assert.match(k.compass(d), /아직 없음/);
+  const c = k.compass(d);
+  assert.match(c, /정하기 단계/);
+  assert.ok(c.length < 400, "compass should stay small: " + c.length);
 });
 
-test("bet budget is enforced", () => {
+test("bets: one active, two queued, queue auto-starts", () => {
   const d = repo();
-  k.betAdd(d, "a"); k.betAdd(d, "b"); k.betAdd(d, "c");
+  assert.equal(k.betAdd(d, "a"), "B1");
+  k.betAdd(d, "b"); k.betAdd(d, "c");
   assert.throws(() => k.betAdd(d, "d"), /범위 예산 초과/);
-  k.betDone(d, "B1");
-  assert.equal(k.betAdd(d, "d"), "B4");
+  assert.equal(k.betDone(d, "B1"), "B2");
+  assert.equal(k.load(d).bets.find((b) => b.id === "B2").status, "active");
 });
 
-test("irreversible commands are blocked until confirmed", () => {
+test("irreversible: blocked, marker must name the target, and only that target", () => {
   const d = repo();
-  assert.ok(k.evaluateToolCall({ tool: "Bash", input: { command: "rm -rf build" }, cwd: d }).block);
-  assert.ok(k.evaluateToolCall({ tool: "Bash", input: { command: "git push --force origin main" }, cwd: d }).block);
-  assert.ok(!k.evaluateToolCall({ tool: "Bash", input: { command: "git push --force-with-lease" }, cwd: d }).block);
-  assert.ok(!k.evaluateToolCall({ tool: "Bash", input: { command: "rm -rf build # keel:confirmed build/ (3 files)" }, cwd: d }).block);
-  assert.ok(!k.evaluateToolCall({ tool: "Bash", input: { command: "ls -la" }, cwd: d }).block);
+  assert.ok(bash(d, "rm -rf build").block);
+  assert.ok(!bash(d, "rm -rf build # keel:confirmed build").block);
+  assert.ok(bash(d, "rm -rf build; rm -rf dist # keel:confirmed build").block, "second target not confirmed");
+  assert.ok(bash(d, "git push --force origin main").block);
+  assert.ok(!bash(d, "git push --force-with-lease --force-if-includes origin main").block);
+  assert.ok(bash(d, "git push origin +main").block);
+  assert.ok(bash(d, "git push origin --delete feature").block);
+  assert.ok(bash(d, "git push origin :feature").block);
+  assert.ok(bash(d, "find build -name '*.o' -delete").block);
+  assert.ok(bash(d, "ls | xargs rm").block);
+  assert.ok(bash(d, "dd of=/dev/disk2 if=img").block);
+  assert.ok(bash(d, "terraform destroy").block);
+  assert.ok(!bash(d, "ls -la && git status").block);
 });
 
-test("heavy command warns, and blocks when a heavy job is live", () => {
+test("deletes outside the project, of home or root cannot be confirmed", () => {
   const d = repo();
-  const v = k.evaluateToolCall({ tool: "Bash", input: { command: "pnpm build" }, cwd: d });
-  assert.ok(v.warn && !v.block);
-  const lock = path.join(os.homedir(), ".keel", "heavy.lock");
-  const had = fs.existsSync(lock) ? fs.readFileSync(lock) : null;
-  fs.mkdirSync(path.dirname(lock), { recursive: true });
-  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, cmd: "ghidra x", at: "now" }));
-  try {
-    assert.ok(k.evaluateToolCall({ tool: "Bash", input: { command: "xcodebuild -scheme App" }, cwd: d }).block);
-  } finally {
-    if (had) fs.writeFileSync(lock, had); else fs.unlinkSync(lock);
+  for (const c of ["rm -rf ~ # keel:confirmed ~", "rm -rf / # keel:confirmed /", "rm -rf ../other # keel:confirmed ../other", `rm -rf ${os.homedir()} # keel:confirmed ${os.homedir()}`, "rm -rf $SOMEVAR # keel:confirmed $SOMEVAR"]) {
+    const v = bash(d, c);
+    assert.ok(v.block && /지울 수 없는 대상/.test(v.block), c);
   }
 });
 
-test("scope: writes outside bets warn, ship stage freezes new files", () => {
+test("agents cannot flip the kill switch", () => {
+  const d = repo();
+  assert.ok(bash(d, "touch .keel/off").block);
+  assert.ok(bash(d, "export KEEL_OFF=1").block);
+  assert.ok(k.evaluateToolCall({ tool: "Write", input: { file_path: path.join(d, ".keel/off") }, cwd: d }).block);
+});
+
+test("patch tools: no command checks on patch text, scope checks on patch paths", () => {
   const d = repo();
   k.betAdd(d, "checkout", ["src/checkout/**"]);
-  assert.ok(!k.evaluateToolCall({ tool: "Write", input: { file_path: path.join(d, "src/checkout/a.ts") }, cwd: d }).warn);
-  assert.ok(k.evaluateToolCall({ tool: "Write", input: { file_path: path.join(d, "src/social/feed.ts") }, cwd: d }).warn);
-  assert.ok(!k.evaluateToolCall({ tool: "Write", input: { file_path: path.join(d, "docs/notes.md") }, cwd: d }).warn);
+  const patch = "*** Begin Patch\n*** Add File: migrations/001.sql\n+DROP TABLE old;\n*** End Patch";
+  const v = k.evaluateToolCall({ tool: "apply_patch", input: { command: patch }, cwd: d });
+  assert.ok(!v.block, "patch text must not trip the DROP TABLE rule");
+  assert.match(v.warn || "", /범위/);
   const s = k.load(d); s.stage = "ship"; fs.writeFileSync(path.join(d, ".keel", "keel.json"), JSON.stringify(s));
-  assert.ok(k.evaluateToolCall({ tool: "Write", input: { file_path: path.join(d, "src/social/feed.ts") }, cwd: d }).block);
+  assert.ok(k.evaluateToolCall({ tool: "patch", input: { patchText: patch }, cwd: d }).block, "ship freeze applies to patch adds");
+  assert.deepEqual(k.patchPaths("[src/a.ts#1a2b]\nfoo").map((x) => x.path), ["src/a.ts"]);
 });
 
-test("gate needs evidence and stage next needs a passed gate or a reason", () => {
+test("scope warnings fire once per path", () => {
   const d = repo();
-  assert.throws(() => k.gateTick(d, "evidence5", ""), /근거/);
-  assert.throws(() => k.stageNext(d), /관문/);
-  assert.throws(() => k.stageNext(d, { force: true }), /--why/);
-  assert.equal(k.stageNext(d, { force: true, why: "실험" }), "prove");
-  const log = fs.readFileSync(path.join(d, ".keel", "decisions.jsonl"), "utf8");
-  assert.match(log, /넘긴다/);
+  k.betAdd(d, "checkout", ["src/checkout/**"]);
+  const w = () => k.evaluateToolCall({ tool: "Write", input: { file_path: path.join(d, "src/social/feed.ts") }, cwd: d }).warn;
+  assert.ok(w());
+  assert.ok(!w(), "second warning on the same path is suppressed");
+  assert.ok(!k.evaluateToolCall({ tool: "Edit", input: { file_path: path.join(d, "src/checkout/a.ts") }, cwd: d }).warn);
 });
 
-test("check finds empty payment config, personal paths and private IPs", () => {
+test("verdicts: stop and pivot are first-class", () => {
+  const d = repo();
+  assert.throws(() => k.verdict(d, "stop"), /--why/);
+  assert.equal(k.verdict(d, "pivot", "대상이 돈을 안 냄"), "frame");
+  assert.equal(k.verdict(d, "stop", "수요 없음"), "stopped");
+  assert.throws(() => k.stageNext(d), /멈춤/);
+});
+
+test("lessons are written into AGENTS.md in one managed block", () => {
+  const d = repo();
+  fs.writeFileSync(path.join(d, "AGENTS.md"), "# Rules\n");
+  k.lesson(d, "빌드를 두 개 동시에 돌림", "무거운 명령은 keel heavy run으로");
+  k.lesson(d, "문서 확인 없이 추측", "공식 문서를 먼저 연다");
+  const a = fs.readFileSync(path.join(d, "AGENTS.md"), "utf8");
+  assert.match(a, /^# Rules/);
+  assert.equal((a.match(/keel:lessons:start/g) || []).length, 1);
+  assert.match(a, /공식 문서를 먼저 연다/);
+});
+
+test("gate needs evidence; stage next needs a passed gate or a reason", () => {
+  const d = repo();
+  assert.throws(() => k.gateTick(d, "commitment", ""), /근거/);
+  assert.throws(() => k.stageNext(d), /관문/);
+  assert.equal(k.stageNext(d, { force: true, why: "실험" }), "prove");
+});
+
+test("check: empty payment, secrets, personal paths, private IPs; tests in code dirs ignored", () => {
   const d = repo();
   fs.mkdirSync(path.join(d, "src"));
+  fs.mkdirSync(path.join(d, "__tests__"));
   fs.writeFileSync(path.join(d, "src", "PolarConfig.swift"), 'let productId = ""\nlet host = "100.85.105.51"\nlet p = "/Users/alice/x"\n');
+  fs.writeFileSync(path.join(d, "src", "keys.ts"), 'const k = "ghp_' + "a".repeat(36) + '"\n');
+  fs.writeFileSync(path.join(d, "__tests__", "x.test.ts"), 'const productId = ""\n');
   execFileSync("git", ["-C", d, "add", "."]);
-  const r = k.check(d);
-  const by = Object.fromEntries(r.items.map((i) => [i.id, i.status]));
-  assert.equal(by.emptyPayment, "fail");
-  assert.equal(by.privateIPs, "warn");
-  assert.equal(by.personalPaths, "warn");
-  assert.equal(by.ci, "fail");
+  const by = Object.fromEntries(k.check(d).items.map((i) => [i.id, i]));
+  assert.equal(by.emptyPayment.status, "fail");
+  assert.doesNotMatch(by.emptyPayment.detail, /__tests__/);
+  assert.equal(by.secrets.status, "fail");
+  assert.doesNotMatch(by.secrets.detail, /aaaa/, "never print secret values");
+  assert.equal(by.privateIPs.status, "warn");
+  assert.equal(by.personalPaths.status, "warn");
+  assert.equal(by.ci.status, "fail");
 });
 
-test("hook protocol shapes", () => {
+test("hook protocol: compass only at start and on change; deny shape", () => {
   const d = repo();
-  const a = k.hookResponse("UserPromptSubmit", { cwd: d });
-  assert.equal(a.hookSpecificOutput.hookEventName, "UserPromptSubmit");
+  assert.ok(k.hookResponse("SessionStart", { cwd: d }));
+  assert.equal(k.hookResponse("UserPromptSubmit", { cwd: d }), null, "unchanged state is not re-injected");
+  k.park(d, "x");
+  const s = k.load(d); s.nonGoals.push("n"); fs.writeFileSync(path.join(d, ".keel", "keel.json"), JSON.stringify(s));
+  assert.ok(k.hookResponse("UserPromptSubmit", { cwd: d }), "changed state is injected");
   const b = k.hookResponse("PreToolUse", { cwd: d, tool_name: "Bash", tool_input: { command: "git reset --hard" } });
   assert.equal(b.hookSpecificOutput.permissionDecision, "deny");
-  assert.equal(k.hookResponse("PreToolUse", { cwd: d, tool_name: "Bash", tool_input: { command: "ls" } }), null);
 });
 
-test("kill switch turns everything off", () => {
+test("heavy lock is atomic and detects stale owners", () => {
+  const dir = path.join(os.homedir(), ".keel", "heavy.lock.d");
+  if (fs.existsSync(dir)) return; // a real heavy job is running; don't touch it
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "owner.json"), JSON.stringify({ pid: 999999, start: "never", cmd: "x" }));
+  assert.equal(k.liveHeavy(), null, "dead owner is cleared");
+  assert.ok(!fs.existsSync(dir));
+});
+
+test("kill switch (set by a human) turns everything off", () => {
   const d = repo();
   fs.writeFileSync(path.join(d, ".keel", "off"), "");
-  assert.deepEqual(k.evaluateToolCall({ tool: "Bash", input: { command: "rm -rf /" }, cwd: d }), {});
+  assert.deepEqual(bash(d, "rm -rf build"), {});
 });

@@ -1,29 +1,29 @@
 ---
 name: keel-ship
-description: Finish the last mile so a stranger can install, pay and update. Use when a product is "almost done", before a first release, when signing, notarization, payments, update feeds, CI, error tracking or privacy pages are missing, or when entering the Keel ship stage.
+description: Finish the last mile so a stranger can install, pay and update — and start the slow external steps early. Use when a product is "almost done", before a first release, when signing, notarization, payments, update feeds, CI, secrets or store reviews are pending, or when entering the ship stage. Not for adding features (frozen in ship).
 ---
 
-# keel-ship — the last mile is the product
+# keel-ship — the last mile is part of the product
 
-Reply in the user's language. In the ship stage Keel freezes new features: only release work.
+Reply in the user's language.
 
-## 1. Measure first
-Run `keel check` and `keel gate --stage ship`. Show the table. Fix ❌ before ⚠️.
+## Start slow things early (during prove, not ship)
+Some steps wait on someone else's queue: Apple Developer ID / notarization setup, payment account and tax approval, app store or extension store review, domain and email deliverability. Apply for them while still proving the idea, so they're ready when you are. Tick `keel gate tick externalWaits --evidence "…"`.
 
-## 2. The release checklist (desktop / web)
+## In the ship stage
+New features are frozen; only release work. Run `keel check` and `keel gate --stage ship`; fix ❌ before ⚠️.
+
 | Area | Desktop app | Web app |
 |---|---|---|
-| Trust | Developer ID signing + notarization; Gatekeeper accepts (`spctl -a -vv`) | Public HTTPS domain, valid TLS |
-| Install | One download link, clean-machine test | Sign-up works on a fresh browser |
-| Pay | Payment IDs filled, test purchase, license activation | Checkout, webhook idempotency (canon A29), refund path |
-| Update | Public HTTPS update feed (not a private tailnet URL) | Deploy pipeline, rollback |
-| Quality | CI on every PR: lint, typecheck, related tests only; heavy suites on main/nightly | same |
-| Errors | Crash / error tracking with consent | same |
-| Legal | Privacy notice, terms, data deletion | same |
-| Truth | One version number in all manifests; changelog | same |
+| Trust | Developer ID + notarization; `spctl -a -vv` accepts | public HTTPS domain |
+| Pay | payment IDs filled, test purchase, license activation | checkout, idempotent webhooks, refund path |
+| Update | public HTTPS update feed | deploy + rollback |
+| Quality | CI on every PR: lint, typecheck, related tests; heavy suites on main/nightly | same |
+| Secrets | none in the repo (`keel check`, gitleaks) | same |
+| Errors & legal | crash/error tracking with consent, privacy notice, terms | same |
+| Truth | one app version everywhere, a changelog | same |
 
-## 3. Clean-machine rehearsal
-Download → install → open → pay → activate → update. Record it: `keel gate tick cleanInstall --evidence "<date, machine, recording link>"`.
+## Clean-machine rehearsal
+Download → install → open → pay → activate → update, on a machine that has never seen the app. Record it: `keel gate tick cleanInstall --evidence "<date, machine, recording>"`.
 
-## Patterns we've seen block launches
-Empty payment config (3 blank IDs), ad-hoc signing, update URL on a private network, CI turned off for budget, 130 uncommitted changes, four different version labels. Each is small; together they stop the launch.
+Launch blockers we've actually seen: three blank payment IDs, ad-hoc signing, an update URL on a private network, CI switched off for budget, 130 uncommitted changes, four different version labels.
