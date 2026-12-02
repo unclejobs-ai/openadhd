@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Keel installer. Default is a dry run that prints the plan; nothing changes until --apply.
+// adhd installer. Default is a dry run that prints the plan; nothing changes until --apply.
 // Usage: node install.mjs [--apply] [--only cli,claude,codex,opencode,pi] [--uninstall]
 import fs from "node:fs";
 import os from "node:os";
@@ -36,38 +36,38 @@ function mergeCodexHooks() {
   const file = path.join(HOME, ".codex", "hooks.json");
   if (!fs.existsSync(path.join(HOME, ".codex"))) return;
   const ours = JSON.parse(fs.readFileSync(path.join(ROOT, "adapters", "codex", "hooks.json"), "utf8").replaceAll("__KEEL_ROOT__", ROOT));
-  plan.push({ label: "codex", show: `${UNINSTALL ? "remove Keel entries from" : "merge Keel hooks into"} ${file} (backup ${file}.bak-keel-${stamp})`, run() {
+  plan.push({ label: "codex", show: `${UNINSTALL ? "remove adhd entries from" : "merge adhd hooks into"} ${file} (backup ${file}.bak-adhd-${stamp})`, run() {
     const cur = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { hooks: {} };
-    if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak-keel-${stamp}`);
+    if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak-adhd-${stamp}`);
     cur.hooks = cur.hooks || {};
-    for (const ev of Object.keys(cur.hooks)) cur.hooks[ev] = cur.hooks[ev].filter((g) => !JSON.stringify(g).includes("/core/keel.mjs"));
+    for (const ev of Object.keys(cur.hooks)) cur.hooks[ev] = cur.hooks[ev].filter((g) => !JSON.stringify(g).includes("/core/adhd.mjs"));
     if (!UNINSTALL) for (const [ev, groups] of Object.entries(ours.hooks)) cur.hooks[ev] = [...(cur.hooks[ev] || []), ...groups];
     fs.writeFileSync(file, JSON.stringify(cur, null, 2) + "\n");
   } });
 }
 
-if (want("cli")) link(path.join(ROOT, "core", "keel.mjs"), path.join(HOME, ".local", "bin", "keel"), "cli");
+if (want("cli")) link(path.join(ROOT, "core", "adhd.mjs"), path.join(HOME, ".local", "bin", "adhd"), "cli");
 // Codex, OpenCode, Pi and omp all read ~/.agents/skills, so skills are linked once there.
 if (want("codex") || want("opencode") || want("pi")) skillsInto(path.join(HOME, ".agents", "skills"), "skills");
 if (want("codex")) mergeCodexHooks();
 if (want("opencode") && fs.existsSync(path.join(HOME, ".config", "opencode"))) {
-  link(path.join(ROOT, "adapters", "opencode", "keel.js"), path.join(HOME, ".config", "opencode", "plugins", "keel.js"), "opencode");
+  link(path.join(ROOT, "adapters", "opencode", "adhd.js"), path.join(HOME, ".config", "opencode", "plugins", "adhd.js"), "opencode");
 }
 if (want("pi")) {
   for (const base of [path.join(HOME, ".omp", "agent"), path.join(HOME, ".pi", "agent")]) {
     if (!fs.existsSync(base)) continue;
-    link(path.join(ROOT, "adapters", "pi", "keel.ts"), path.join(base, "extensions", "keel.ts"), "pi");
+    link(path.join(ROOT, "adapters", "pi", "adhd.ts"), path.join(base, "extensions", "adhd.ts"), "pi");
   }
 }
 
-console.log(`Keel installer — ${APPLY ? (UNINSTALL ? "UNINSTALL" : "APPLY") : "DRY RUN (nothing changes; add --apply)"}\nsource: ${ROOT}\n`);
+console.log(`adhd installer — ${APPLY ? (UNINSTALL ? "UNINSTALL" : "APPLY") : "DRY RUN (nothing changes; add --apply)"}\nsource: ${ROOT}\n`);
 for (const p of plan) console.log(`  [${p.label}] ${p.show}`);
 if (want("claude")) {
-  console.log(`\n  [claude] Claude Code installs plugins itself. In Claude Code run:\n           /plugin marketplace add ${ROOT}\n           /plugin install keel@keel`);
+  console.log(`\n  [claude] Claude Code installs plugins itself. In Claude Code run:\n           /plugin marketplace add ${ROOT}\n           /plugin install adhd@adhd`);
 }
 if (want("codex")) console.log("  [codex] Codex asks you to trust new hooks on first run — review and accept them there.");
 if (!APPLY) process.exit(0);
 let failed = 0;
 for (const p of plan) { try { p.run(); } catch (e) { failed++; console.error(`  ✗ ${p.show}: ${e.message}`); } }
-fs.chmodSync(path.join(ROOT, "core", "keel.mjs"), 0o755);
+fs.chmodSync(path.join(ROOT, "core", "adhd.mjs"), 0o755);
 console.log(failed ? `\nDone with ${failed} problem(s).` : "\nDone.");

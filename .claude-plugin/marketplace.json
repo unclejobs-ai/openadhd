@@ -1,13 +1,13 @@
 {
-  "name": "keel",
+  "name": "adhd",
   "owner": {
     "name": "UncleJobs"
   },
   "plugins": [
     {
-      "name": "keel",
+      "name": "adhd",
       "source": "./",
-      "description": "Keel — stay on course while building a product."
+      "description": "adhd \u2014 Aim \u00b7 Decide \u00b7 Hold \u00b7 Deliver."
     }
   ]
 }

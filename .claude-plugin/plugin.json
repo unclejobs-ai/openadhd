@@ -1,7 +1,7 @@
 {
-  "name": "keel",
-  "version": "0.3.0",
-  "description": "Keep product builds on course: north star, stage gates, scope budget, decision receipts, last-mile shipping, and guards for irreversible and heavy commands.",
+  "name": "adhd",
+  "version": "0.4.0",
+  "description": "Aim \u00b7 Decide \u00b7 Hold \u00b7 Deliver \u2014 a tracer-bullet workflow (aim \u2192 probe \u2192 stack \u2192 trace \u2192 deliver) with NOW / NOT NOW / NEVER triage, learning mode, and guards for irreversible and heavy commands.",
   "author": {
     "name": "UncleJobs"
   },

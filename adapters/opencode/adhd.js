@@ -1,7 +1,7 @@
-// Keel plugin for OpenCode. One default export serves both plugin APIs:
+// adhd plugin for OpenCode. One default export serves both plugin APIs:
 // V2 (OpenCode 2.x) reads { id, setup(ctx) }; V1 (1.18.29+) calls server().
-// Installed as a symlink; relative imports resolve against the real Keel checkout.
-import { findRoot, isOff, compass, evaluateToolCall } from "../../core/keel.mjs";
+// Installed as a symlink; relative imports resolve against the real adhd checkout.
+import { findRoot, isOff, compass, evaluateToolCall } from "../../core/adhd.mjs";
 
 function compassFor(cwd) {
   try {
@@ -59,4 +59,4 @@ async function server({ directory } = {}) {
   };
 }
 
-export default { id: "keel", setup, server };
+export default { id: "adhd", setup, server };

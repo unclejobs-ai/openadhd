@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Keel core: one dependency-free file shared by the CLI and every agent adapter.
+// adhd core (Aim · Decide · Hold · Deliver): one dependency-free file shared by the CLI and every agent adapter.
 // Fail-open by design: an internal error never stops the agent.
 import fs from "node:fs";
 import os from "node:os";
@@ -7,7 +7,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 export const STAGES = ["frame", "prove", "ship", "learn", "grow"];
 const STAGE_KO = { frame: "정하기", prove: "증명", ship: "출시", learn: "배우기", grow: "키우기", stopped: "멈춤" };
 const DEFAULT_BUDGET = 1; // active build bets; more ideas wait in the queue
@@ -19,32 +19,32 @@ const VERDICTS = ["continue", "narrow", "pivot", "stop"];
 export function findRoot(start = process.cwd()) {
   let dir = path.resolve(start);
   for (;;) {
-    if (fs.existsSync(path.join(dir, ".keel", "keel.json"))) return dir;
+    if (fs.existsSync(path.join(dir, ".adhd", "state.json"))) return dir;
     const up = path.dirname(dir);
     if (up === dir) return null;
     dir = up;
   }
 }
-const kpath = (root, f) => path.join(root, ".keel", f);
+const kpath = (root, f) => path.join(root, ".adhd", f);
 export function load(root) {
-  return JSON.parse(fs.readFileSync(kpath(root, "keel.json"), "utf8"));
+  return JSON.parse(fs.readFileSync(kpath(root, "state.json"), "utf8"));
 }
 function save(root, s) {
-  fs.writeFileSync(kpath(root, "keel.json"), JSON.stringify(s, null, 2) + "\n");
+  fs.writeFileSync(kpath(root, "state.json"), JSON.stringify(s, null, 2) + "\n");
 }
 export function isOff(root) {
-  if (process.env.KEEL_OFF === "1") return true;
-  if (fs.existsSync(path.join(os.homedir(), ".keel", "off"))) return true;
+  if (process.env.ADHD_OFF === "1") return true;
+  if (fs.existsSync(path.join(os.homedir(), ".adhd", "off"))) return true;
   return !!root && fs.existsSync(kpath(root, "off"));
 }
 const appendJsonl = (file, obj) => fs.appendFileSync(file, JSON.stringify(obj) + "\n");
 const readJsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
-const now = () => new Date().toISOString();
+const ts = () => new Date().toISOString();
 const days = (ms) => ms / 86400000;
 
 export function init(dir, { name, northStar = "", stage = "frame" } = {}) {
   const root = path.resolve(dir);
-  if (fs.existsSync(kpath(root, "keel.json"))) return { root, created: false };
+  if (fs.existsSync(kpath(root, "state.json"))) return { root, created: false };
   fs.mkdirSync(kpath(root, "runtime"), { recursive: true });
   save(root, {
     version: 2,
@@ -57,10 +57,10 @@ export function init(dir, { name, northStar = "", stage = "frame" } = {}) {
     freezeInShip: true,
     bets: [],
     gates: {},
-    createdAt: now(),
+    createdAt: ts(),
   });
-  fs.writeFileSync(kpath(root, "parking.md"), "# 주차장\n\n떠오른 아이디어를 여기 적고 원래 일로 돌아온다.\n\n");
-  for (const f of ["decisions.jsonl", "lessons.jsonl", "demos.jsonl", "pulls.jsonl", "days.jsonl"]) fs.writeFileSync(kpath(root, f), "");
+  fs.writeFileSync(kpath(root, "notnow.md"), "# NOT NOW\n\n지금은 아닌 것. 적어 두고 NOW로 돌아온다. 주간 정리(adhd:triage) 때 다시 판정한다.\n\n");
+  for (const f of ["decisions.jsonl", "lessons.jsonl", "demos.jsonl", "triage.jsonl", "now.jsonl"]) fs.writeFileSync(kpath(root, f), "");
   fs.writeFileSync(kpath(root, "refs.md"), "# 레퍼런스 · 라이브러리 · 오픈소스\n\n| 이름 | 링크 | 왜 | 라이선스 | 최근 활동 | 확인한 날 |\n|---|---|---|---|---|---|\n");
   fs.writeFileSync(kpath(root, ".gitignore"), "runtime/\noff\n");
   return { root, created: true };
@@ -72,20 +72,20 @@ export function compass(root) {
   const ns = s.northStar?.sentence || "";
   const active = s.bets.filter((b) => b.status === "active");
   const queued = s.bets.filter((b) => b.status === "queued").length;
-  const parked = (fs.existsSync(kpath(root, "parking.md")) ? fs.readFileSync(kpath(root, "parking.md"), "utf8").match(/^- /gm) || [] : []).length;
+  const parked = (fs.existsSync(kpath(root, "notnow.md")) ? fs.readFileSync(kpath(root, "notnow.md"), "utf8").match(/^- /gm) || [] : []).length;
   const bet = active.map((b) => {
     const left = b.due ? Math.ceil(days(new Date(b.due) - Date.now())) : null;
     const due = left === null ? "" : left < 0 ? ` · 기한 ${-left}일 지남` : ` · ${left}일 남음`;
     return `${b.id} ${b.title}${b.paths?.length ? ` (${b.paths.join(", ")})` : ""}${due}`;
   }).join(" / ") || "없음";
   return [
-    `Keel 상태 — ${s.name}: ${STAGES.indexOf(s.stage) >= 0 ? STAGES.indexOf(s.stage) + " " : ""}${STAGE_KO[s.stage] || s.stage} 단계. 북극성: ${ns || "아직 정하지 않음"}.`,
-    `진행 중인 내기: ${bet}. 대기 ${queued} · 주차장 ${parked}.${s.nonGoals?.length ? ` 하지 않기로 한 것: ${s.nonGoals.slice(0, 3).join(" · ")}.` : ""}`,
-    `오늘 붙잡은 일: ${todayThing(root) || "아직 없음"}.`,
+    `adhd 상태 — ${s.name}: ${STAGES.indexOf(s.stage) >= 0 ? STAGES.indexOf(s.stage) + " " : ""}${STAGE_KO[s.stage] || s.stage} 단계. 북극성: ${ns || "아직 정하지 않음"}.`,
+    `진행 중인 내기: ${bet}. 대기 ${queued} · NOT NOW ${parked}.${s.nonGoals?.length ? ` 하지 않기로 한 것: ${s.nonGoals.slice(0, 3).join(" · ")}.` : ""}`,
+    `NOW: ${nowThing(root) || "없음 — adhd now로 정하기"}.`,
   ].join("\n");
 }
 function compassHash(root) {
-  try { const st = fs.statSync(kpath(root, "keel.json")); return `${st.mtimeMs}:${st.size}`; } catch { return ""; }
+  try { const st = fs.statSync(kpath(root, "state.json")); return `${st.mtimeMs}:${st.size}`; } catch { return ""; }
 }
 
 // ---------- bets / parking / decisions / lessons / demos ----------
@@ -96,11 +96,11 @@ export function betAdd(root, title, paths = [], weeks = DEFAULT_BET_WEEKS) {
   const id = "B" + (s.bets.length + 1);
   const due = new Date(Date.now() + weeks * 7 * 86400000).toISOString();
   if (active < s.budget) {
-    s.bets.push({ id, title, paths, status: "active", startedAt: now(), due, weeks });
+    s.bets.push({ id, title, paths, status: "active", startedAt: ts(), due, weeks });
   } else if (queued < QUEUE_MAX) {
-    s.bets.push({ id, title, paths, status: "queued", queuedAt: now(), weeks });
+    s.bets.push({ id, title, paths, status: "queued", queuedAt: ts(), weeks });
   } else {
-    throw new Error(`범위 예산 초과: 진행 ${active}/${s.budget}, 대기 ${queued}/${QUEUE_MAX}. 하나를 끝내거나(keel bet done) 접거나(keel bet drop) 주차장에 두세요(keel park).`);
+    throw new Error(`범위 예산 초과: 진행 ${active}/${s.budget}, 대기 ${queued}/${QUEUE_MAX}. 하나를 끝내거나(adhd bet done) 접거나(adhd bet drop) NOT NOW로 미루세요(adhd notnow).`);
   }
   save(root, s);
   return id;
@@ -110,20 +110,20 @@ export function betDone(root, id, status = "done") {
   const b = s.bets.find((x) => x.id === id);
   if (!b) throw new Error(`내기 ${id}를 찾지 못했습니다.`);
   b.status = status;
-  b.endedAt = now();
+  b.endedAt = ts();
   const next = s.bets.find((x) => x.status === "queued");
   if (next && s.bets.filter((x) => x.status === "active").length < s.budget) {
-    next.status = "active"; next.startedAt = now();
+    next.status = "active"; next.startedAt = ts();
     next.due = new Date(Date.now() + (next.weeks || DEFAULT_BET_WEEKS) * 7 * 86400000).toISOString();
   }
   save(root, s);
   return next?.status === "active" ? next.id : null;
 }
-export function park(root, idea) {
-  fs.appendFileSync(kpath(root, "parking.md"), `- ${now().slice(0, 10)} ${idea}\n`);
+export function notNow(root, idea) {
+  fs.appendFileSync(kpath(root, "notnow.md"), `- ${ts().slice(0, 10)} ${idea}\n`);
 }
 export function decide(root, d) {
-  const rec = { at: now(), ...d };
+  const rec = { at: ts(), ...d };
   appendJsonl(kpath(root, "decisions.jsonl"), rec);
   return rec;
 }
@@ -138,47 +138,48 @@ export function verdict(root, v, why) {
   return s.stage;
 }
 export function lesson(root, mistake, rule) {
-  if (!mistake || !rule) throw new Error('keel lesson "<에이전트가 한 실수>" --rule "<다시 안 하게 하는 규칙>"');
-  appendJsonl(kpath(root, "lessons.jsonl"), { at: now(), mistake, rule });
+  if (!mistake || !rule) throw new Error('adhd lesson "<에이전트가 한 실수>" --rule "<다시 안 하게 하는 규칙>"');
+  appendJsonl(kpath(root, "lessons.jsonl"), { at: ts(), mistake, rule });
   // Harness engineering (Mitchell Hashimoto): every mistake becomes a line the agent reads at start.
   const file = path.join(root, "AGENTS.md");
-  const start = "<!-- keel:lessons:start -->", end = "<!-- keel:lessons:end -->";
+  const start = "<!-- adhd:lessons:start -->", end = "<!-- adhd:lessons:end -->";
   const all = readJsonl(kpath(root, "lessons.jsonl"));
-  const block = `${start}\n## Keel lessons (keel lesson으로만 추가)\n${all.map((l) => `- ${l.rule} — ${l.at.slice(0, 10)}: ${l.mistake}`).join("\n")}\n${end}`;
+  const block = `${start}\n## adhd lessons (adhd lesson으로만 추가)\n${all.map((l) => `- ${l.rule} — ${l.at.slice(0, 10)}: ${l.mistake}`).join("\n")}\n${end}`;
   const cur = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   const next = cur.includes(start) ? cur.replace(new RegExp(`${start}[\\s\\S]*?${end}`), block) : (cur ? cur.trimEnd() + "\n\n" : "") + block + "\n";
   fs.writeFileSync(file, next);
   return all.length;
 }
 export function demo(root, what) {
-  appendJsonl(kpath(root, "demos.jsonl"), { at: now(), what });
+  appendJsonl(kpath(root, "demos.jsonl"), { at: ts(), what });
 }
-// ---------- gyeokmul: one thing a day, and a 30-second verdict on every pull ----------
-const PULL_VERDICTS = { take: "들인다", defer: "미룬다", drop: "버린다" };
-export function today(root, thing) {
-  const d = now().slice(0, 10);
-  const all = readJsonl(kpath(root, "days.jsonl")).filter((x) => x.date !== d);
-  const prev = readJsonl(kpath(root, "days.jsonl")).find((x) => x.date === d) || {};
-  all.push({ ...prev, date: d, thing, at: now() });
-  fs.writeFileSync(kpath(root, "days.jsonl"), all.map((x) => JSON.stringify(x)).join("\n") + "\n");
+// ---------- NOW / NOT NOW / NEVER (forked from gyeokmul: one thing held, a 30-second verdict on every pull) ----------
+const VERDICT_KO = { now: "NOW (지금 바꿔 들임)", notnow: "NOT NOW (미룸)", never: "NEVER (버림)" };
+export function setNow(root, thing) {
+  const d = ts().slice(0, 10);
+  const all = readJsonl(kpath(root, "now.jsonl")).filter((x) => x.date !== d);
+  const prev = readJsonl(kpath(root, "now.jsonl")).find((x) => x.date === d) || {};
+  all.push({ ...prev, date: d, thing, at: ts() });
+  fs.writeFileSync(kpath(root, "now.jsonl"), all.map((x) => JSON.stringify(x)).join("\n") + "\n");
 }
-export function todayClose(root, did, output = "") {
-  const d = now().slice(0, 10);
-  const rows = readJsonl(kpath(root, "days.jsonl"));
+export function closeNow(root, did, output = "") {
+  const d = ts().slice(0, 10);
+  const rows = readJsonl(kpath(root, "now.jsonl"));
   const row = rows.find((x) => x.date === d);
-  if (!row) throw new Error('오늘 붙잡은 일이 없습니다. 먼저 keel today "<한 가지>"');
-  row.did = did; row.output = output; row.closedAt = now();
-  fs.writeFileSync(kpath(root, "days.jsonl"), rows.map((x) => JSON.stringify(x)).join("\n") + "\n");
+  if (!row) throw new Error('NOW가 없습니다. 먼저 adhd now "<지금 할 하나>"');
+  row.did = did; row.output = output; row.closedAt = ts();
+  fs.writeFileSync(kpath(root, "now.jsonl"), rows.map((x) => JSON.stringify(x)).join("\n") + "\n");
 }
-export function todayThing(root) {
-  const d = now().slice(0, 10);
-  return readJsonl(kpath(root, "days.jsonl")).find((x) => x.date === d)?.thing || "";
+export function nowThing(root) {
+  const d = ts().slice(0, 10);
+  return readJsonl(kpath(root, "now.jsonl")).find((x) => x.date === d)?.thing || "";
 }
-export function pull(root, what, verdict, why = "") {
-  if (!PULL_VERDICTS[verdict]) throw new Error("판정은 하나: take(들인다) | defer(미룬다) | drop(버린다)");
-  if (!what) throw new Error('keel pull "<끌린 것>" --verdict take|defer|drop --why "<5단계에서 나온 이유>"');
-  appendJsonl(kpath(root, "pulls.jsonl"), { at: now(), what, verdict, why, holding: todayThing(root) });
-  if (verdict === "defer") park(root, what + (why ? ` — ${why}` : ""));
+export function triage(root, what, verdict, why = "") {
+  if (!VERDICT_KO[verdict]) throw new Error("판정은 하나: now | notnow | never");
+  if (!what) throw new Error('adhd triage "<끌린 것>" --verdict now|notnow|never --why "<5단계에서 정해진 이유>"');
+  appendJsonl(kpath(root, "triage.jsonl"), { at: ts(), what, verdict, why, now: nowThing(root) });
+  if (verdict === "notnow") notNow(root, what + (why ? ` — ${why}` : ""));
+  if (verdict === "now") setNow(root, what);
 }
 function daysSinceDemo(root) {
   const d = readJsonl(kpath(root, "demos.jsonl")).pop();
@@ -194,7 +195,7 @@ function git(root, args) {
   }
 }
 const lines = (t) => t.split("\n").filter(Boolean);
-const EXCLUDE = ["*/node_modules/*", "node_modules/*", "dist/*", "*/dist/*", "*.lock", "*package-lock.json", ".keel/*"].map((g) => ":(exclude)" + g);
+const EXCLUDE = ["*/node_modules/*", "node_modules/*", "dist/*", "*/dist/*", "*.lock", "*package-lock.json", ".adhd/*"].map((g) => ":(exclude)" + g);
 // Shipped code only: notes, docs, tests and fixtures may mention paths, IPs and blank IDs on purpose.
 const CODE_ONLY = [...EXCLUDE, ...["*.md", "*.txt", "*.css", "*.svg", "*.json", ".claude/*", ".codex/*", "docs/*", "design/*", "drivers/*", "*__tests__*", "test/*", "*/test/*", "tests/*", "*/tests/*", "Tests/*", "*/Tests/*", "e2e/*", "*/e2e/*", "*fixtures*", "*.test.*", "*.spec.*", "*_test.*", "*Tests.swift"].map((g) => ":(exclude)" + g)];
 const SECRET_RE = "(AKIA[0-9A-Z]{16}|sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9]{32,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|polar_(oat|pat|at)_[A-Za-z0-9]{20,}|sk_live_[A-Za-z0-9]{20,})";
@@ -209,14 +210,14 @@ export function check(root) {
   try { s = load(root); } catch {}
 
   if (s) {
-    add("northStar", s.northStar?.sentence ? "ok" : "fail", "북극성 한 문장", s.northStar?.sentence || "keel-frame으로 정하세요");
+    add("northStar", s.northStar?.sentence ? "ok" : "fail", "북극성 한 문장", s.northStar?.sentence || "/adhd:aim으로 정하세요");
     add("nonGoals", (s.nonGoals?.length || 0) >= 3 ? "ok" : "warn", "하지 않을 것 3개 이상", `${s.nonGoals?.length || 0}개`);
     const active = s.bets.filter((b) => b.status === "active");
     add("budget", active.length <= s.budget ? "ok" : "fail", "진행 중인 내기", `${active.length}/${s.budget}`);
     const overdue = active.filter((b) => b.due && new Date(b.due) < new Date());
     add("overdue", overdue.length ? "warn" : "ok", "기한 지난 내기", overdue.length ? overdue.map((b) => `${b.id} ${b.title}`).join(", ") + " → 끝내기·좁히기·접기 중 하나" : "없음");
   } else {
-    add("keel", "warn", "Keel 상태 없음", "keel init");
+    add("state", "warn", "adhd 상태 없음", "adhd init");
   }
   if (!isGit) { add("git", "warn", "git 저장소 아님", ""); return finish(r); }
 
@@ -331,7 +332,7 @@ export function gate(root, stage) {
       return { ...g, passed, detail: it?.detail || "확인 불가" };
     }
     const t = ticks[g.id];
-    return { ...g, passed: !!t, detail: t ? `${t.evidence} (${t.at.slice(0, 10)})` : `근거 필요: keel gate tick ${g.id} --evidence "..."` };
+    return { ...g, passed: !!t, detail: t ? `${t.evidence} (${t.at.slice(0, 10)})` : `근거 필요: adhd gate tick ${g.id} --evidence "..."` };
   });
   return { stage: st, items, passed: items.every((i) => i.passed) };
 }
@@ -342,22 +343,22 @@ export function gateTick(root, id, evidence, stage) {
   if (!(GATES[st] || []).some((g) => g.id === id && !g.auto)) throw new Error(`${st} 단계에 사람이 체크하는 항목 ${id}가 없습니다.`);
   s.gates = s.gates || {};
   s.gates[st] = s.gates[st] || {};
-  s.gates[st][id] = { evidence, at: now() };
+  s.gates[st][id] = { evidence, at: ts() };
   save(root, s);
 }
 export function stageNext(root, { force = false, why = "" } = {}) {
   const s = load(root);
   const i = STAGES.indexOf(s.stage);
-  if (i < 0) throw new Error(`지금은 ${STAGE_KO[s.stage] || s.stage} 상태입니다. 다시 시작하려면 keel set stage frame.`);
+  if (i < 0) throw new Error(`지금은 ${STAGE_KO[s.stage] || s.stage} 상태입니다. 다시 시작하려면 adhd set stage frame.`);
   if (i >= STAGES.length - 1) throw new Error("이미 마지막 단계입니다.");
   const g = gate(root);
   if (!g.passed && !force) {
     const miss = g.items.filter((x) => !x.passed).map((x) => `- ${x.label}: ${x.detail}`).join("\n");
-    throw new Error(`관문을 아직 못 넘었습니다.\n${miss}\n억지로 넘기려면 --force --why "이유" (결정 영수증이 남습니다). 접거나 좁히려면 keel verdict.`);
+    throw new Error(`관문을 아직 못 넘었습니다.\n${miss}\n억지로 넘기려면 --force --why "이유" (결정 영수증이 남습니다). 접거나 좁히려면 adhd verdict.`);
   }
   if (!g.passed) {
     if (!why) throw new Error("--force에는 --why가 필요합니다.");
-    decide(root, { question: `${s.stage} 관문을 못 넘은 채 다음 단계로 가는가`, options: ["기다린다", "넘긴다"], chose: "넘긴다", why, undo: "keel set stage " + s.stage, missing: g.items.filter((x) => !x.passed).map((x) => x.id) });
+    decide(root, { question: `${s.stage} 관문을 못 넘은 채 다음 단계로 가는가`, options: ["기다린다", "넘긴다"], chose: "넘긴다", why, undo: "adhd set stage " + s.stage, missing: g.items.filter((x) => !x.passed).map((x) => x.id) });
   }
   s.stage = STAGES[i + 1];
   save(root, s);
@@ -400,8 +401,8 @@ export function looksLikePull(prompt = "") {
   const p = String(prompt);
   return PULL_PROMPT.test(p) || (/https?:\/\//.test(p) && /(써|도입|설치|넣|만들|해볼|try|add|use)/i.test(p));
 }
-const KILL_SWITCH_TOUCH = /(\.keel\/off\b|KEEL_OFF\s*=\s*1)/;
-const CONFIRM = /#\s*keel:confirmed\s+(.+)$/;
+const KILL_SWITCH_TOUCH = /(\.adhd\/off\b|ADHD_OFF\s*=\s*1)/;
+const CONFIRM = /#\s*adhd:confirmed\s+(.+)$/;
 
 /** Split a shell command into simple segments; the confirm marker is taken off first. */
 export function segments(cmd) {
@@ -459,10 +460,10 @@ function insideBets(rel, bets) {
   if (!pats.length) return null;
   return pats.some((p) => globToRe(p).test(rel));
 }
-const ALWAYS_OK = /^(\.keel\/(?!off)|docs?\/|README|CHANGELOG|AGENTS\.md|CLAUDE\.md|\.github\/)/i;
+const ALWAYS_OK = /^(\.adhd\/(?!off)|docs?\/|README|CHANGELOG|AGENTS\.md|CLAUDE\.md|\.github\/)/i;
 
 function logEvent(root, ev) {
-  try { if (root) appendJsonl(kpath(root, path.join("runtime", "events.jsonl")), { at: now(), ...ev }); } catch {}
+  try { if (root) appendJsonl(kpath(root, path.join("runtime", "events.jsonl")), { at: ts(), ...ev }); } catch {}
 }
 function warnedRecently(root, key) {
   try {
@@ -475,7 +476,7 @@ function warnedRecently(root, key) {
   return false;
 }
 
-function heavyLockDir() { return path.join(os.homedir(), ".keel", "heavy.lock.d"); }
+function heavyLockDir() { return path.join(os.homedir(), ".adhd", "heavy.lock.d"); }
 function procStart(pid) {
   try { return execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; }
 }
@@ -496,7 +497,7 @@ export function runningHeavy(selfPid = process.pid) {
     for (const l of ps.split("\n")) {
       const m = l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
       if (!m || Number(m[1]) === selfPid || Number(m[2]) === selfPid) continue;
-      if (/keel(\.mjs)?\s+(hook|check)/.test(m[3])) continue;
+      if (/adhd(\.mjs)?\s+(hook|check)/.test(m[3])) continue;
       if (HEAVY.some((re) => re.test(m[3]))) return { pid: Number(m[1]), cmd: m[3].slice(0, 120), at: "running" };
     }
   } catch {}
@@ -514,7 +515,7 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd() } 
     if (cmd) {
       if (KILL_SWITCH_TOUCH.test(cmd)) {
         logEvent(root, { rule: "killswitch", tool: t });
-        return { block: "Keel(끄기 스위치) — Keel을 끄는 일은 사람이 직접 터미널에서 합니다. 에이전트는 끌 수 없습니다. 필요하면 사용자에게 이유와 함께 요청하세요." };
+        return { block: "adhd(끄기 스위치) — adhd를 끄는 일은 사람이 직접 터미널에서 합니다. 에이전트는 끌 수 없습니다. 필요하면 사용자에게 이유와 함께 요청하세요." };
       }
       const { confirmed, parts } = segments(cmd);
       for (const seg of parts) {
@@ -525,26 +526,26 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd() } 
           const bad = target ? forbiddenTarget(target, cwd, root, hit.d.what === "find -delete") : "";
           if (bad) {
             logEvent(root, { rule: "forbidden-delete", target: bad });
-            return { block: `Keel(지울 수 없는 대상: ${bad}) — 파일 시스템 루트·홈 폴더·프로젝트 밖·알 수 없는 변수는 확인 표시로도 지울 수 없습니다. 꼭 필요하면 사용자가 직접 터미널에서 하게 하세요.` };
+            return { block: `adhd(지울 수 없는 대상: ${bad}) — 파일 시스템 루트·홈 폴더·프로젝트 밖·알 수 없는 변수는 확인 표시로도 지울 수 없습니다. 꼭 필요하면 사용자가 직접 터미널에서 하게 하세요.` };
           }
         }
         const ok = confirmed && (target ? target.split(/\s+/).filter((x) => x && !x.startsWith("-")).every((x) => confirmed.includes(x.replace(/^["']|["']$/g, ""))) : confirmed.length >= 3);
         if (!ok) {
           logEvent(root, { rule: "irreversible", what: hit.d.what });
-          return { block: `Keel(되돌릴 수 없는 명령: ${hit.d.what}) — 먼저 대상을 보여 주세요(ls, git log, git status, SELECT count 등). 그다음 같은 명령 끝에 \`# keel:confirmed ${target || "<대상>"}\`처럼 지울 대상을 그대로 적어 다시 실행하세요. 확인 표시는 그 대상에만 적용됩니다.` };
+          return { block: `adhd(되돌릴 수 없는 명령: ${hit.d.what}) — 먼저 대상을 보여 주세요(ls, git log, git status, SELECT count 등). 그다음 같은 명령 끝에 \`# adhd:confirmed ${target || "<대상>"}\`처럼 지울 대상을 그대로 적어 다시 실행하세요. 확인 표시는 그 대상에만 적용됩니다.` };
         }
       }
-      if (HEAVY.some((re) => re.test(cmd)) && !/\bkeel(\.mjs)?\s+heavy\s+run\b/.test(cmd)) {
+      if (HEAVY.some((re) => re.test(cmd)) && !/\badhd(\.mjs)?\s+heavy\s+run\b/.test(cmd)) {
         const live = runningHeavy();
         if (live) {
           logEvent(root, { rule: "heavy-block" });
-          return { block: `Keel(무거운 작업은 기기당 하나) — 이미 돌고 있습니다: pid ${live.pid} \`${String(live.cmd).slice(0, 80)}\`. 끝날 때까지 기다리거나(\`keel heavy run -- <명령>\`은 줄 서서 기다립니다) 다른 기기에서 실행하세요.` };
+          return { block: `adhd(무거운 작업은 기기당 하나) — 이미 돌고 있습니다: pid ${live.pid} \`${String(live.cmd).slice(0, 80)}\`. 끝날 때까지 기다리거나(\`adhd heavy run -- <명령>\`은 줄 서서 기다립니다) 다른 기기에서 실행하세요.` };
         }
-        if (root && !warnedRecently(root, "heavy")) return { warn: "Keel: 무거운 명령입니다. 다음부터는 `keel heavy run -- <명령>`으로 감싸면 다른 무거운 일과 겹치지 않게 줄을 섭니다." };
+        if (root && !warnedRecently(root, "heavy")) return { warn: "adhd: 무거운 명령입니다. 다음부터는 `adhd heavy run -- <명령>`으로 감싸면 다른 무거운 일과 겹치지 않게 줄을 섭니다." };
       }
       if (INSTALL_CMD.test(cmd) && root && !warnedRecently(root, "install:" + cmd.slice(0, 60))) {
         logEvent(root, { rule: "install-pull" });
-        return { warn: `Keel(격물) — 새 도구를 들이는 중입니다. 오늘 붙잡은 일(${todayThing(root) || "없음"})과 관계있나요? 5단계(누가 원했나 · 있는 걸로 되나 · 가장 작은 판 · 오늘 끝나나 · 손으로 3번 했나)로 판정하고 \`keel pull "<도구>" --verdict take|defer|drop\`로 남기세요.` };
+        return { warn: `adhd(triage) — 새 도구를 들이는 중입니다. NOW(${nowThing(root) || "없음"})과 관계있나요? 5단계(누가 원했나 · 있는 걸로 되나 · 가장 작은 판 · 오늘 끝나나 · 손으로 3번 했나)로 판정하고 \`adhd triage "<도구>" --verdict now|notnow|never\`로 남기세요.` };
       }
       return {};
     }
@@ -552,9 +553,9 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd() } 
     if (!targets.length) return {};
     for (const w of targets) {
       const abs = path.resolve(cwd, expandHome(w.path));
-      if (/(^|\/)\.keel\/off$/.test(abs) || abs === path.join(os.homedir(), ".keel", "off")) {
+      if (/(^|\/)\.adhd\/off$/.test(abs) || abs === path.join(os.homedir(), ".adhd", "off")) {
         logEvent(root, { rule: "killswitch", tool: t });
-        return { block: "Keel(끄기 스위치) — Keel을 끄는 일은 사람이 직접 합니다." };
+        return { block: "adhd(끄기 스위치) — adhd를 끄는 일은 사람이 직접 합니다." };
       }
     }
     if (!root) return {};
@@ -569,17 +570,17 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd() } 
       const isNew = w.kind === "add" || (w.kind === "write" && !fs.existsSync(abs));
       if (s.stage === "ship" && s.freezeInShip && inside === false && isNew) {
         logEvent(root, { rule: "ship-freeze", path: rel });
-        return { block: `Keel(출시 단계 기능 동결) — ${rel}은 진행 중인 내기 밖의 새 파일입니다. 출시에 꼭 필요하면 \`keel bet add\`로 내기에 넣고, 아니면 \`keel park\`로 주차장에 두세요.` };
+        return { block: `adhd(출시 단계 기능 동결) — ${rel}은 진행 중인 내기 밖의 새 파일입니다. 출시에 꼭 필요하면 \`adhd bet add\`로 내기에 넣고, 아니면 \`adhd park\`로 주차장에 두세요.` };
       }
       if (inside === false) outside.push(rel);
       if (inside === null && STAGES.indexOf(s.stage) <= 1 && !active.length && !warnedRecently(root, "nobet")) {
-        return { warn: "Keel: 진행 중인 내기가 없습니다. 지금 하는 일을 `keel bet add \"<제목>\" --paths \"<경로>\"`로 적어 두면 범위를 지키기 쉽습니다." };
+        return { warn: "adhd: 진행 중인 내기가 없습니다. 지금 하는 일을 `adhd bet add \"<제목>\" --paths \"<경로>\"`로 적어 두면 범위를 지키기 쉽습니다." };
       }
     }
     const fresh = outside.filter((rel) => !warnedRecently(root, "scope:" + rel));
     if (fresh.length) {
       logEvent(root, { rule: "scope-warn", paths: fresh });
-      return { warn: `Keel(범위) — ${fresh.slice(0, 3).join(", ")}은 진행 중인 내기(${active.map((b) => b.id).join(", ")}) 밖입니다. 딴길이면 \`keel park "<아이디어>"\`에 적고 돌아가고, 꼭 필요하면 keel-scope로 내기를 바꾸세요.` };
+      return { warn: `adhd(범위) — ${fresh.slice(0, 3).join(", ")}은 진행 중인 내기(${active.map((b) => b.id).join(", ")}) 밖입니다. 딴길이면 \`adhd park "<아이디어>"\`에 적고 돌아가고, 꼭 필요하면 /adhd:triage로 내기를 바꾸세요.` };
     }
     return {};
   } catch {
@@ -595,12 +596,12 @@ export function stopReminders(cwd = process.cwd()) {
     const s = load(root);
     const dirty = lines(git(root, ["status", "--porcelain"])).length;
     if (dirty > 50) out.push(`커밋 안 한 변경 ${dirty}개 — 묶어서 커밋하거나 버리기.`);
-    if (!s.northStar?.sentence) out.push("북극성 문장이 아직 없음 (keel-frame).");
+    if (!s.northStar?.sentence) out.push("북극성 문장이 아직 없음 (/adhd:aim).");
     const overdue = s.bets.filter((b) => b.status === "active" && b.due && new Date(b.due) < new Date());
     if (overdue.length) out.push(`기한 지난 내기 ${overdue.map((b) => b.id).join(", ")} — 끝내기·좁히기·접기.`);
-    if (!todayThing(root)) out.push('오늘 붙잡은 일이 없음 — keel today "<한 가지>".');
-    if (["prove", "ship"].includes(s.stage) && daysSinceDemo(root) > 7) out.push("7일 넘게 데모가 없음 — 눈에 보이는 작은 결과 하나를 만들고 `keel demo`로 남기기.");
-    return out.length ? "[Keel] " + out.join(" ") : "";
+    if (!nowThing(root)) out.push('NOW가 없음 — adhd now "<지금 할 하나>".');
+    if (["prove", "ship"].includes(s.stage) && daysSinceDemo(root) > 7) out.push("7일 넘게 데모가 없음 — 눈에 보이는 작은 결과 하나를 만들고 `adhd demo`로 남기기.");
+    return out.length ? "[adhd] " + out.join(" ") : "";
   } catch {
     return "";
   }
@@ -622,7 +623,7 @@ export function hookResponse(event, payload) {
     let seen = "";
     try { seen = fs.readFileSync(f, "utf8"); } catch {}
     const pullNote = event === "UserPromptSubmit" && looksLikePull(payload.prompt)
-      ? `이 요청은 새 것에 끌린 것으로 보인다. 오늘 붙잡은 일: ${todayThing(root) || "아직 없음"}. keel-gyeokmul 짧은 모드(30초, 5단계 판정 → 들인다/미룬다/버린다)를 먼저 거친다.`
+      ? `이 요청은 새 것에 끌린 것으로 보인다. NOW: ${nowThing(root) || "아직 없음"}. /adhd:triage(30초, 5단계 판정 → NOW / NOT NOW / NEVER)를 먼저 거친다.`
       : "";
     if (event === "UserPromptSubmit" && seen === h) return pullNote ? { hookSpecificOutput: { hookEventName: event, additionalContext: pullNote } } : null;
     try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, h); } catch {}
@@ -656,11 +657,11 @@ function heavyRun(argv, waitSec = 3600) {
   for (;;) {
     liveHeavy(); // clears stale locks
     try { fs.mkdirSync(dir); break; } catch {} // atomic acquire
-    if (Date.now() > deadline) { console.error("[Keel] 기다리다 시간 초과. 다른 무거운 작업이 아직 돌고 있습니다."); return 75; }
-    if (!told) { const l = liveHeavy(); console.error(`[Keel] 줄 서는 중: ${l ? `pid ${l.pid} ${l.cmd}` : "다른 작업"} 이 끝나면 시작합니다.`); told = true; }
+    if (Date.now() > deadline) { console.error("[adhd] 기다리다 시간 초과. 다른 무거운 작업이 아직 돌고 있습니다."); return 75; }
+    if (!told) { const l = liveHeavy(); console.error(`[adhd] 줄 서는 중: ${l ? `pid ${l.pid} ${l.cmd}` : "다른 작업"} 이 끝나면 시작합니다.`); told = true; }
     sleep(3000);
   }
-  fs.writeFileSync(path.join(dir, "owner.json"), JSON.stringify({ pid: process.pid, start: procStart(process.pid), cmd: argv.join(" "), at: now() }));
+  fs.writeFileSync(path.join(dir, "owner.json"), JSON.stringify({ pid: process.pid, start: procStart(process.pid), cmd: argv.join(" "), at: ts() }));
   try {
     execFileSync(argv[0], argv.slice(1), { stdio: "inherit" });
     return 0;
@@ -681,7 +682,7 @@ function flag(args, name, def = undefined) {
 }
 const ICON = { ok: "✅", warn: "⚠️ ", fail: "❌" };
 function need(root) {
-  if (!root) { console.error("Keel 상태가 없습니다. 저장소 맨 위에서 `keel init`을 먼저 실행하세요."); process.exit(2); }
+  if (!root) { console.error("adhd 상태가 없습니다. 저장소 맨 위에서 `adhd init`을 먼저 실행하세요."); process.exit(2); }
   return root;
 }
 const str = (v) => (typeof v === "string" ? v : "");
@@ -694,7 +695,7 @@ export function main(argv = process.argv.slice(2)) {
     switch (cmd) {
       case "init": {
         const r = init(cwd, { name: str(flag(args, "name")) });
-        console.log(r.created ? `Keel을 시작했습니다: ${r.root}/.keel/\n다음: keel-frame 스킬로 누구·고통·약속을 정하세요.` : `이미 있습니다: ${r.root}/.keel/`);
+        console.log(r.created ? `adhd를 시작했습니다: ${r.root}/.adhd/\n다음: /adhd:aim으로 누구·고통·약속을 정하세요.` : `이미 있습니다: ${r.root}/.adhd/`);
         return 0;
       }
       case "status":
@@ -712,7 +713,7 @@ export function main(argv = process.argv.slice(2)) {
         else if (key === "nongoal") s.nonGoals.push(val);
         else if (key === "channel") s.channel = val;
         else if (key === "budget") s.budget = Math.max(1, Number(val) || DEFAULT_BUDGET);
-        else if (key === "stage") { if (![...STAGES, "stopped"].includes(val)) throw new Error("단계: " + STAGES.join(", ")); decide(root, { question: "단계를 직접 바꾸는가", chose: val, why: "keel set stage", from: s.stage }); s.stage = val; }
+        else if (key === "stage") { if (![...STAGES, "stopped"].includes(val)) throw new Error("단계: " + STAGES.join(", ")); decide(root, { question: "단계를 직접 바꾸는가", chose: val, why: "adhd set stage", from: s.stage }); s.stage = val; }
         else if (key === "freeze") s.freezeInShip = val !== "off";
         else throw new Error("set north|who|pain|promise|nongoal|channel|budget|stage|freeze <값>");
         save(root, s);
@@ -736,14 +737,13 @@ export function main(argv = process.argv.slice(2)) {
         }
         return 0;
       }
-      case "park": { const root = need(findRoot(cwd)); park(root, args.join(" ")); console.log("주차장에 적었습니다. 원래 하던 일로 돌아가세요."); return 0; }
       case "decide": {
         const root = need(findRoot(cwd));
         const options = str(flag(args, "options", "")).split("|").filter(Boolean);
         const chose = str(flag(args, "chose")); const why = str(flag(args, "why")); const undo = str(flag(args, "undo", ""));
-        if (!chose || !why) throw new Error('keel decide "<질문>" --options "A|B" --chose A --why "<이유>" [--undo "<되돌리는 법>"]');
+        if (!chose || !why) throw new Error('adhd decide "<질문>" --options "A|B" --chose A --why "<이유>" [--undo "<되돌리는 법>"]');
         decide(root, { question: args.join(" "), options, chose, why, undo });
-        console.log("결정 영수증을 남겼습니다: .keel/decisions.jsonl");
+        console.log("결정 영수증을 남겼습니다: .adhd/decisions.jsonl");
         return 0;
       }
       case "verdict": {
@@ -757,23 +757,24 @@ export function main(argv = process.argv.slice(2)) {
         const root = need(findRoot(cwd));
         const rule = str(flag(args, "rule"));
         const n = lesson(root, args.join(" "), rule);
-        console.log(`교훈 ${n}개째. AGENTS.md의 Keel lessons 블록에 반영했습니다.`);
+        console.log(`교훈 ${n}개째. AGENTS.md의 adhd lessons 블록에 반영했습니다.`);
         return 0;
       }
-      case "today": {
+      case "now": {
         const root = need(findRoot(cwd));
         if (args[0] === "done" || args[0] === "not") {
-          todayClose(root, args[0] === "done", str(flag(args, "output", "")));
-          console.log(args[0] === "done" ? "했다. 낸 것까지 적었으면 한 바퀴 끝." : "안 했다 — 사실대로 적었습니다. 내일 다시 하나만.");
-        } else if (args.length) { today(root, args.join(" ")); console.log("오늘은 이것 하나. 끝나면 keel today done --output \"<낸 것>\""); }
-        else console.log(todayThing(root) || "아직 없음");
+          closeNow(root, args[0] === "done", str(flag(args, "output", "")));
+          console.log(args[0] === "done" ? "끝. 낸 것까지 적었으면 한 바퀴." : "안 했다 — 사실대로 적었습니다. 다음 NOW 하나만.");
+        } else if (args.length) { setNow(root, args.join(" ")); console.log(`NOW: ${args.join(" ")}. 끝나면 adhd now done --output "<낸 것>"`); }
+        else console.log(nowThing(root) || "NOW 없음");
         return 0;
       }
-      case "pull": {
+      case "notnow": { const root = need(findRoot(cwd)); notNow(root, args.join(" ")); console.log(`NOT NOW에 적었습니다. NOW로 돌아가세요: ${nowThing(root) || "(없음)"}`); return 0; }
+      case "triage": {
         const root = need(findRoot(cwd));
         const v = str(flag(args, "verdict")); const why = str(flag(args, "why", ""));
-        pull(root, args.join(" "), v, why);
-        console.log(`판정: ${PULL_VERDICTS[v]}. ${v === "take" ? "가장 작은 판으로만." : "붙잡은 일로 돌아가세요: " + (todayThing(root) || "(없음)")}`);
+        triage(root, args.join(" "), v, why);
+        console.log(`판정: ${VERDICT_KO[v]}. ${v === "now" ? "NOW가 바뀌었습니다. 가장 작은 판으로만." : "NOW로 돌아가세요: " + (nowThing(root) || "(없음)")}`);
         return 0;
       }
       case "demo": { const root = need(findRoot(cwd)); demo(root, args.join(" ")); console.log("데모를 남겼습니다. 눈에 보이는 진전이 다음 일을 끌고 갑니다."); return 0; }
@@ -781,7 +782,7 @@ export function main(argv = process.argv.slice(2)) {
         const root = findRoot(cwd) || gitRoot(cwd) || cwd;
         const r = check(root);
         if (flag(args, "json")) { console.log(JSON.stringify(r, null, 2)); return 0; }
-        console.log(`Keel check · ${root} · 점수 ${r.score}/100`);
+        console.log(`adhd check · ${root} · 점수 ${r.score}/100`);
         for (const i of r.items) console.log(`${ICON[i.status]} ${i.label}${i.detail ? " — " + i.detail : ""}`);
         return 0;
       }
@@ -795,16 +796,16 @@ export function main(argv = process.argv.slice(2)) {
       }
       case "stage": {
         const root = need(findRoot(cwd));
-        if (args[0] !== "next") throw new Error('keel stage next [--force --why "..."]');
+        if (args[0] !== "next") throw new Error('adhd stage next [--force --why "..."]');
         const force = !!flag(args, "force");
         console.log(`다음 단계: ${stageNext(root, { force, why: str(flag(args, "why", "")) })}`);
         return 0;
       }
       case "heavy": {
-        if (args[0] !== "run") throw new Error("keel heavy run [--wait 초] -- <명령>");
+        if (args[0] !== "run") throw new Error("adhd heavy run [--wait 초] -- <명령>");
         const wait = Number(flag(args, "wait", 3600)) || 3600;
         const rest = args.indexOf("--") >= 0 ? args.slice(args.indexOf("--") + 1) : [];
-        if (!rest.length) throw new Error("keel heavy run -- <명령>");
+        if (!rest.length) throw new Error("adhd heavy run -- <명령>");
         return heavyRun(rest, wait);
       }
       case "stats": {
@@ -827,24 +828,22 @@ export function main(argv = process.argv.slice(2)) {
         console.log(VERSION);
         return 0;
       default:
-        console.log(`keel ${VERSION} — 제품이 옆으로 새지 않게, 그리고 끝까지 가게
-  keel init                          시작 (.keel/ 생성)
-  keel status                        나침반
-  keel set north|who|pain|promise|nongoal|channel <값>
-  keel bet add "<제목>" --paths "src/a/**" [--weeks 2]   내기 (진행 1 · 대기 2)
-  keel bet done|drop B1              끝내기 / 접기
-  keel park "<아이디어>"              주차장
-  keel decide "<질문>" --options "A|B" --chose A --why "..." [--undo "..."]
-  keel verdict continue|narrow|pivot|stop --why "..."   단계 판정
-  keel today "<한 가지>" | today done|not [--output "<낸 것>"]   하루 한 가지 (격물 수양)
-  keel pull "<끌린 것>" --verdict take|defer|drop --why "..."     끌림 30초 판정
-  keel demo "<보여 준 것>"            데모 기록 (주 1~2회)
-  keel lesson "<실수>" --rule "<규칙>"   실수 하나에 장치 하나 → AGENTS.md
-  keel check [--json]                저장소 점검
-  keel gate | keel gate tick <id> --evidence "..."
-  keel stage next [--force --why "..."]
-  keel heavy run [--wait 초] -- <명령>   기기당 무거운 작업 하나 (줄 서기)
-  keel stats                         규칙별로 막고 알린 횟수`);
+        console.log(`adhd ${VERSION} — 제품이 옆으로 새지 않게, 그리고 끝까지 가게
+  adhd init                          시작 (.adhd/)
+  adhd status                        나침반
+  adhd now "<지금 할 하나>" | now done|not [--output "<낸 것>"]
+  adhd notnow "<지금은 아닌 것>"      NOT NOW 목록
+  adhd triage "<끌린 것>" --verdict now|notnow|never --why "..."
+  adhd set north|who|pain|promise|nongoal|channel <값>
+  adhd bet add "<제목>" --paths "src/a/**" [--weeks 2]   내기 (진행 1 · 대기 2)
+  adhd bet done|drop B1
+  adhd decide "<질문>" --options "A|B" --chose A --why "..." [--undo "..."]
+  adhd verdict continue|narrow|pivot|stop --why "..."
+  adhd demo "<보여 준 것>"
+  adhd lesson "<실수>" --rule "<규칙>"
+  adhd check [--json] · adhd gate [tick <id> --evidence "..."] · adhd stage next
+  adhd heavy run [--wait 초] -- <명령>
+  adhd stats`);
         return cmd ? 1 : 0;
     }
   } catch (e) {

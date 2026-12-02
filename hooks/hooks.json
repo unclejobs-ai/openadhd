@@ -1,12 +1,12 @@
 {
-  "description": "Keel: compass at start and on change, guards on irreversible and heavy commands, scope warnings, stop reminders.",
+  "description": "adhd: compass at start and on change, guards on irreversible and heavy commands, scope warnings, stop reminders.",
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/core/keel.mjs\" hook SessionStart",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/core/adhd.mjs\" hook SessionStart",
             "timeout": 5
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/core/keel.mjs\" hook UserPromptSubmit",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/core/adhd.mjs\" hook UserPromptSubmit",
             "timeout": 5
           }
         ]
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/core/keel.mjs\" hook PreToolUse",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/core/adhd.mjs\" hook PreToolUse",
             "timeout": 5
           }
         ]
@@ -41,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/core/keel.mjs\" hook PostToolUse",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/core/adhd.mjs\" hook PostToolUse",
             "timeout": 5
           }
         ]
@@ -52,7 +52,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/core/keel.mjs\" hook Stop",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/core/adhd.mjs\" hook Stop",
             "timeout": 10
           }
         ]

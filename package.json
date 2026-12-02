@@ -1,13 +1,13 @@
 {
-  "name": "keel-harness",
-  "version": "0.3.0",
-  "description": "Keep product builds on course — a philosophy-first harness for coding agents.",
+  "name": "open-adhd",
+  "version": "0.4.0",
+  "description": "adhd \u2014 Aim \u00b7 Decide \u00b7 Hold \u00b7 Deliver. A harness that helps scattered builders ship, for coding agents.",
   "type": "module",
   "bin": {
-    "keel": "core/keel.mjs"
+    "adhd": "core/adhd.mjs"
   },
   "scripts": {
-    "test": "node --test core/keel.test.mjs"
+    "test": "node --test core/adhd.test.mjs"
   },
   "engines": {
     "node": ">=20"
