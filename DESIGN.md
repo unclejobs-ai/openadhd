@@ -53,13 +53,17 @@ flowchart LR
 | omp | `before_agent_start` → `systemPrompt` **배열** | 같음 | — | — | `~/.omp/agent/extensions/adhd.ts` |
 | 스킬 (Codex · OpenCode · Pi · omp) | — | — | — | — | `~/.agents/skills/` 한 곳 |
 
-### 확인한 것 / 남은 것
-- ✅ 코어 단위 테스트 14개 (`node --test core/adhd.test.mjs`).
-- ✅ 훅 응답 형식 · 이벤트 · 도구 이름은 4개 플랫폼 공식 문서 · 소스와 대조 (`research_notes/adhd 하네스 설계 검증/agent_hook_apis.md`).
-- ✅ `adhd check`를 우리 제품 5개 저장소에 읽기 전용으로 돌려 사람 평가와 같은 문제를 찾음.
-- ⬜ **네 에이전트에서 실제 왕복**(설치 → 막히는지 · 나침반이 들어가는지)은 아직. 첫 내기.
-- ⬜ Pi(jiti)에서 심볼릭 링크 어댑터의 상대 import — 실패하면 `core/adhd.mjs`를 확장 옆에 복사.
-- ⬜ OpenCode 내장 Bun에서 심볼릭 링크 import.
+### 확인한 것 (2026-12-03, 테스트 저장소에서 실제 실행)
+| 에이전트 | 막기 | 나침반(NOW) | 비고 |
+|---|---|---|---|
+| Claude Code (`--plugin-dir`) | ✅ `rm -rf build` 차단 (PreToolUse deny) | ✅ SessionStart로 들어감 | |
+| Codex | ✅ `apply_patch`의 Add File 경로를 읽어 출시 동결 차단 | ✅ | `rm`은 사용자 AGENTS.md 규칙이 먼저 막아 훅까지 안 감 |
+| OpenCode 2.4.3 (V2 플러그인) | ✅ Code Mode 안의 write까지 차단 | ✅ `session.hook("context")` | 이 세션 자신도 `rm -rf "$T"`(알 수 없는 변수)를 막힘 |
+| omp 19.2.1 | ✅ `tool_call` 차단 | ✅ systemPrompt 배열 | |
+| Pi | ✅ | ✅ | jiti에서 심볼릭 링크 import 정상 |
+| 스킬 | — | — | `~/.agents/skills` 한 곳 설치로 OpenCode 세션에 7개가 바로 나타남 |
+- 코어 단위 테스트 16개.
+- 남은 것: 대표님이 Claude Code에서 `/plugin marketplace add ~/project/adhd` → `/plugin install adhd@adhd`. Codex는 첫 실행 때 훅 신뢰 승인.
 
 ## 왜 이렇게 정했나 (결정 영수증)
 | 질문 | 고른 것 | 이유 | 되돌리기 |

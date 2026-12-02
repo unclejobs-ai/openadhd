@@ -570,7 +570,7 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd() } 
       const isNew = w.kind === "add" || (w.kind === "write" && !fs.existsSync(abs));
       if (s.stage === "ship" && s.freezeInShip && inside === false && isNew) {
         logEvent(root, { rule: "ship-freeze", path: rel });
-        return { block: `adhd(출시 단계 기능 동결) — ${rel}은 진행 중인 내기 밖의 새 파일입니다. 출시에 꼭 필요하면 \`adhd bet add\`로 내기에 넣고, 아니면 \`adhd park\`로 주차장에 두세요.` };
+        return { block: `adhd(출시 단계 기능 동결) — ${rel}은 진행 중인 내기 밖의 새 파일입니다. 출시에 꼭 필요하면 \`adhd bet add\`로 내기에 넣고, 아니면 \`adhd notnow\`로 미뤄 두세요.` };
       }
       if (inside === false) outside.push(rel);
       if (inside === null && STAGES.indexOf(s.stage) <= 1 && !active.length && !warnedRecently(root, "nobet")) {
@@ -580,7 +580,7 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd() } 
     const fresh = outside.filter((rel) => !warnedRecently(root, "scope:" + rel));
     if (fresh.length) {
       logEvent(root, { rule: "scope-warn", paths: fresh });
-      return { warn: `adhd(범위) — ${fresh.slice(0, 3).join(", ")}은 진행 중인 내기(${active.map((b) => b.id).join(", ")}) 밖입니다. 딴길이면 \`adhd park "<아이디어>"\`에 적고 돌아가고, 꼭 필요하면 /adhd:triage로 내기를 바꾸세요.` };
+      return { warn: `adhd(범위) — ${fresh.slice(0, 3).join(", ")}은 진행 중인 내기(${active.map((b) => b.id).join(", ")}) 밖입니다. 딴길이면 \`adhd notnow "<아이디어>"\`에 적고 NOW로 돌아가고, 꼭 필요하면 /adhd:triage로 내기를 바꾸세요.` };
     }
     return {};
   } catch {

@@ -24,13 +24,21 @@
         "hooks/**",
         "install.mjs"
       ],
-      "status": "active",
+      "status": "done",
       "startedAt": "2026-12-02T17:52:39.773Z",
       "due": "2026-12-16T18:42:35.293067Z",
-      "weeks": 2
+      "weeks": 2,
+      "endedAt": "2026-12-02T22:33:56.458Z"
     }
   ],
-  "gates": {},
+  "gates": {
+    "prove": {
+      "tracer": {
+        "evidence": "2026-12-03 테스트 저장소에서 Claude Code·Codex·OpenCode·omp·Pi 다섯 곳 왕복: 막기 + 나침반 확인 (DESIGN.md 확인 표)",
+        "at": "2026-12-02T22:33:56.278Z"
+      }
+    }
+  },
   "createdAt": "2026-12-02T17:52:39.517Z",
   "channel": "Threads·X의 바이브코딩 커뮤니티 + 대표님 유튜브(엉클잡스)"
 }
