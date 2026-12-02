@@ -1,6 +1,6 @@
 ---
 name: keel-rhythm
-description: Keep going without burning out — demo-driven progress, daily and weekly rhythm, end-of-day agents, deadlines, rescue when stuck or tired, and turning mistakes into guards. Use when the builder lost motivation, feels busy but stuck, has no visible progress, is tired, asks "where are we", or at the end of a week. Not for scope decisions (keel-scope).
+description: Keep going without burning out — demo-driven progress, daily and weekly rhythm, end-of-day agents, deadlines, rescue when stuck or tired, and turning mistakes into guards. Use when the builder lost motivation, feels busy but stuck, has no visible progress, is tired, asks "where are we", or at the end of a week. Not for pulls toward new things (keel-gyeokmul).
 ---
 
 # keel-rhythm — always have a next demo
@@ -14,7 +14,7 @@ Reply in the user's language. Based on Mitchell Hashimoto's practice: people fin
 - Record each demo: `keel demo "<what I showed>"`. Keel reminds you after 7 days without one.
 
 ## Daily
-- Start: one thing to finish today.
+- Start: one thing to finish today — `keel today "…"`; end: `keel today done --output "…"` or `keel today not`.
 - Hand the agent well-defined, verifiable tasks while you do the thinking work; turn off agent notifications and check in at natural breaks.
 - Last 30 minutes: start agents on research, exploring vague ideas, or triage, so tomorrow starts warm.
 

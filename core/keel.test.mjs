@@ -152,3 +152,27 @@ test("kill switch (set by a human) turns everything off", () => {
   fs.writeFileSync(path.join(d, ".keel", "off"), "");
   assert.deepEqual(bash(d, "rm -rf build"), {});
 });
+test("gyeokmul: one thing a day, pulls get one verdict, defer parks", () => {
+  const d = repo();
+  k.today(d, "결제 연동 끝내기");
+  assert.equal(k.todayThing(d), "결제 연동 끝내기");
+  assert.match(k.compass(d), /오늘 붙잡은 일: 결제 연동 끝내기/);
+  assert.throws(() => k.pull(d, "새 터미널 앱", "maybe"), /판정은 하나/);
+  k.pull(d, "새 터미널 앱", "defer", "1단계 증거 없음");
+  assert.match(fs.readFileSync(path.join(d, ".keel", "parking.md"), "utf8"), /새 터미널 앱/);
+  k.todayClose(d, true, "결제 테스트 1건");
+  const row = fs.readFileSync(path.join(d, ".keel", "days.jsonl"), "utf8");
+  assert.match(row, /"did":true/);
+});
+
+test("pull detection on prompts and install commands", () => {
+  const d = repo();
+  assert.ok(k.looksLikePull("이거 해볼까? https://github.com/x/y"));
+  assert.ok(k.looksLikePull("잠깐, 이 앱 끌린다"));
+  assert.ok(!k.looksLikePull("결제 버그 고쳐줘"));
+  k.hookResponse("SessionStart", { cwd: d });
+  const r = k.hookResponse("UserPromptSubmit", { cwd: d, prompt: "이거 도입할까? https://example.com/tool" });
+  assert.match(r.hookSpecificOutput.additionalContext, /끌린 것/);
+  const v = k.evaluateToolCall({ tool: "Bash", input: { command: "brew install --cask fancy-terminal" }, cwd: d });
+  assert.match(v.warn || "", /격물/);
+});

@@ -14,7 +14,7 @@ flowchart LR
   CX -- "node keel.mjs hook <event>" --> CORE
   OC -- import --> CORE
   PI -- import --> CORE
-  CORE[core/keel.mjs<br/>의존성 0 · fail-open] --> STATE[(.keel/<br/>keel.json · decisions · lessons · demos · parking · refs)]
+  CORE[core/keel.mjs<br/>의존성 0 · fail-open] --> STATE[(.keel/<br/>keel.json · days · pulls · decisions · lessons · demos · parking · refs)]
   CORE --> LOCK[(~/.keel/heavy.lock.d)]
   CLI[keel CLI] --> CORE
   SK[skills/ 7개] -. 에이전트가 읽음 .-> Agents
@@ -66,7 +66,9 @@ flowchart LR
 |---|---|---|---|
 | 형태 | 스킬팩 + 관문 훅 | 스킬만으로는 강제력이 없고, 별도 앱은 비쌈 (대표님 선택). Anthropic도 "예외 없는 규칙은 훅으로" | 훅만 끄면 스킬팩 |
 | 역할 | 점검자 + 멘토 | 대표님: 문제 점검과 함께 길을 보여 줘야 한다 (12-03) | — |
-| 스킬 수 | 7개 유지, 재구성 | 비슷한 설명이 많으면 스킬 선택이 무너짐(리서치). decide · evidence · review를 합치고 pretotype · architect · rhythm 추가 | v0.1 스킬 git 이력 |
+| 스킬 수 | 7개 유지, 재구성 | 비슷한 설명이 많으면 스킬 선택이 무너짐(리서치). v0.2: pretotype · architect · rhythm. v0.3: scope → 길잡이에 합침, 격물 포크(keel-gyeokmul), 디자인 · 백엔드 · 인프라는 architect 참고 문서 | git 이력 |
+| 격물 | 포크해서 넣되 대표님 격물 저장소가 있으면 그 파일을 씀 | "자꾸 뭔가를 더하지 않게" (대표님 12-03), 두 벌 금지(A12) | `KEEL_LEARN_HOME` |
+| 끌림 감지 | 프롬프트 · 설치 명령에서 감지 → 판정 권유(막지 않음) | ADHD 끌림 끊기를 사람이 기억하지 않아도 되게 | `KEEL_OFF` |
 | 내기 | 진행 1 · 대기 2 · 기한 2주 | DORA WIP, Shape Up appetite · circuit breaker | `keel set budget` |
 | 나침반 | 사실 두 줄, 시작할 때와 바뀔 때만 | 매 턴 287바이트도 22턴에 4만 토큰(리서치), 명령조는 프롬프트 주입 방어에 걸림(공식 문서) | — |
 | 확인 표시 | 조각별 · 대상 이름 필수 · 루트/홈/밖은 불가 | 리서치가 찾은 우회 버그 | — |

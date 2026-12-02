@@ -7,7 +7,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 export const STAGES = ["frame", "prove", "ship", "learn", "grow"];
 const STAGE_KO = { frame: "정하기", prove: "증명", ship: "출시", learn: "배우기", grow: "키우기", stopped: "멈춤" };
 const DEFAULT_BUDGET = 1; // active build bets; more ideas wait in the queue
@@ -60,7 +60,7 @@ export function init(dir, { name, northStar = "", stage = "frame" } = {}) {
     createdAt: now(),
   });
   fs.writeFileSync(kpath(root, "parking.md"), "# 주차장\n\n떠오른 아이디어를 여기 적고 원래 일로 돌아온다.\n\n");
-  for (const f of ["decisions.jsonl", "lessons.jsonl", "demos.jsonl"]) fs.writeFileSync(kpath(root, f), "");
+  for (const f of ["decisions.jsonl", "lessons.jsonl", "demos.jsonl", "pulls.jsonl", "days.jsonl"]) fs.writeFileSync(kpath(root, f), "");
   fs.writeFileSync(kpath(root, "refs.md"), "# 레퍼런스 · 라이브러리 · 오픈소스\n\n| 이름 | 링크 | 왜 | 라이선스 | 최근 활동 | 확인한 날 |\n|---|---|---|---|---|---|\n");
   fs.writeFileSync(kpath(root, ".gitignore"), "runtime/\noff\n");
   return { root, created: true };
@@ -81,6 +81,7 @@ export function compass(root) {
   return [
     `Keel 상태 — ${s.name}: ${STAGES.indexOf(s.stage) >= 0 ? STAGES.indexOf(s.stage) + " " : ""}${STAGE_KO[s.stage] || s.stage} 단계. 북극성: ${ns || "아직 정하지 않음"}.`,
     `진행 중인 내기: ${bet}. 대기 ${queued} · 주차장 ${parked}.${s.nonGoals?.length ? ` 하지 않기로 한 것: ${s.nonGoals.slice(0, 3).join(" · ")}.` : ""}`,
+    `오늘 붙잡은 일: ${todayThing(root) || "아직 없음"}.`,
   ].join("\n");
 }
 function compassHash(root) {
@@ -151,6 +152,33 @@ export function lesson(root, mistake, rule) {
 }
 export function demo(root, what) {
   appendJsonl(kpath(root, "demos.jsonl"), { at: now(), what });
+}
+// ---------- gyeokmul: one thing a day, and a 30-second verdict on every pull ----------
+const PULL_VERDICTS = { take: "들인다", defer: "미룬다", drop: "버린다" };
+export function today(root, thing) {
+  const d = now().slice(0, 10);
+  const all = readJsonl(kpath(root, "days.jsonl")).filter((x) => x.date !== d);
+  const prev = readJsonl(kpath(root, "days.jsonl")).find((x) => x.date === d) || {};
+  all.push({ ...prev, date: d, thing, at: now() });
+  fs.writeFileSync(kpath(root, "days.jsonl"), all.map((x) => JSON.stringify(x)).join("\n") + "\n");
+}
+export function todayClose(root, did, output = "") {
+  const d = now().slice(0, 10);
+  const rows = readJsonl(kpath(root, "days.jsonl"));
+  const row = rows.find((x) => x.date === d);
+  if (!row) throw new Error('오늘 붙잡은 일이 없습니다. 먼저 keel today "<한 가지>"');
+  row.did = did; row.output = output; row.closedAt = now();
+  fs.writeFileSync(kpath(root, "days.jsonl"), rows.map((x) => JSON.stringify(x)).join("\n") + "\n");
+}
+export function todayThing(root) {
+  const d = now().slice(0, 10);
+  return readJsonl(kpath(root, "days.jsonl")).find((x) => x.date === d)?.thing || "";
+}
+export function pull(root, what, verdict, why = "") {
+  if (!PULL_VERDICTS[verdict]) throw new Error("판정은 하나: take(들인다) | defer(미룬다) | drop(버린다)");
+  if (!what) throw new Error('keel pull "<끌린 것>" --verdict take|defer|drop --why "<5단계에서 나온 이유>"');
+  appendJsonl(kpath(root, "pulls.jsonl"), { at: now(), what, verdict, why, holding: todayThing(root) });
+  if (verdict === "defer") park(root, what + (why ? ` — ${why}` : ""));
 }
 function daysSinceDemo(root) {
   const d = readJsonl(kpath(root, "demos.jsonl")).pop();
@@ -366,6 +394,12 @@ const DESTRUCTIVE = [
   { what: "인프라 파괴", re: /\b(terraform|tofu|pulumi)\s+destroy\b|\bkubectl\s+delete\s+(ns|namespace)\b/, target: () => "" },
 ];
 function pushRefs(seg) { return seg.replace(/^\s*git\s+push\s*/, "").split(/\s+/).filter((x) => x && !x.startsWith("-")).join(" "); }
+const PULL_PROMPT = /(끌린다|끌려|잠깐|이거 (해볼까|써볼까|넣을까|도입)|새로 (만들|시작)|설치해 ?(볼까|줘)|도입(해|할까)|let'?s try|should (i|we) (try|add|use)|new (tool|app|skill|plugin|idea))/i;
+const INSTALL_CMD = /\b(brew\s+(install|tap)|npm\s+(i|install)\s+-g|pnpm\s+add\s+-g|bun\s+add\s+-g|pipx?\s+install|cargo\s+install|gh\s+skill\s+install|claude\s+plugin\s+install|mas\s+install)\b/;
+export function looksLikePull(prompt = "") {
+  const p = String(prompt);
+  return PULL_PROMPT.test(p) || (/https?:\/\//.test(p) && /(써|도입|설치|넣|만들|해볼|try|add|use)/i.test(p));
+}
 const KILL_SWITCH_TOUCH = /(\.keel\/off\b|KEEL_OFF\s*=\s*1)/;
 const CONFIRM = /#\s*keel:confirmed\s+(.+)$/;
 
@@ -508,6 +542,10 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd() } 
         }
         if (root && !warnedRecently(root, "heavy")) return { warn: "Keel: 무거운 명령입니다. 다음부터는 `keel heavy run -- <명령>`으로 감싸면 다른 무거운 일과 겹치지 않게 줄을 섭니다." };
       }
+      if (INSTALL_CMD.test(cmd) && root && !warnedRecently(root, "install:" + cmd.slice(0, 60))) {
+        logEvent(root, { rule: "install-pull" });
+        return { warn: `Keel(격물) — 새 도구를 들이는 중입니다. 오늘 붙잡은 일(${todayThing(root) || "없음"})과 관계있나요? 5단계(누가 원했나 · 있는 걸로 되나 · 가장 작은 판 · 오늘 끝나나 · 손으로 3번 했나)로 판정하고 \`keel pull "<도구>" --verdict take|defer|drop\`로 남기세요.` };
+      }
       return {};
     }
     const targets = writeTargets(t, input);
@@ -560,6 +598,7 @@ export function stopReminders(cwd = process.cwd()) {
     if (!s.northStar?.sentence) out.push("북극성 문장이 아직 없음 (keel-frame).");
     const overdue = s.bets.filter((b) => b.status === "active" && b.due && new Date(b.due) < new Date());
     if (overdue.length) out.push(`기한 지난 내기 ${overdue.map((b) => b.id).join(", ")} — 끝내기·좁히기·접기.`);
+    if (!todayThing(root)) out.push('오늘 붙잡은 일이 없음 — keel today "<한 가지>".');
     if (["prove", "ship"].includes(s.stage) && daysSinceDemo(root) > 7) out.push("7일 넘게 데모가 없음 — 눈에 보이는 작은 결과 하나를 만들고 `keel demo`로 남기기.");
     return out.length ? "[Keel] " + out.join(" ") : "";
   } catch {
@@ -582,9 +621,12 @@ export function hookResponse(event, payload) {
     const h = compassHash(root);
     let seen = "";
     try { seen = fs.readFileSync(f, "utf8"); } catch {}
-    if (event === "UserPromptSubmit" && seen === h) return null;
+    const pullNote = event === "UserPromptSubmit" && looksLikePull(payload.prompt)
+      ? `이 요청은 새 것에 끌린 것으로 보인다. 오늘 붙잡은 일: ${todayThing(root) || "아직 없음"}. keel-gyeokmul 짧은 모드(30초, 5단계 판정 → 들인다/미룬다/버린다)를 먼저 거친다.`
+      : "";
+    if (event === "UserPromptSubmit" && seen === h) return pullNote ? { hookSpecificOutput: { hookEventName: event, additionalContext: pullNote } } : null;
     try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, h); } catch {}
-    return { hookSpecificOutput: { hookEventName: event, additionalContext: compass(root) } };
+    return { hookSpecificOutput: { hookEventName: event, additionalContext: compass(root) + (pullNote ? "\n" + pullNote : "") } };
   }
   if (event === "PreToolUse") {
     const v = evaluateToolCall({ tool: payload.tool_name, input: payload.tool_input, cwd });
@@ -718,6 +760,22 @@ export function main(argv = process.argv.slice(2)) {
         console.log(`교훈 ${n}개째. AGENTS.md의 Keel lessons 블록에 반영했습니다.`);
         return 0;
       }
+      case "today": {
+        const root = need(findRoot(cwd));
+        if (args[0] === "done" || args[0] === "not") {
+          todayClose(root, args[0] === "done", str(flag(args, "output", "")));
+          console.log(args[0] === "done" ? "했다. 낸 것까지 적었으면 한 바퀴 끝." : "안 했다 — 사실대로 적었습니다. 내일 다시 하나만.");
+        } else if (args.length) { today(root, args.join(" ")); console.log("오늘은 이것 하나. 끝나면 keel today done --output \"<낸 것>\""); }
+        else console.log(todayThing(root) || "아직 없음");
+        return 0;
+      }
+      case "pull": {
+        const root = need(findRoot(cwd));
+        const v = str(flag(args, "verdict")); const why = str(flag(args, "why", ""));
+        pull(root, args.join(" "), v, why);
+        console.log(`판정: ${PULL_VERDICTS[v]}. ${v === "take" ? "가장 작은 판으로만." : "붙잡은 일로 돌아가세요: " + (todayThing(root) || "(없음)")}`);
+        return 0;
+      }
       case "demo": { const root = need(findRoot(cwd)); demo(root, args.join(" ")); console.log("데모를 남겼습니다. 눈에 보이는 진전이 다음 일을 끌고 갑니다."); return 0; }
       case "check": {
         const root = findRoot(cwd) || gitRoot(cwd) || cwd;
@@ -778,6 +836,8 @@ export function main(argv = process.argv.slice(2)) {
   keel park "<아이디어>"              주차장
   keel decide "<질문>" --options "A|B" --chose A --why "..." [--undo "..."]
   keel verdict continue|narrow|pivot|stop --why "..."   단계 판정
+  keel today "<한 가지>" | today done|not [--output "<낸 것>"]   하루 한 가지 (격물 수양)
+  keel pull "<끌린 것>" --verdict take|defer|drop --why "..."     끌림 30초 판정
   keel demo "<보여 준 것>"            데모 기록 (주 1~2회)
   keel lesson "<실수>" --rule "<규칙>"   실수 하나에 장치 하나 → AGENTS.md
   keel check [--json]                저장소 점검

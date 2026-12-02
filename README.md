@@ -17,12 +17,13 @@ We reviewed five of our own products in one day. All five got the same verdict �
 | **Scope budget** | One active bet (two queued), each with paths and a 2-week appetite. Edits outside get one nudge per path; in the ship stage new files outside are blocked (feature freeze). |
 | **Verdicts** | `keel verdict continue / narrow / pivot / stop` — stopping is progress. |
 | **Momentum** | `keel demo` (1–2 demos a week), `keel lesson` turns each agent mistake into an AGENTS.md rule (harness engineering, after Mitchell Hashimoto). |
-| **Detour protocol** | `keel park "<idea>"` — keep the idea, keep the course. |
+| **Pull verdicts (격물)** | `keel today "<one thing>"` and `keel pull "<new tool/idea>" --verdict take/defer/drop` after a 5-step check (doubt · delete · simplify · speed · automate). Prompts and installs that look like a pull trigger it automatically. |
+| **Learning mode** | Ask-before-tell sessions on concepts, articles and code; do-it-twice, understand-or-revert. |
 | **Decision receipts** | `keel decide` — question, options, choice, why, how to undo. |
 | **Last-mile check** | `keel check` finds empty payment IDs, personal paths, private IPs, version drift, missing CI, piles of uncommitted work. |
 | **Guards** | Irreversible commands are blocked until the exact target is shown and named; deleting /, home or outside the project can't be confirmed by an agent. One heavy job per machine (`keel heavy run --` queues). Only a human can turn Keel off. |
 | **Repo check** | missing CI, empty payment IDs, secrets, personal paths, private IPs, version drift, stale uncommitted work, too many active branches, code changed without tests. |
-| **7 skills, not 3,000** | keel (mentor + router) · keel-frame (customer, channel, journey) · keel-pretotype (test demand, deadlines) · keel-architect (boring stacks, open source, references) · keel-scope · keel-ship · keel-rhythm (demos, rhythm, rescue) |
+| **7 skills, not 3,000** | keel (mentor + router) · keel-frame (customer, channel, journey) · keel-pretotype (test demand, deadlines) · keel-architect (foundations, stacks, design tokens & system, UI/UX, backend & hosting, open source) · keel-gyeokmul (30-second pull verdicts, one thing a day, learning mode) · keel-ship · keel-rhythm (demos, rhythm, rescue) |
 
 Keel never phones home, writes only to `.keel/` in your repo (and `~/.keel/heavy.lock`), and fails open. Turn it off with `KEEL_OFF=1` or a `.keel/off` file.
 
