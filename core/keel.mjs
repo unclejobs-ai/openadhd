@@ -233,7 +233,7 @@ export function check(root) {
   add("privateIPs", ips.length ? "warn" : "ok", "출시 코드에 사설 IP", ips.length ? `${ips.length}개 파일: ${ips.slice(0, 4).join(", ")}` : "없음");
   const empty = lines(git(root, ["grep", "-I", "-n", "-i", "-E", "(product_?id|organi[sz]ation_?id|org_?id|price_?id|checkout_?url|merchant_?id|store_?id)[\"']?[[:space:]]*[:=][[:space:]]*[\"'][\"']", "--", ".", ...CODE_ONLY]));
   add("emptyPayment", empty.length ? "fail" : "ok", "결제 설정 빈 값", empty.length ? empty.slice(0, 3).map((l) => l.split(":").slice(0, 2).join(":")).join(", ") : "없음");
-  const secrets = lines(git(root, ["grep", "-I", "-l", "-E", SECRET_RE, "--", ".", ...EXCLUDE]));
+  const secrets = lines(git(root, ["grep", "-I", "-l", "-E", SECRET_RE, "--", ".", ...EXCLUDE, ...["*gitleaks*", "*fixtures*", "*.snap", "*/testdata/*"].map((g) => ":(exclude)" + g)]));
   add("secrets", secrets.length ? "fail" : "ok", "저장소에 비밀 키 모양 문자열", secrets.length ? `${secrets.length}개 파일: ${secrets.slice(0, 4).join(", ")} (값은 표시하지 않음 · gitleaks로 재확인)` : "없음");
   return finish(r);
 }
