@@ -4,10 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import * as k from "./adhd.mjs";
+import * as k from "./openadhd.mjs";
 
 function repo() {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "adhd-")));
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openadhd-")));
   execFileSync("git", ["init", "-q", d]);
   k.init(d, { name: "demo" });
   return d;
@@ -33,8 +33,8 @@ test("bets: one active, two queued, queue auto-starts", () => {
 test("irreversible: blocked, marker must name the target, and only that target", () => {
   const d = repo();
   assert.ok(bash(d, "rm -rf build").block);
-  assert.ok(!bash(d, "rm -rf build # adhd:confirmed build").block);
-  assert.ok(bash(d, "rm -rf build; rm -rf dist # adhd:confirmed build").block, "second target not confirmed");
+  assert.ok(!bash(d, "rm -rf build # openadhd:confirmed build").block);
+  assert.ok(bash(d, "rm -rf build; rm -rf dist # openadhd:confirmed build").block, "second target not confirmed");
   assert.ok(bash(d, "git push --force origin main").block);
   assert.ok(!bash(d, "git push --force-with-lease --force-if-includes origin main").block);
   assert.ok(bash(d, "git push origin +main").block);
@@ -49,7 +49,7 @@ test("irreversible: blocked, marker must name the target, and only that target",
 
 test("deletes outside the project, of home or root cannot be confirmed", () => {
   const d = repo();
-  for (const c of ["rm -rf ~ # adhd:confirmed ~", "rm -rf / # adhd:confirmed /", "rm -rf ../other # adhd:confirmed ../other", `rm -rf ${os.homedir()} # adhd:confirmed ${os.homedir()}`, "rm -rf $SOMEVAR # adhd:confirmed $SOMEVAR"]) {
+  for (const c of ["rm -rf ~ # openadhd:confirmed ~", "rm -rf / # openadhd:confirmed /", "rm -rf ../other # openadhd:confirmed ../other", `rm -rf ${os.homedir()} # openadhd:confirmed ${os.homedir()}`, "rm -rf $SOMEVAR # openadhd:confirmed $SOMEVAR"]) {
     const v = bash(d, c);
     assert.ok(v.block && /지울 수 없는 대상/.test(v.block), c);
   }
@@ -57,9 +57,9 @@ test("deletes outside the project, of home or root cannot be confirmed", () => {
 
 test("agents cannot flip the kill switch", () => {
   const d = repo();
-  assert.ok(bash(d, "touch .adhd/off").block);
-  assert.ok(bash(d, "export ADHD_OFF=1").block);
-  assert.ok(k.evaluateToolCall({ tool: "Write", input: { file_path: path.join(d, ".adhd/off") }, cwd: d }).block);
+  assert.ok(bash(d, "touch .openadhd/off").block);
+  assert.ok(bash(d, "export OPENADHD_OFF=1").block);
+  assert.ok(k.evaluateToolCall({ tool: "Write", input: { file_path: path.join(d, ".openadhd/off") }, cwd: d }).block);
 });
 
 test("patch tools: no command checks on patch text, scope checks on patch paths", () => {
@@ -69,7 +69,7 @@ test("patch tools: no command checks on patch text, scope checks on patch paths"
   const v = k.evaluateToolCall({ tool: "apply_patch", input: { command: patch }, cwd: d });
   assert.ok(!v.block, "patch text must not trip the DROP TABLE rule");
   assert.match(v.warn || "", /범위/);
-  const s = k.load(d); s.stage = "ship"; fs.writeFileSync(path.join(d, ".adhd", "state.json"), JSON.stringify(s));
+  const s = k.load(d); s.stage = "ship"; fs.writeFileSync(path.join(d, ".openadhd", "state.json"), JSON.stringify(s));
   assert.ok(k.evaluateToolCall({ tool: "patch", input: { patchText: patch }, cwd: d }).block, "ship freeze applies to patch adds");
   assert.deepEqual(k.patchPaths("[src/a.ts#1a2b]\nfoo").map((x) => x.path), ["src/a.ts"]);
 });
@@ -94,11 +94,11 @@ test("verdicts: stop and pivot are first-class", () => {
 test("lessons are written into AGENTS.md in one managed block", () => {
   const d = repo();
   fs.writeFileSync(path.join(d, "AGENTS.md"), "# Rules\n");
-  k.lesson(d, "빌드를 두 개 동시에 돌림", "무거운 명령은 adhd heavy run으로");
+  k.lesson(d, "빌드를 두 개 동시에 돌림", "무거운 명령은 openadhd heavy run으로");
   k.lesson(d, "문서 확인 없이 추측", "공식 문서를 먼저 연다");
   const a = fs.readFileSync(path.join(d, "AGENTS.md"), "utf8");
   assert.match(a, /^# Rules/);
-  assert.equal((a.match(/adhd:lessons:start/g) || []).length, 1);
+  assert.equal((a.match(/openadhd:lessons:start/g) || []).length, 1);
   assert.match(a, /공식 문서를 먼저 연다/);
 });
 
@@ -132,14 +132,14 @@ test("hook protocol: compass only at start and on change; deny shape", () => {
   assert.ok(k.hookResponse("SessionStart", { cwd: d }));
   assert.equal(k.hookResponse("UserPromptSubmit", { cwd: d }), null, "unchanged state is not re-injected");
   k.notNow(d, "x");
-  const s = k.load(d); s.nonGoals.push("n"); fs.writeFileSync(path.join(d, ".adhd", "state.json"), JSON.stringify(s));
+  const s = k.load(d); s.nonGoals.push("n"); fs.writeFileSync(path.join(d, ".openadhd", "state.json"), JSON.stringify(s));
   assert.ok(k.hookResponse("UserPromptSubmit", { cwd: d }), "changed state is injected");
   const b = k.hookResponse("PreToolUse", { cwd: d, tool_name: "Bash", tool_input: { command: "git reset --hard" } });
   assert.equal(b.hookSpecificOutput.permissionDecision, "deny");
 });
 
 test("heavy lock is atomic and detects stale owners", () => {
-  const dir = path.join(os.homedir(), ".adhd", "heavy.lock.d");
+  const dir = path.join(os.homedir(), ".openadhd", "heavy.lock.d");
   if (fs.existsSync(dir)) return; // a real heavy job is running; don't touch it
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "owner.json"), JSON.stringify({ pid: 999999, start: "never", cmd: "x" }));
@@ -149,7 +149,7 @@ test("heavy lock is atomic and detects stale owners", () => {
 
 test("kill switch (set by a human) turns everything off", () => {
   const d = repo();
-  fs.writeFileSync(path.join(d, ".adhd", "off"), "");
+  fs.writeFileSync(path.join(d, ".openadhd", "off"), "");
   assert.deepEqual(bash(d, "rm -rf build"), {});
 });
 test("NOW / NOT NOW / NEVER: one thing held, one verdict per pull, NOT NOW is listed", () => {
@@ -159,12 +159,12 @@ test("NOW / NOT NOW / NEVER: one thing held, one verdict per pull, NOT NOW is li
   assert.match(k.compass(d), /NOW: 결제 연동 끝내기/);
   assert.throws(() => k.triage(d, "새 터미널 앱", "maybe"), /판정은 하나/);
   k.triage(d, "새 터미널 앱", "notnow", "1단계 증거 없음");
-  assert.match(fs.readFileSync(path.join(d, ".adhd", "notnow.md"), "utf8"), /새 터미널 앱/);
+  assert.match(fs.readFileSync(path.join(d, ".openadhd", "notnow.md"), "utf8"), /새 터미널 앱/);
   k.triage(d, "다른 걸로 바꾸기", "now", "더 급함");
   assert.equal(k.nowThing(d), "다른 걸로 바꾸기");
   k.setNow(d, "결제 연동 끝내기");
   k.closeNow(d, true, "결제 테스트 1건");
-  const row = fs.readFileSync(path.join(d, ".adhd", "now.jsonl"), "utf8");
+  const row = fs.readFileSync(path.join(d, ".openadhd", "now.jsonl"), "utf8");
   assert.match(row, /"did":true/);
 });
 

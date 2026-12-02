@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"__KEEL_ROOT__/core/adhd.mjs\" hook SessionStart",
+            "command": "node \"__KEEL_ROOT__/core/openadhd.mjs\" hook SessionStart",
             "timeout": 5
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"__KEEL_ROOT__/core/adhd.mjs\" hook UserPromptSubmit",
+            "command": "node \"__KEEL_ROOT__/core/openadhd.mjs\" hook UserPromptSubmit",
             "timeout": 5
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"__KEEL_ROOT__/core/adhd.mjs\" hook PreToolUse",
+            "command": "node \"__KEEL_ROOT__/core/openadhd.mjs\" hook PreToolUse",
             "timeout": 5
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"__KEEL_ROOT__/core/adhd.mjs\" hook PostToolUse",
+            "command": "node \"__KEEL_ROOT__/core/openadhd.mjs\" hook PostToolUse",
             "timeout": 5
           }
         ]
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"__KEEL_ROOT__/core/adhd.mjs\" hook Stop",
+            "command": "node \"__KEEL_ROOT__/core/openadhd.mjs\" hook Stop",
             "timeout": 10
           }
         ]

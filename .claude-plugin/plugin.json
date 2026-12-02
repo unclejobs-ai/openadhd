@@ -1,5 +1,5 @@
 {
-  "name": "adhd",
+  "name": "openadhd",
   "version": "0.4.0",
   "description": "Aim \u00b7 Decide \u00b7 Hold \u00b7 Deliver \u2014 a tracer-bullet workflow (aim \u2192 probe \u2192 stack \u2192 trace \u2192 deliver) with NOW / NOT NOW / NEVER triage, learning mode, and guards for irreversible and heavy commands.",
   "author": {

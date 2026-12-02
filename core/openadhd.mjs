@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// adhd core (Aim · Decide · Hold · Deliver): one dependency-free file shared by the CLI and every agent adapter.
+// openadhd core (Aim · Decide · Hold · Deliver): one dependency-free file shared by the CLI and every agent adapter.
 // Fail-open by design: an internal error never stops the agent.
 import fs from "node:fs";
 import os from "node:os";
@@ -19,13 +19,13 @@ const VERDICTS = ["continue", "narrow", "pivot", "stop"];
 export function findRoot(start = process.cwd()) {
   let dir = path.resolve(start);
   for (;;) {
-    if (fs.existsSync(path.join(dir, ".adhd", "state.json"))) return dir;
+    if (fs.existsSync(path.join(dir, ".openadhd", "state.json"))) return dir;
     const up = path.dirname(dir);
     if (up === dir) return null;
     dir = up;
   }
 }
-const kpath = (root, f) => path.join(root, ".adhd", f);
+const kpath = (root, f) => path.join(root, ".openadhd", f);
 export function load(root) {
   return JSON.parse(fs.readFileSync(kpath(root, "state.json"), "utf8"));
 }
@@ -33,8 +33,8 @@ function save(root, s) {
   fs.writeFileSync(kpath(root, "state.json"), JSON.stringify(s, null, 2) + "\n");
 }
 export function isOff(root) {
-  if (process.env.ADHD_OFF === "1") return true;
-  if (fs.existsSync(path.join(os.homedir(), ".adhd", "off"))) return true;
+  if (process.env.OPENADHD_OFF === "1") return true;
+  if (fs.existsSync(path.join(os.homedir(), ".openadhd", "off"))) return true;
   return !!root && fs.existsSync(kpath(root, "off"));
 }
 const appendJsonl = (file, obj) => fs.appendFileSync(file, JSON.stringify(obj) + "\n");
@@ -59,7 +59,7 @@ export function init(dir, { name, northStar = "", stage = "frame" } = {}) {
     gates: {},
     createdAt: ts(),
   });
-  fs.writeFileSync(kpath(root, "notnow.md"), "# NOT NOW\n\n지금은 아닌 것. 적어 두고 NOW로 돌아온다. 주간 정리(adhd:triage) 때 다시 판정한다.\n\n");
+  fs.writeFileSync(kpath(root, "notnow.md"), "# NOT NOW\n\n지금은 아닌 것. 적어 두고 NOW로 돌아온다. 주간 정리(openadhd:triage) 때 다시 판정한다.\n\n");
   for (const f of ["decisions.jsonl", "lessons.jsonl", "demos.jsonl", "triage.jsonl", "now.jsonl"]) fs.writeFileSync(kpath(root, f), "");
   fs.writeFileSync(kpath(root, "refs.md"), "# 레퍼런스 · 라이브러리 · 오픈소스\n\n| 이름 | 링크 | 왜 | 라이선스 | 최근 활동 | 확인한 날 |\n|---|---|---|---|---|---|\n");
   fs.writeFileSync(kpath(root, ".gitignore"), "runtime/\noff\n");
@@ -79,9 +79,9 @@ export function compass(root) {
     return `${b.id} ${b.title}${b.paths?.length ? ` (${b.paths.join(", ")})` : ""}${due}`;
   }).join(" / ") || "없음";
   return [
-    `adhd 상태 — ${s.name}: ${STAGES.indexOf(s.stage) >= 0 ? STAGES.indexOf(s.stage) + " " : ""}${STAGE_KO[s.stage] || s.stage} 단계. 북극성: ${ns || "아직 정하지 않음"}.`,
+    `openadhd 상태 — ${s.name}: ${STAGES.indexOf(s.stage) >= 0 ? STAGES.indexOf(s.stage) + " " : ""}${STAGE_KO[s.stage] || s.stage} 단계. 북극성: ${ns || "아직 정하지 않음"}.`,
     `진행 중인 내기: ${bet}. 대기 ${queued} · NOT NOW ${parked}.${s.nonGoals?.length ? ` 하지 않기로 한 것: ${s.nonGoals.slice(0, 3).join(" · ")}.` : ""}`,
-    `NOW: ${nowThing(root) || "없음 — adhd now로 정하기"}.`,
+    `NOW: ${nowThing(root) || "없음 — openadhd now로 정하기"}.`,
   ].join("\n");
 }
 function compassHash(root) {
@@ -100,7 +100,7 @@ export function betAdd(root, title, paths = [], weeks = DEFAULT_BET_WEEKS) {
   } else if (queued < QUEUE_MAX) {
     s.bets.push({ id, title, paths, status: "queued", queuedAt: ts(), weeks });
   } else {
-    throw new Error(`범위 예산 초과: 진행 ${active}/${s.budget}, 대기 ${queued}/${QUEUE_MAX}. 하나를 끝내거나(adhd bet done) 접거나(adhd bet drop) NOT NOW로 미루세요(adhd notnow).`);
+    throw new Error(`범위 예산 초과: 진행 ${active}/${s.budget}, 대기 ${queued}/${QUEUE_MAX}. 하나를 끝내거나(openadhd bet done) 접거나(openadhd bet drop) NOT NOW로 미루세요(openadhd notnow).`);
   }
   save(root, s);
   return id;
@@ -138,13 +138,13 @@ export function verdict(root, v, why) {
   return s.stage;
 }
 export function lesson(root, mistake, rule) {
-  if (!mistake || !rule) throw new Error('adhd lesson "<에이전트가 한 실수>" --rule "<다시 안 하게 하는 규칙>"');
+  if (!mistake || !rule) throw new Error('openadhd lesson "<에이전트가 한 실수>" --rule "<다시 안 하게 하는 규칙>"');
   appendJsonl(kpath(root, "lessons.jsonl"), { at: ts(), mistake, rule });
   // Harness engineering (Mitchell Hashimoto): every mistake becomes a line the agent reads at start.
   const file = path.join(root, "AGENTS.md");
-  const start = "<!-- adhd:lessons:start -->", end = "<!-- adhd:lessons:end -->";
+  const start = "<!-- openadhd:lessons:start -->", end = "<!-- openadhd:lessons:end -->";
   const all = readJsonl(kpath(root, "lessons.jsonl"));
-  const block = `${start}\n## adhd lessons (adhd lesson으로만 추가)\n${all.map((l) => `- ${l.rule} — ${l.at.slice(0, 10)}: ${l.mistake}`).join("\n")}\n${end}`;
+  const block = `${start}\n## openadhd lessons (openadhd lesson으로만 추가)\n${all.map((l) => `- ${l.rule} — ${l.at.slice(0, 10)}: ${l.mistake}`).join("\n")}\n${end}`;
   const cur = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   const next = cur.includes(start) ? cur.replace(new RegExp(`${start}[\\s\\S]*?${end}`), block) : (cur ? cur.trimEnd() + "\n\n" : "") + block + "\n";
   fs.writeFileSync(file, next);
@@ -166,17 +166,18 @@ export function closeNow(root, did, output = "") {
   const d = ts().slice(0, 10);
   const rows = readJsonl(kpath(root, "now.jsonl"));
   const row = rows.find((x) => x.date === d);
-  if (!row) throw new Error('NOW가 없습니다. 먼저 adhd now "<지금 할 하나>"');
+  if (!row) throw new Error('NOW가 없습니다. 먼저 openadhd now "<지금 할 하나>"');
   row.did = did; row.output = output; row.closedAt = ts();
   fs.writeFileSync(kpath(root, "now.jsonl"), rows.map((x) => JSON.stringify(x)).join("\n") + "\n");
 }
 export function nowThing(root) {
   const d = ts().slice(0, 10);
-  return readJsonl(kpath(root, "now.jsonl")).find((x) => x.date === d)?.thing || "";
+  const row = readJsonl(kpath(root, "now.jsonl")).find((x) => x.date === d);
+  return row && row.did === undefined ? row.thing : ""; // a closed NOW no longer holds
 }
 export function triage(root, what, verdict, why = "") {
   if (!VERDICT_KO[verdict]) throw new Error("판정은 하나: now | notnow | never");
-  if (!what) throw new Error('adhd triage "<끌린 것>" --verdict now|notnow|never --why "<5단계에서 정해진 이유>"');
+  if (!what) throw new Error('openadhd triage "<끌린 것>" --verdict now|notnow|never --why "<5단계에서 정해진 이유>"');
   appendJsonl(kpath(root, "triage.jsonl"), { at: ts(), what, verdict, why, now: nowThing(root) });
   if (verdict === "notnow") notNow(root, what + (why ? ` — ${why}` : ""));
   if (verdict === "now") setNow(root, what);
@@ -195,7 +196,7 @@ function git(root, args) {
   }
 }
 const lines = (t) => t.split("\n").filter(Boolean);
-const EXCLUDE = ["*/node_modules/*", "node_modules/*", "dist/*", "*/dist/*", "*.lock", "*package-lock.json", ".adhd/*"].map((g) => ":(exclude)" + g);
+const EXCLUDE = ["*/node_modules/*", "node_modules/*", "dist/*", "*/dist/*", "*.lock", "*package-lock.json", ".openadhd/*"].map((g) => ":(exclude)" + g);
 // Shipped code only: notes, docs, tests and fixtures may mention paths, IPs and blank IDs on purpose.
 const CODE_ONLY = [...EXCLUDE, ...["*.md", "*.txt", "*.css", "*.svg", "*.json", ".claude/*", ".codex/*", "docs/*", "design/*", "drivers/*", "*__tests__*", "test/*", "*/test/*", "tests/*", "*/tests/*", "Tests/*", "*/Tests/*", "e2e/*", "*/e2e/*", "*fixtures*", "*.test.*", "*.spec.*", "*_test.*", "*Tests.swift"].map((g) => ":(exclude)" + g)];
 const SECRET_RE = "(AKIA[0-9A-Z]{16}|sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9]{32,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|polar_(oat|pat|at)_[A-Za-z0-9]{20,}|sk_live_[A-Za-z0-9]{20,})";
@@ -210,14 +211,14 @@ export function check(root) {
   try { s = load(root); } catch {}
 
   if (s) {
-    add("northStar", s.northStar?.sentence ? "ok" : "fail", "북극성 한 문장", s.northStar?.sentence || "/adhd:aim으로 정하세요");
+    add("northStar", s.northStar?.sentence ? "ok" : "fail", "북극성 한 문장", s.northStar?.sentence || "/openadhd:aim으로 정하세요");
     add("nonGoals", (s.nonGoals?.length || 0) >= 3 ? "ok" : "warn", "하지 않을 것 3개 이상", `${s.nonGoals?.length || 0}개`);
     const active = s.bets.filter((b) => b.status === "active");
     add("budget", active.length <= s.budget ? "ok" : "fail", "진행 중인 내기", `${active.length}/${s.budget}`);
     const overdue = active.filter((b) => b.due && new Date(b.due) < new Date());
     add("overdue", overdue.length ? "warn" : "ok", "기한 지난 내기", overdue.length ? overdue.map((b) => `${b.id} ${b.title}`).join(", ") + " → 끝내기·좁히기·접기 중 하나" : "없음");
   } else {
-    add("state", "warn", "adhd 상태 없음", "adhd init");
+    add("state", "warn", "openadhd 상태 없음", "openadhd init");
   }
   if (!isGit) { add("git", "warn", "git 저장소 아님", ""); return finish(r); }
 
@@ -332,7 +333,7 @@ export function gate(root, stage) {
       return { ...g, passed, detail: it?.detail || "확인 불가" };
     }
     const t = ticks[g.id];
-    return { ...g, passed: !!t, detail: t ? `${t.evidence} (${t.at.slice(0, 10)})` : `근거 필요: adhd gate tick ${g.id} --evidence "..."` };
+    return { ...g, passed: !!t, detail: t ? `${t.evidence} (${t.at.slice(0, 10)})` : `근거 필요: openadhd gate tick ${g.id} --evidence "..."` };
   });
   return { stage: st, items, passed: items.every((i) => i.passed) };
 }
@@ -349,16 +350,16 @@ export function gateTick(root, id, evidence, stage) {
 export function stageNext(root, { force = false, why = "" } = {}) {
   const s = load(root);
   const i = STAGES.indexOf(s.stage);
-  if (i < 0) throw new Error(`지금은 ${STAGE_KO[s.stage] || s.stage} 상태입니다. 다시 시작하려면 adhd set stage frame.`);
+  if (i < 0) throw new Error(`지금은 ${STAGE_KO[s.stage] || s.stage} 상태입니다. 다시 시작하려면 openadhd set stage frame.`);
   if (i >= STAGES.length - 1) throw new Error("이미 마지막 단계입니다.");
   const g = gate(root);
   if (!g.passed && !force) {
     const miss = g.items.filter((x) => !x.passed).map((x) => `- ${x.label}: ${x.detail}`).join("\n");
-    throw new Error(`관문을 아직 못 넘었습니다.\n${miss}\n억지로 넘기려면 --force --why "이유" (결정 영수증이 남습니다). 접거나 좁히려면 adhd verdict.`);
+    throw new Error(`관문을 아직 못 넘었습니다.\n${miss}\n억지로 넘기려면 --force --why "이유" (결정 영수증이 남습니다). 접거나 좁히려면 openadhd verdict.`);
   }
   if (!g.passed) {
     if (!why) throw new Error("--force에는 --why가 필요합니다.");
-    decide(root, { question: `${s.stage} 관문을 못 넘은 채 다음 단계로 가는가`, options: ["기다린다", "넘긴다"], chose: "넘긴다", why, undo: "adhd set stage " + s.stage, missing: g.items.filter((x) => !x.passed).map((x) => x.id) });
+    decide(root, { question: `${s.stage} 관문을 못 넘은 채 다음 단계로 가는가`, options: ["기다린다", "넘긴다"], chose: "넘긴다", why, undo: "openadhd set stage " + s.stage, missing: g.items.filter((x) => !x.passed).map((x) => x.id) });
   }
   s.stage = STAGES[i + 1];
   save(root, s);
@@ -401,8 +402,8 @@ export function looksLikePull(prompt = "") {
   const p = String(prompt);
   return PULL_PROMPT.test(p) || (/https?:\/\//.test(p) && /(써|도입|설치|넣|만들|해볼|try|add|use)/i.test(p));
 }
-const KILL_SWITCH_TOUCH = /(\.adhd\/off\b|ADHD_OFF\s*=\s*1)/;
-const CONFIRM = /#\s*adhd:confirmed\s+(.+)$/;
+const KILL_SWITCH_TOUCH = /(\.openadhd\/off\b|OPENADHD_OFF\s*=\s*1)/;
+const CONFIRM = /#\s*openadhd:confirmed\s+(.+)$/;
 
 /** Split a shell command into simple segments; the confirm marker is taken off first. */
 export function segments(cmd) {
@@ -460,7 +461,7 @@ function insideBets(rel, bets) {
   if (!pats.length) return null;
   return pats.some((p) => globToRe(p).test(rel));
 }
-const ALWAYS_OK = /^(\.adhd\/(?!off)|docs?\/|README|CHANGELOG|AGENTS\.md|CLAUDE\.md|\.github\/)/i;
+const ALWAYS_OK = /^(\.openadhd\/(?!off)|docs?\/|README|CHANGELOG|AGENTS\.md|CLAUDE\.md|\.github\/)/i;
 
 function logEvent(root, ev) {
   try { if (root) appendJsonl(kpath(root, path.join("runtime", "events.jsonl")), { at: ts(), ...ev }); } catch {}
@@ -476,7 +477,7 @@ function warnedRecently(root, key) {
   return false;
 }
 
-function heavyLockDir() { return path.join(os.homedir(), ".adhd", "heavy.lock.d"); }
+function heavyLockDir() { return path.join(os.homedir(), ".openadhd", "heavy.lock.d"); }
 function procStart(pid) {
   try { return execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; }
 }
@@ -497,7 +498,7 @@ export function runningHeavy(selfPid = process.pid) {
     for (const l of ps.split("\n")) {
       const m = l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
       if (!m || Number(m[1]) === selfPid || Number(m[2]) === selfPid) continue;
-      if (/adhd(\.mjs)?\s+(hook|check)/.test(m[3])) continue;
+      if (/openadhd(\.mjs)?\s+(hook|check)/.test(m[3])) continue;
       if (HEAVY.some((re) => re.test(m[3]))) return { pid: Number(m[1]), cmd: m[3].slice(0, 120), at: "running" };
     }
   } catch {}
@@ -515,7 +516,7 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd() } 
     if (cmd) {
       if (KILL_SWITCH_TOUCH.test(cmd)) {
         logEvent(root, { rule: "killswitch", tool: t });
-        return { block: "adhd(끄기 스위치) — adhd를 끄는 일은 사람이 직접 터미널에서 합니다. 에이전트는 끌 수 없습니다. 필요하면 사용자에게 이유와 함께 요청하세요." };
+        return { block: "openadhd(끄기 스위치) — openadhd를 끄는 일은 사람이 직접 터미널에서 합니다. 에이전트는 끌 수 없습니다. 필요하면 사용자에게 이유와 함께 요청하세요." };
       }
       const { confirmed, parts } = segments(cmd);
       for (const seg of parts) {
@@ -526,26 +527,26 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd() } 
           const bad = target ? forbiddenTarget(target, cwd, root, hit.d.what === "find -delete") : "";
           if (bad) {
             logEvent(root, { rule: "forbidden-delete", target: bad });
-            return { block: `adhd(지울 수 없는 대상: ${bad}) — 파일 시스템 루트·홈 폴더·프로젝트 밖·알 수 없는 변수는 확인 표시로도 지울 수 없습니다. 꼭 필요하면 사용자가 직접 터미널에서 하게 하세요.` };
+            return { block: `openadhd(지울 수 없는 대상: ${bad}) — 파일 시스템 루트·홈 폴더·프로젝트 밖·알 수 없는 변수는 확인 표시로도 지울 수 없습니다. 꼭 필요하면 사용자가 직접 터미널에서 하게 하세요.` };
           }
         }
         const ok = confirmed && (target ? target.split(/\s+/).filter((x) => x && !x.startsWith("-")).every((x) => confirmed.includes(x.replace(/^["']|["']$/g, ""))) : confirmed.length >= 3);
         if (!ok) {
           logEvent(root, { rule: "irreversible", what: hit.d.what });
-          return { block: `adhd(되돌릴 수 없는 명령: ${hit.d.what}) — 먼저 대상을 보여 주세요(ls, git log, git status, SELECT count 등). 그다음 같은 명령 끝에 \`# adhd:confirmed ${target || "<대상>"}\`처럼 지울 대상을 그대로 적어 다시 실행하세요. 확인 표시는 그 대상에만 적용됩니다.` };
+          return { block: `openadhd(되돌릴 수 없는 명령: ${hit.d.what}) — 먼저 대상을 보여 주세요(ls, git log, git status, SELECT count 등). 그다음 같은 명령 끝에 \`# openadhd:confirmed ${target || "<대상>"}\`처럼 지울 대상을 그대로 적어 다시 실행하세요. 확인 표시는 그 대상에만 적용됩니다.` };
         }
       }
       if (HEAVY.some((re) => re.test(cmd)) && !/\badhd(\.mjs)?\s+heavy\s+run\b/.test(cmd)) {
         const live = runningHeavy();
         if (live) {
           logEvent(root, { rule: "heavy-block" });
-          return { block: `adhd(무거운 작업은 기기당 하나) — 이미 돌고 있습니다: pid ${live.pid} \`${String(live.cmd).slice(0, 80)}\`. 끝날 때까지 기다리거나(\`adhd heavy run -- <명령>\`은 줄 서서 기다립니다) 다른 기기에서 실행하세요.` };
+          return { block: `openadhd(무거운 작업은 기기당 하나) — 이미 돌고 있습니다: pid ${live.pid} \`${String(live.cmd).slice(0, 80)}\`. 끝날 때까지 기다리거나(\`openadhd heavy run -- <명령>\`은 줄 서서 기다립니다) 다른 기기에서 실행하세요.` };
         }
-        if (root && !warnedRecently(root, "heavy")) return { warn: "adhd: 무거운 명령입니다. 다음부터는 `adhd heavy run -- <명령>`으로 감싸면 다른 무거운 일과 겹치지 않게 줄을 섭니다." };
+        if (root && !warnedRecently(root, "heavy")) return { warn: "openadhd: 무거운 명령입니다. 다음부터는 `openadhd heavy run -- <명령>`으로 감싸면 다른 무거운 일과 겹치지 않게 줄을 섭니다." };
       }
       if (INSTALL_CMD.test(cmd) && root && !warnedRecently(root, "install:" + cmd.slice(0, 60))) {
         logEvent(root, { rule: "install-pull" });
-        return { warn: `adhd(triage) — 새 도구를 들이는 중입니다. NOW(${nowThing(root) || "없음"})과 관계있나요? 5단계(누가 원했나 · 있는 걸로 되나 · 가장 작은 판 · 오늘 끝나나 · 손으로 3번 했나)로 판정하고 \`adhd triage "<도구>" --verdict now|notnow|never\`로 남기세요.` };
+        return { warn: `openadhd(triage) — 새 도구를 들이는 중입니다. NOW(${nowThing(root) || "없음"})과 관계있나요? 5단계(누가 원했나 · 있는 걸로 되나 · 가장 작은 판 · 오늘 끝나나 · 손으로 3번 했나)로 판정하고 \`openadhd triage "<도구>" --verdict now|notnow|never\`로 남기세요.` };
       }
       return {};
     }
@@ -553,9 +554,9 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd() } 
     if (!targets.length) return {};
     for (const w of targets) {
       const abs = path.resolve(cwd, expandHome(w.path));
-      if (/(^|\/)\.adhd\/off$/.test(abs) || abs === path.join(os.homedir(), ".adhd", "off")) {
+      if (/(^|\/)\.openadhd\/off$/.test(abs) || abs === path.join(os.homedir(), ".openadhd", "off")) {
         logEvent(root, { rule: "killswitch", tool: t });
-        return { block: "adhd(끄기 스위치) — adhd를 끄는 일은 사람이 직접 합니다." };
+        return { block: "openadhd(끄기 스위치) — openadhd를 끄는 일은 사람이 직접 합니다." };
       }
     }
     if (!root) return {};
@@ -570,17 +571,17 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd() } 
       const isNew = w.kind === "add" || (w.kind === "write" && !fs.existsSync(abs));
       if (s.stage === "ship" && s.freezeInShip && inside === false && isNew) {
         logEvent(root, { rule: "ship-freeze", path: rel });
-        return { block: `adhd(출시 단계 기능 동결) — ${rel}은 진행 중인 내기 밖의 새 파일입니다. 출시에 꼭 필요하면 \`adhd bet add\`로 내기에 넣고, 아니면 \`adhd notnow\`로 미뤄 두세요.` };
+        return { block: `openadhd(출시 단계 기능 동결) — ${rel}은 진행 중인 내기 밖의 새 파일입니다. 출시에 꼭 필요하면 \`openadhd bet add\`로 내기에 넣고, 아니면 \`openadhd notnow\`로 미뤄 두세요.` };
       }
       if (inside === false) outside.push(rel);
       if (inside === null && STAGES.indexOf(s.stage) <= 1 && !active.length && !warnedRecently(root, "nobet")) {
-        return { warn: "adhd: 진행 중인 내기가 없습니다. 지금 하는 일을 `adhd bet add \"<제목>\" --paths \"<경로>\"`로 적어 두면 범위를 지키기 쉽습니다." };
+        return { warn: "openadhd: 진행 중인 내기가 없습니다. 지금 하는 일을 `openadhd bet add \"<제목>\" --paths \"<경로>\"`로 적어 두면 범위를 지키기 쉽습니다." };
       }
     }
     const fresh = outside.filter((rel) => !warnedRecently(root, "scope:" + rel));
     if (fresh.length) {
       logEvent(root, { rule: "scope-warn", paths: fresh });
-      return { warn: `adhd(범위) — ${fresh.slice(0, 3).join(", ")}은 진행 중인 내기(${active.map((b) => b.id).join(", ")}) 밖입니다. 딴길이면 \`adhd notnow "<아이디어>"\`에 적고 NOW로 돌아가고, 꼭 필요하면 /adhd:triage로 내기를 바꾸세요.` };
+      return { warn: `openadhd(범위) — ${fresh.slice(0, 3).join(", ")}은 진행 중인 내기(${active.map((b) => b.id).join(", ")}) 밖입니다. 딴길이면 \`openadhd notnow "<아이디어>"\`에 적고 NOW로 돌아가고, 꼭 필요하면 /openadhd:triage로 내기를 바꾸세요.` };
     }
     return {};
   } catch {
@@ -596,12 +597,12 @@ export function stopReminders(cwd = process.cwd()) {
     const s = load(root);
     const dirty = lines(git(root, ["status", "--porcelain"])).length;
     if (dirty > 50) out.push(`커밋 안 한 변경 ${dirty}개 — 묶어서 커밋하거나 버리기.`);
-    if (!s.northStar?.sentence) out.push("북극성 문장이 아직 없음 (/adhd:aim).");
+    if (!s.northStar?.sentence) out.push("북극성 문장이 아직 없음 (/openadhd:aim).");
     const overdue = s.bets.filter((b) => b.status === "active" && b.due && new Date(b.due) < new Date());
     if (overdue.length) out.push(`기한 지난 내기 ${overdue.map((b) => b.id).join(", ")} — 끝내기·좁히기·접기.`);
-    if (!nowThing(root)) out.push('NOW가 없음 — adhd now "<지금 할 하나>".');
-    if (["prove", "ship"].includes(s.stage) && daysSinceDemo(root) > 7) out.push("7일 넘게 데모가 없음 — 눈에 보이는 작은 결과 하나를 만들고 `adhd demo`로 남기기.");
-    return out.length ? "[adhd] " + out.join(" ") : "";
+    if (!nowThing(root)) out.push('NOW가 없음 — openadhd now "<지금 할 하나>".');
+    if (["prove", "ship"].includes(s.stage) && daysSinceDemo(root) > 7) out.push("7일 넘게 데모가 없음 — 눈에 보이는 작은 결과 하나를 만들고 `openadhd demo`로 남기기.");
+    return out.length ? "[openadhd] " + out.join(" ") : "";
   } catch {
     return "";
   }
@@ -623,7 +624,7 @@ export function hookResponse(event, payload) {
     let seen = "";
     try { seen = fs.readFileSync(f, "utf8"); } catch {}
     const pullNote = event === "UserPromptSubmit" && looksLikePull(payload.prompt)
-      ? `이 요청은 새 것에 끌린 것으로 보인다. NOW: ${nowThing(root) || "아직 없음"}. /adhd:triage(30초, 5단계 판정 → NOW / NOT NOW / NEVER)를 먼저 거친다.`
+      ? `이 요청은 새 것에 끌린 것으로 보인다. NOW: ${nowThing(root) || "아직 없음"}. /openadhd:triage(30초, 5단계 판정 → NOW / NOT NOW / NEVER)를 먼저 거친다.`
       : "";
     if (event === "UserPromptSubmit" && seen === h) return pullNote ? { hookSpecificOutput: { hookEventName: event, additionalContext: pullNote } } : null;
     try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, h); } catch {}
@@ -657,8 +658,8 @@ function heavyRun(argv, waitSec = 3600) {
   for (;;) {
     liveHeavy(); // clears stale locks
     try { fs.mkdirSync(dir); break; } catch {} // atomic acquire
-    if (Date.now() > deadline) { console.error("[adhd] 기다리다 시간 초과. 다른 무거운 작업이 아직 돌고 있습니다."); return 75; }
-    if (!told) { const l = liveHeavy(); console.error(`[adhd] 줄 서는 중: ${l ? `pid ${l.pid} ${l.cmd}` : "다른 작업"} 이 끝나면 시작합니다.`); told = true; }
+    if (Date.now() > deadline) { console.error("[openadhd] 기다리다 시간 초과. 다른 무거운 작업이 아직 돌고 있습니다."); return 75; }
+    if (!told) { const l = liveHeavy(); console.error(`[openadhd] 줄 서는 중: ${l ? `pid ${l.pid} ${l.cmd}` : "다른 작업"} 이 끝나면 시작합니다.`); told = true; }
     sleep(3000);
   }
   fs.writeFileSync(path.join(dir, "owner.json"), JSON.stringify({ pid: process.pid, start: procStart(process.pid), cmd: argv.join(" "), at: ts() }));
@@ -682,7 +683,7 @@ function flag(args, name, def = undefined) {
 }
 const ICON = { ok: "✅", warn: "⚠️ ", fail: "❌" };
 function need(root) {
-  if (!root) { console.error("adhd 상태가 없습니다. 저장소 맨 위에서 `adhd init`을 먼저 실행하세요."); process.exit(2); }
+  if (!root) { console.error("openadhd 상태가 없습니다. 저장소 맨 위에서 `openadhd init`을 먼저 실행하세요."); process.exit(2); }
   return root;
 }
 const str = (v) => (typeof v === "string" ? v : "");
@@ -695,7 +696,7 @@ export function main(argv = process.argv.slice(2)) {
     switch (cmd) {
       case "init": {
         const r = init(cwd, { name: str(flag(args, "name")) });
-        console.log(r.created ? `adhd를 시작했습니다: ${r.root}/.adhd/\n다음: /adhd:aim으로 누구·고통·약속을 정하세요.` : `이미 있습니다: ${r.root}/.adhd/`);
+        console.log(r.created ? `openadhd를 시작했습니다: ${r.root}/.openadhd/\n다음: /openadhd:aim으로 누구·고통·약속을 정하세요.` : `이미 있습니다: ${r.root}/.openadhd/`);
         return 0;
       }
       case "status":
@@ -713,7 +714,7 @@ export function main(argv = process.argv.slice(2)) {
         else if (key === "nongoal") s.nonGoals.push(val);
         else if (key === "channel") s.channel = val;
         else if (key === "budget") s.budget = Math.max(1, Number(val) || DEFAULT_BUDGET);
-        else if (key === "stage") { if (![...STAGES, "stopped"].includes(val)) throw new Error("단계: " + STAGES.join(", ")); decide(root, { question: "단계를 직접 바꾸는가", chose: val, why: "adhd set stage", from: s.stage }); s.stage = val; }
+        else if (key === "stage") { if (![...STAGES, "stopped"].includes(val)) throw new Error("단계: " + STAGES.join(", ")); decide(root, { question: "단계를 직접 바꾸는가", chose: val, why: "openadhd set stage", from: s.stage }); s.stage = val; }
         else if (key === "freeze") s.freezeInShip = val !== "off";
         else throw new Error("set north|who|pain|promise|nongoal|channel|budget|stage|freeze <값>");
         save(root, s);
@@ -741,9 +742,9 @@ export function main(argv = process.argv.slice(2)) {
         const root = need(findRoot(cwd));
         const options = str(flag(args, "options", "")).split("|").filter(Boolean);
         const chose = str(flag(args, "chose")); const why = str(flag(args, "why")); const undo = str(flag(args, "undo", ""));
-        if (!chose || !why) throw new Error('adhd decide "<질문>" --options "A|B" --chose A --why "<이유>" [--undo "<되돌리는 법>"]');
+        if (!chose || !why) throw new Error('openadhd decide "<질문>" --options "A|B" --chose A --why "<이유>" [--undo "<되돌리는 법>"]');
         decide(root, { question: args.join(" "), options, chose, why, undo });
-        console.log("결정 영수증을 남겼습니다: .adhd/decisions.jsonl");
+        console.log("결정 영수증을 남겼습니다: .openadhd/decisions.jsonl");
         return 0;
       }
       case "verdict": {
@@ -757,7 +758,7 @@ export function main(argv = process.argv.slice(2)) {
         const root = need(findRoot(cwd));
         const rule = str(flag(args, "rule"));
         const n = lesson(root, args.join(" "), rule);
-        console.log(`교훈 ${n}개째. AGENTS.md의 adhd lessons 블록에 반영했습니다.`);
+        console.log(`교훈 ${n}개째. AGENTS.md의 openadhd lessons 블록에 반영했습니다.`);
         return 0;
       }
       case "now": {
@@ -765,7 +766,7 @@ export function main(argv = process.argv.slice(2)) {
         if (args[0] === "done" || args[0] === "not") {
           closeNow(root, args[0] === "done", str(flag(args, "output", "")));
           console.log(args[0] === "done" ? "끝. 낸 것까지 적었으면 한 바퀴." : "안 했다 — 사실대로 적었습니다. 다음 NOW 하나만.");
-        } else if (args.length) { setNow(root, args.join(" ")); console.log(`NOW: ${args.join(" ")}. 끝나면 adhd now done --output "<낸 것>"`); }
+        } else if (args.length) { setNow(root, args.join(" ")); console.log(`NOW: ${args.join(" ")}. 끝나면 openadhd now done --output "<낸 것>"`); }
         else console.log(nowThing(root) || "NOW 없음");
         return 0;
       }
@@ -782,7 +783,7 @@ export function main(argv = process.argv.slice(2)) {
         const root = findRoot(cwd) || gitRoot(cwd) || cwd;
         const r = check(root);
         if (flag(args, "json")) { console.log(JSON.stringify(r, null, 2)); return 0; }
-        console.log(`adhd check · ${root} · 점수 ${r.score}/100`);
+        console.log(`openadhd check · ${root} · 점수 ${r.score}/100`);
         for (const i of r.items) console.log(`${ICON[i.status]} ${i.label}${i.detail ? " — " + i.detail : ""}`);
         return 0;
       }
@@ -796,16 +797,16 @@ export function main(argv = process.argv.slice(2)) {
       }
       case "stage": {
         const root = need(findRoot(cwd));
-        if (args[0] !== "next") throw new Error('adhd stage next [--force --why "..."]');
+        if (args[0] !== "next") throw new Error('openadhd stage next [--force --why "..."]');
         const force = !!flag(args, "force");
         console.log(`다음 단계: ${stageNext(root, { force, why: str(flag(args, "why", "")) })}`);
         return 0;
       }
       case "heavy": {
-        if (args[0] !== "run") throw new Error("adhd heavy run [--wait 초] -- <명령>");
+        if (args[0] !== "run") throw new Error("openadhd heavy run [--wait 초] -- <명령>");
         const wait = Number(flag(args, "wait", 3600)) || 3600;
         const rest = args.indexOf("--") >= 0 ? args.slice(args.indexOf("--") + 1) : [];
-        if (!rest.length) throw new Error("adhd heavy run -- <명령>");
+        if (!rest.length) throw new Error("openadhd heavy run -- <명령>");
         return heavyRun(rest, wait);
       }
       case "stats": {
@@ -828,22 +829,22 @@ export function main(argv = process.argv.slice(2)) {
         console.log(VERSION);
         return 0;
       default:
-        console.log(`adhd ${VERSION} — 제품이 옆으로 새지 않게, 그리고 끝까지 가게
-  adhd init                          시작 (.adhd/)
-  adhd status                        나침반
-  adhd now "<지금 할 하나>" | now done|not [--output "<낸 것>"]
-  adhd notnow "<지금은 아닌 것>"      NOT NOW 목록
-  adhd triage "<끌린 것>" --verdict now|notnow|never --why "..."
-  adhd set north|who|pain|promise|nongoal|channel <값>
-  adhd bet add "<제목>" --paths "src/a/**" [--weeks 2]   내기 (진행 1 · 대기 2)
-  adhd bet done|drop B1
-  adhd decide "<질문>" --options "A|B" --chose A --why "..." [--undo "..."]
-  adhd verdict continue|narrow|pivot|stop --why "..."
-  adhd demo "<보여 준 것>"
-  adhd lesson "<실수>" --rule "<규칙>"
-  adhd check [--json] · adhd gate [tick <id> --evidence "..."] · adhd stage next
-  adhd heavy run [--wait 초] -- <명령>
-  adhd stats`);
+        console.log(`openadhd ${VERSION} — 제품이 옆으로 새지 않게, 그리고 끝까지 가게
+  openadhd init                          시작 (.openadhd/)
+  openadhd status                        나침반
+  openadhd now "<지금 할 하나>" | now done|not [--output "<낸 것>"]
+  openadhd notnow "<지금은 아닌 것>"      NOT NOW 목록
+  openadhd triage "<끌린 것>" --verdict now|notnow|never --why "..."
+  openadhd set north|who|pain|promise|nongoal|channel <값>
+  openadhd bet add "<제목>" --paths "src/a/**" [--weeks 2]   내기 (진행 1 · 대기 2)
+  openadhd bet done|drop B1
+  openadhd decide "<질문>" --options "A|B" --chose A --why "..." [--undo "..."]
+  openadhd verdict continue|narrow|pivot|stop --why "..."
+  openadhd demo "<보여 준 것>"
+  openadhd lesson "<실수>" --rule "<규칙>"
+  openadhd check [--json] · openadhd gate [tick <id> --evidence "..."] · openadhd stage next
+  openadhd heavy run [--wait 초] -- <명령>
+  openadhd stats`);
         return cmd ? 1 : 0;
     }
   } catch (e) {

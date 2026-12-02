@@ -1,13 +1,13 @@
 {
-  "name": "adhd",
+  "name": "openadhd",
   "owner": {
     "name": "UncleJobs"
   },
   "plugins": [
     {
-      "name": "adhd",
+      "name": "openadhd",
       "source": "./",
-      "description": "adhd \u2014 Aim \u00b7 Decide \u00b7 Hold \u00b7 Deliver."
+      "description": "openadhd \u2014 Aim \u00b7 Decide \u00b7 Hold \u00b7 Deliver."
     }
   ]
 }

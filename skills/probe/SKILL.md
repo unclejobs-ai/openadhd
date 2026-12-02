@@ -1,14 +1,14 @@
 ---
 name: probe
-description: Test demand cheaply before building, set a deadline and kill criteria, then decide continue / narrow / pivot / stop. Use when about to build something big and untested, when asked "will people want this", when a deadline is needed, or when a bet is overdue. Step 2 of the adhd workflow (aim → probe → stack → trace → deliver).
+description: Test demand cheaply before building, set a deadline and kill criteria, then decide continue / narrow / pivot / stop. Use when about to build something big and untested, when asked "will people want this", when a deadline is needed, or when a bet is overdue. Step 2 of the openadhd workflow (aim → probe → stack → trace → deliver).
 ---
 
-# /adhd:probe — make sure it's the right thing before building it right
+# /openadhd:probe — make sure it's the right thing before building it right
 
 ## Where we are
-!`adhd status 2>/dev/null || echo "adhd: no state in this repo yet (run adhd init)"`
+!`openadhd status 2>/dev/null || echo "openadhd: no state in this repo yet (run openadhd init)"`
 
-(If the line above shows a literal command instead of a status, run `adhd status` yourself.)
+(If the line above shows a literal command instead of a status, run `openadhd status` yourself.)
 
 Agents make building cheap, which makes building the wrong thing cheap too. Fake it first, measure, then build.
 
@@ -27,15 +27,15 @@ Agents make building cheap, which makes building the wrong thing cheap too. Fake
 Measure skin in the game: emails, money, time booked — not likes.
 
 ## 3. Time-box
-Pretotype: days. Each build bet: 1–2 weeks (`adhd bet add "…" --weeks 2`). Past due → narrow or drop, don't extend.
+Pretotype: days. Each build bet: 1–2 weeks (`openadhd bet add "…" --weeks 2`). Past due → narrow or drop, don't extend.
 
 ## 4. Decide out loud
-`adhd verdict continue|narrow|pivot|stop --why "<what the numbers showed>"`. Stopping is progress. Then tick `adhd gate tick pretotype --evidence "…"`.
+`openadhd verdict continue|narrow|pivot|stop --why "<what the numbers showed>"`. Stopping is progress. Then tick `openadhd gate tick pretotype --evidence "…"`.
 
 ## 5. Start the slow outside things now
-Apple Developer ID / notarization, payment account and tax approval, store reviews: apply during this stage so they're ready later. `adhd gate tick externalWaits --evidence "…"`.
+Apple Developer ID / notarization, payment account and tax approval, store reviews: apply during this stage so they're ready later. `openadhd gate tick externalWaits --evidence "…"`.
 
 ## Always
 - Reply in the user's language, in plain words; one question at a time with a recommended default.
 - Back claims with evidence (file, command, link, person); read the official docs for the version in use; say "unknown" when unverified.
-- When an agent mistake could recur, make a guard: `adhd lesson "<mistake>" --rule "<rule>"` (harness engineering).
+- When an agent mistake could recur, make a guard: `openadhd lesson "<mistake>" --rule "<rule>"` (harness engineering).

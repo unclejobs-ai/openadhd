@@ -1,7 +1,7 @@
-// adhd plugin for OpenCode. One default export serves both plugin APIs:
+// openadhd plugin for OpenCode. One default export serves both plugin APIs:
 // V2 (OpenCode 2.x) reads { id, setup(ctx) }; V1 (1.18.29+) calls server().
-// Installed as a symlink; relative imports resolve against the real adhd checkout.
-import { findRoot, isOff, compass, evaluateToolCall } from "../../core/adhd.mjs";
+// Installed as a symlink; relative imports resolve against the real openadhd checkout.
+import { findRoot, isOff, compass, evaluateToolCall } from "../../core/openadhd.mjs";
 
 function compassFor(cwd) {
   try {
@@ -59,4 +59,4 @@ async function server({ directory } = {}) {
   };
 }
 
-export default { id: "adhd", setup, server };
+export default { id: "openadhd", setup, server };
