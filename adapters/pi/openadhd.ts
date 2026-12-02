@@ -1,8 +1,8 @@
 // openadhd extension for Pi (pi-mono) and Oh My Pi (omp). Plain TypeScript, Node built-ins only.
 // tool_call blocks irreversible / heavy / frozen writes (both hosts).
-// before_agent_start adds the compass: Pi passes systemPrompt as a string, omp as string[].
+// before_agent_start adds the adaptive compass: Pi passes systemPrompt as a string, omp as string[].
 // Installed as a symlink; omp imports the real path. Pi loads through jiti — if the import fails there,
-// copy core/keel.mjs next to this file (see DESIGN.md).
+// copy core/openadhd.mjs next to this file (see DESIGN.md).
 import { findRoot, isOff, compass, evaluateToolCall } from "../../core/openadhd.mjs";
 
 interface ToolCallEvent { toolName: string; input: unknown }

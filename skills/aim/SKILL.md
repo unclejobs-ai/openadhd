@@ -1,32 +1,37 @@
 ---
 name: aim
-description: Aim before building — set the target person, their pain, the promise, non-goals, the first sales channel and the customer journey. Use when someone says "I want to build X", has no north star, when README / PRD / landing describe different users or prices, or asks how to sell or reach users. Step 1 of the openadhd workflow (aim → probe → stack → trace → deliver).
+description: Aim before building — set the target person, their pain, the promise, non-goals, the first sales channel, and the customer journey. Use when someone says "I want to build X", has no north star, when README / PRD / landing describe different users or prices, or asks how to sell or reach users. Step 1 of the openadhd workflow (aim -> probe -> stack -> trace -> deliver).
+license: MIT
+compatibility: "Requires Node >= 20 and openadhd CLI or openadhd-mcp"
+allowed-tools: "openadhd_state openadhd_act openadhd_codemode"
+metadata:
+  version: "0.5.0"
+  stage: "frame"
+  companion-agent: "agents/sharpener.md"
 ---
 
 # /openadhd:aim — who, what pain, what promise, and how they will find you
 
-## Where we are
-!`openadhd status 2>/dev/null || echo "openadhd: no state in this repo yet (run openadhd init)"`
+## 0. Load Live State
+Call `openadhd_state` (fallback: `openadhd status --json`). If uninitialized, run `openadhd_act(action="init")` or `openadhd init`. If the user's idea is broad or ambiguous, invoke `agents/sharpener.md` first to reframe before setting the north star.
 
-(If the line above shows a literal command instead of a status, run `openadhd status` yourself.)
+Interview one question at a time with concrete options, recommendation first. Help the builder make a sharp falsifiable guess, then validate it in `/openadhd:probe`.
 
-Interview one question at a time with concrete options, recommendation first. Beginners rarely know these answers; help them guess well, then plan how to check the guess (that's /openadhd:probe).
+## 1. The Person — Narrowest Group That Would Pay First
+Who exactly (a person you could name, not a market) · when the pain hits · what they use today instead (try it yourself) · what it costs them in time or money.
 
-## 1. The person — the narrowest group that would pay first
-Who exactly (a person you could name, not a market) · when the pain hits · what they do today instead (have the builder actually try it) · what it costs them.
-
-## 2. Promise and limits
-North star in one sentence: *For WHO who PAIN, PRODUCT PROMISE* — no "and". At least 3 non-goals, especially tempting ones.
-```
-openadhd set who "…"; openadhd set pain "…"; openadhd set promise "…"
+## 2. Promise and Limits
+North star in one sentence: *For WHO who PAIN, PRODUCT PROMISE* — no "and". Record at least 3 tempting non-goals via `openadhd_act(action="set")` or CLI:
+```sh
+openadhd set who "…" && openadhd set pain "…" && openadhd set promise "…"
 openadhd set north "For … who …, … ."
-openadhd set nongoal "…"   # ≥ 3
+openadhd set nongoal "…"   # >= 3
 ```
 
-## 3. Channel — decide before building
-Bullseye (from *Traction*): brainstorm many channels, test 3 cheaply, focus on 1. Common for solo builders: communities where the person already is, content/SEO, direct outreach, marketplaces/app stores, integrations, launch sites, an existing audience. `openadhd set channel "…"`.
+## 3. Channel — Decide Before Building
+Bullseye: brainstorm channels, test 3 cheaply, focus on 1 (communities where the person already hangs out, content/SEO, direct outreach, marketplaces, integrations, existing audience). Record with `openadhd set channel "…"`.
 
-## 4. Customer journey (one line per step)
+## 4. Customer Journey (One Line per Step)
 | Step | Question |
 |---|---|
 | Find | Where do they first hear of it? |
@@ -34,15 +39,14 @@ Bullseye (from *Traction*): brainstorm many channels, test 3 cheaply, focus on 1
 | Keep | Why come back next week? |
 | Pay | For what, when, how much? |
 | Tell | Why tell a friend? |
+
 The weakest step is usually the real product risk.
 
-## 5. Check the repo agrees
-If README, PRODUCT/PRD, landing copy or prices in code disagree, list contradictions (file · what it says) and ask which is true.
-
-## 6. Evidence that counts (gate)
-Commitment, not compliments (The Mom Test): an email on a waitlist, a preorder, a booked follow-up, an intro to a colleague. Tick only real evidence: `openadhd gate tick commitment --evidence "…"`, `alternatives`, `channel`.
+## 5. Check Repo Agreement & Gate Evidence
+- If README, PRD, landing copy, or pricing in code disagree, list exact contradictions (`file · claim`) and ask which is true.
+- Commitment beats compliments: waitlist signup, preorder, booked call, or intro to a peer. Tick only real evidence: `openadhd gate tick commitment --evidence "…"`, `alternatives`, `channel`.
 
 ## Always
-- Reply in the user's language, in plain words; one question at a time with a recommended default.
-- Back claims with evidence (file, command, link, person); read the official docs for the version in use; say "unknown" when unverified.
-- When an agent mistake could recur, make a guard: `openadhd lesson "<mistake>" --rule "<rule>"` (harness engineering).
+- Reply in the user's language, plain words; one question at a time with a recommended default.
+- Back claims with evidence (file, command, link, person); read official docs for the version in use; say "unknown" when unverified.
+- Turn recurring agent mistakes into guards: `openadhd lesson "<mistake>" --rule "<rule>"`.

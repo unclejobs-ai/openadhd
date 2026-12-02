@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "openadhd": {
+      "command": "node",
+      "args": ["__OPENADHD_ROOT__/core/openadhd-mcp.mjs"]
+    }
+  }
+}

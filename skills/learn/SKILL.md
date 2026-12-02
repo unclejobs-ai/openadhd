@@ -1,38 +1,38 @@
 ---
 name: learn
-description: Learning mode — understand a concept, article, paper, video, codebase or library by predicting first, trying by hand, comparing, and connecting; one point per session. Use when the builder says "공부하자", "learn", "teach me", "explain this", "읽어 보자", shares an article or code to study, or wants to understand agent-written code. Forked from the owner's gyeokmul. Not for deciding whether to adopt a tool (/openadhd:triage).
+description: Active learning mode — understand a concept, article, paper, codebase, or library by predicting first, trying by hand, explaining in your own words, and connecting; one point per session. Use when the builder says "learn", "teach me", "explain this", "공부하자", "읽어 보자", shares an article or code to study, or wants to truly understand agent-written code. Not for deciding whether to adopt a tool (/openadhd:triage).
+license: MIT
+compatibility: "Requires Node >= 20 and openadhd CLI or openadhd-mcp"
+allowed-tools: "openadhd_state openadhd_act openadhd_codemode"
+metadata:
+  version: "0.5.0"
+  stage: "any"
+  companion-agent: "agents/verifier.md"
 ---
 
-# /openadhd:learn — ask before telling, one point at a time
+# /openadhd:learn — predict first, one point at a time
 
-## Where we are
-!`openadhd status 2>/dev/null || echo "openadhd: no state in this repo yet (run openadhd init)"`
+## 0. Load Live State
+Call `openadhd_state` (fallback: `openadhd status --json`). If the user has configured an optional external notes directory via `$OPENADHD_LEARN_HOME`, save study notes there rather than creating duplicate note trees.
 
-(If the line above shows a literal command instead of a status, run `openadhd status` yourself.)
+## 1. One Session (15–20 Minutes, One Point Only)
+1. **Predict first:** Show <=15 lines of real code or name the concept and ask *"What will this do?"* or *"What do you think X is in two lines?"* Never spoil the answer up front.
+2. **Explain with known words:** Bridge new terms in three layers: everyday word -> formal term -> code symbol.
+3. **Hands on:** Run a tiny experiment (`node -e`, minimal test, or playground), change one variable, observe the delta.
+4. **Compare:** Highlight only the gap between prediction and observed reality — facts only, zero fluff or cheerleading.
+5. **In your own words:** Ask the builder to explain the mechanism and connect it to something they already build. Record their sentence; if partially wrong, append a correction below without erasing the original thought.
+6. **Stop cleanly:** Leave one short note + one recall question for tomorrow / next week / next month, and state the single next step.
 
-If the user has a gyeokmul home (`$OPENADHD_LEARN_HOME` or `~/project/gyeokmul`), use its files (notes, 말주머니.md, 선.md, 시간.md) instead of starting new ones.
+## 2. Articles, Papers, and Links
+Read the primary source in full. Extract 1–3 concrete claims, evidence type (*experiment* / *experience* / *opinion*), and limits. Ask *"Which one, if any, would you test in your product?"* before giving your own view. Mark untried ideas `not tried yet`.
 
-## A session (15–20 minutes, one point)
-1. **Predict first.** Show 15 lines of the builder's real code and ask "what will this do?", or ask "what do you think X is, in two lines?" Don't pre-empt with your answer.
-2. **Explain only with words already known.** New terms come in three layers: everyday word → textbook word → code word.
-3. **Hands on.** Run it (`node -e`, a playground file, a tiny experiment), change one thing, watch what changes.
-4. **Compare** prediction and reality; the gap is today's learning. Facts only, no scores or praise.
-5. **The builder draws the line**: "how does this connect to X?" — record their sentence; if wrong, add a corrected line below without erasing.
-6. **Leave one page** (note, new words, the line, a question to ask again tomorrow / in a week / in a month) and stop. "Next step" in one line.
-
-## Articles and links
-Read the original fully. List 1–3 claims · kind of evidence (experiment / experience / opinion) · limits. Ask "which one would you try in your product?" before giving your view. Mark untried principles "not tried yet".
-
-## Learning while building with agents
-- **Do it twice:** by hand first, then let the agent reproduce it and compare.
-- **Understand or revert:** if you can't explain agent code line by line (ask for the explanation), throw it away. Thinking can be outsourced; understanding can't.
-- **Skeleton first:** names and TODOs yourself, the agent fills them.
-- **Failure notes:** what blocked you and what was missing.
-- **Read one file of good code a week;** have the agent quiz you.
-
-Material: [references/LIBRARY.md](references/LIBRARY.md).
+## 3. Learning While Building With Agents
+- **Do it twice:** Implement a minimal version by hand first, then let the agent reproduce it and compare.
+- **Understand or revert:** Never merge core agent-written code you cannot explain line by line.
+- **Skeleton first:** Write module names, signatures, and TODOs yourself; let the agent fill details.
+- **Curated reading:** See [references/LIBRARY.md](references/LIBRARY.md).
 
 ## Always
-- Reply in the user's language, in plain words; one question at a time with a recommended default.
-- Back claims with evidence (file, command, link, person); read the official docs for the version in use; say "unknown" when unverified.
-- When an agent mistake could recur, make a guard: `openadhd lesson "<mistake>" --rule "<rule>"` (harness engineering).
+- Reply in the user's language, plain words; one question at a time with a recommended default.
+- Back claims with evidence (file, command, link, person); read official docs for the version in use; say "unknown" when unverified.
+- Turn recurring agent mistakes into guards: `openadhd lesson "<mistake>" --rule "<rule>"`.

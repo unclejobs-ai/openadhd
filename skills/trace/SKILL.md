@@ -1,39 +1,42 @@
 ---
 name: trace
-description: Hold one thing and push a thin tracer bullet through end to end — screen to storage — with a visible demo every week, a daily NOW, end-of-day agents, and rescue when stuck or tired. Use when starting to build, when there is no visible progress, when motivation drops, when the builder is busy but stuck, or asks "what do I do today". Step 4 of the openadhd workflow (aim → probe → stack → trace → deliver).
+description: Hold one thing and push a thin tracer bullet end to end — screen to storage — with pre-build sharpening, independent verification, weekly visible demos, a daily NOW, and adaptive rescue when stuck or tired. Use when starting to build, when there is no visible progress, when motivation drops, when stuck in a failure loop, or when asked "what do I do today". Step 4 of the openadhd workflow (aim -> probe -> stack -> trace -> deliver).
+license: MIT
+compatibility: "Requires Node >= 20 and openadhd CLI or openadhd-mcp"
+allowed-tools: "openadhd_state openadhd_act openadhd_codemode"
+metadata:
+  version: "0.5.0"
+  stage: "prove"
+  companion-agent: "agents/sharpener.md, agents/verifier.md"
 ---
 
 # /openadhd:trace — hold one thing, fire it all the way through
 
-## Where we are
-!`openadhd status 2>/dev/null || echo "openadhd: no state in this repo yet (run openadhd init)"`
+## 0. Load Live State & Patterns
+Call `openadhd_state(includePatterns=true)` (fallback: `openadhd status --json && openadhd patterns --json`). Check active behavioral signals (`failure_loop`, `scope_drift`, `marathon_rot`, `unclosed_now`, `demo_drought`) before writing code. Read [references/sharpen-and-verify.md](references/sharpen-and-verify.md) when starting a non-trivial slice.
 
-(If the line above shows a literal command instead of a status, run `openadhd status` yourself.)
+## 1. NOW — Hold Exactly One Thing
+Start every session with one verifiable `NOW`: `openadhd now "<one thing>"` (or `openadhd_act(action="now")`). Close it honestly: `openadhd now done --output "<artifact>"` or `openadhd now not`. Park detours via `openadhd notnow "…"` or `/openadhd:triage`.
 
-A tracer bullet goes the whole distance so you can see where it lands and correct the aim. Build the thinnest path that really works end to end, show it, adjust. People finish projects when they keep *seeing* results (Mitchell Hashimoto).
+## 2. Sharpen -> Thin Tracer -> Independent Verify
+1. **Sharpen (`agents/sharpener.md`):** Before coding a vague or multi-file task, classify it as **Experiment** (thin slice, zero polish) vs **Taste/Craft**, name the primary source, and lock an objective external oracle.
+2. **Fire the thin tracer:** One input -> one real path -> saved -> shown. Only *good enough* to reach the demo.
+3. **Independent Verify (`agents/verifier.md`):** Run a fresh read-only verifier to check diff-vs-bet scope, `openadhd check --json`, and real test/command output. Never grade your own work.
+4. **Demo 1–2 times a week:** Record something runnable and visible via `openadhd demo "<what you showed>"`. Tick `tracer` and `oneUser` gates with evidence.
 
-## NOW — the one thing
-Start every session with one thing: `openadhd now "<one thing>"`. Close it honestly: `openadhd now done --output "<what came out: a demo, three sentences, a decision>"` or `openadhd now not`. Anything else that comes up is NOT NOW (`openadhd notnow "…"`) — or run /openadhd:triage if it pulls hard.
+## 3. Working With Agents Safely
+- Give small, verifiable tasks with an objective oracle; separate planning/sharpening from implementation and verification.
+- **In-your-own-words:** never keep core agent code you cannot explain line by line.
+- One heavy job per machine: wrap builds and full suites with `openadhd heavy run -- <cmd>`.
 
-## The tracer
-1. Pick the core flow from /openadhd:aim and cut it to one path: one input, one result, saved, shown.
-2. Each part only *good enough* to reach the demo; don't let perfection or known future work block it.
-3. **Demo 1–2 times a week** — something you can run and look at, even ugly (an ASCII preview, a CLI, a test counter 1 → 4 → 13). `openadhd demo "<what I showed>"`.
-4. **Use it yourself** as early as possible; what breaks becomes the next task.
-5. Tick `openadhd gate tick tracer --evidence "…"`, then `oneUser` when someone else has used it.
-
-## Working with agents
-- Give the agent small, verifiable tasks with a way to check itself (test, screenshot script); plan and execute in separate sessions.
-- **Understand or revert:** never keep agent code you can't explain line by line.
-- Turn off agent notifications; you decide when to check in.
-- Last 30 minutes of the day: start agents on research, exploring a vague idea, or triage, so tomorrow starts warm.
-- One heavy job per machine: wrap builds and full suites in `openadhd heavy run -- <cmd>` (it queues).
-
-## Rescue (stuck, tired, lost)
-Signals: same blocker 2+ weeks, many commits but nothing reached a user, no demo in 2 weeks, "I'm tired".
-1. Say it plainly; it's normal. 2. Shrink to a demo you could show tomorrow; everything else → NOT NOW. 3. Offer to take the boring parts; keep the parts the builder enjoys. 4. If the idea is the problem: /openadhd:probe verdict. Stopping is respectable.
+## 4. Adaptive Rescue (Stuck, Tired, Failure Loop)
+If `patterns.mode` is `recover`, `narrow`, or `verify` — or you feel stuck:
+1. Name the pattern plainly without guilt.
+2. Shrink `NOW` to a 30-minute visible slice; move everything else to `NOT NOW`.
+3. Commit a clean checkpoint if dirty files >= 20 and rotate to a fresh session.
+4. If the premise itself is weak, run `/openadhd:probe` verdict (`narrow` | `pivot` | `stop`).
 
 ## Always
-- Reply in the user's language, in plain words; one question at a time with a recommended default.
-- Back claims with evidence (file, command, link, person); read the official docs for the version in use; say "unknown" when unverified.
-- When an agent mistake could recur, make a guard: `openadhd lesson "<mistake>" --rule "<rule>"` (harness engineering).
+- Reply in the user's language, plain words; one question at a time with a recommended default.
+- Back claims with evidence (file, command, link, person); read official docs for the version in use; say "unknown" when unverified.
+- Turn recurring agent mistakes into guards: `openadhd lesson "<mistake>" --rule "<rule>"`.

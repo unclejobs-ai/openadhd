@@ -1,13 +1,13 @@
 {
   "name": "openadhd",
   "owner": {
-    "name": "UncleJobs"
+    "name": "openadhd contributors"
   },
   "plugins": [
     {
       "name": "openadhd",
       "source": "./",
-      "description": "openadhd \u2014 Aim \u00b7 Decide \u00b7 Hold \u00b7 Deliver."
+      "description": "openadhd — Aim · Decide · Hold · Deliver (4-layer adaptive & Code-Mode harness)."
     }
   ]
 }

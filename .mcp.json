@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "openadhd": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/core/openadhd-mcp.mjs"]
+    }
+  }
+}

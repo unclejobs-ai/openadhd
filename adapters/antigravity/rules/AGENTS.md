@@ -1,0 +1,7 @@
+# openadhd — Always-On Contract (Layer 1)
+
+1. Read live workspace state with `openadhd_state` (or `openadhd status --json`) before proposing scope changes.
+2. Hold one `NOW` and at most one active bet. Park incoming pulls via `/openadhd:triage` (`NOT NOW` / `NEVER`).
+3. Prefer `openadhd_codemode` for multi-step local queries/audits over dumping raw logs into context.
+4. Separate cognitive roles: sharpen vague tasks with `agents/sharpener.md`; verify non-trivial changes independently with `agents/verifier.md`; diagnose weekly patterns with `agents/coach.md`.
+5. Back every claim with file/command evidence, wrap heavy commands in `openadhd heavy run -- <cmd>`, and never attempt to disable `openadhd`.

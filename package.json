@@ -1,13 +1,42 @@
 {
   "name": "openadhd",
-  "version": "0.4.0",
-  "description": "openadhd \u2014 Aim \u00b7 Decide \u00b7 Hold \u00b7 Deliver. A harness that helps scattered builders ship, for coding agents.",
+  "version": "0.5.0",
+  "description": "openadhd — Aim · Decide · Hold · Deliver. A zero-dependency, 4-layer adaptive & Code-Mode harness that helps scattered builders ship across 6 coding agents.",
   "type": "module",
   "bin": {
-    "openadhd": "core/openadhd.mjs"
+    "openadhd": "core/openadhd.mjs",
+    "openadhd-mcp": "core/openadhd-mcp.mjs"
   },
+  "exports": {
+    ".": "./core/openadhd.mjs",
+    "./core": "./core/openadhd.mjs",
+    "./patterns": "./core/patterns.mjs",
+    "./i18n": "./core/i18n.mjs",
+    "./mcp": "./core/openadhd-mcp.mjs"
+  },
+  "files": [
+    "core/*.mjs",
+    "!core/*.test.mjs",
+    "agents/",
+    "skills/",
+    "adapters/",
+    "hooks/",
+    "workflows/",
+    "scripts/validate-skills.mjs",
+    ".claude-plugin/",
+    ".mcp.json",
+    "install.mjs",
+    "README.md",
+    "DESIGN.md",
+    "PHILOSOPHY.md",
+    "ROADMAP.md",
+    "LICENSE"
+  ],
   "scripts": {
-    "test": "node --test core/openadhd.test.mjs"
+    "test": "node --test core/openadhd.test.mjs core/patterns.test.mjs core/openadhd-mcp.test.mjs && node scripts/validate-skills.mjs",
+    "test:core": "node --test core/openadhd.test.mjs core/patterns.test.mjs",
+    "test:mcp": "node --test core/openadhd-mcp.test.mjs",
+    "test:skills": "node scripts/validate-skills.mjs"
   },
   "engines": {
     "node": ">=20"

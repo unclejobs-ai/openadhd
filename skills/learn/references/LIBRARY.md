@@ -1,6 +1,6 @@
 # Library — where to learn (checked sources first)
 
-Forked and generalised from the owner's gyeokmul library (2026-10-28 link check). 🇰🇷 = Korean edition exists. **Now** = when starting · **Next** = once comfortable · **Deep** = implementation level. Verify links before citing.
+Curated reference list (links checked 2026-10-28). 🇰🇷 = Korean edition exists. **Now** = when starting · **Next** = once comfortable · **Deep** = implementation level. Verify links before citing.
 
 ## Language (JS → TS)
 | | Material | Link |

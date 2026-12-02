@@ -1,7 +1,7 @@
 // openadhd plugin for OpenCode. One default export serves both plugin APIs:
 // V2 (OpenCode 2.x) reads { id, setup(ctx) }; V1 (1.18.29+) calls server().
 // Installed as a symlink; relative imports resolve against the real openadhd checkout.
-import { findRoot, isOff, compass, evaluateToolCall } from "../../core/openadhd.mjs";
+import { findRoot, isOff, compass, evaluateToolCall, recordToolResult } from "../../core/openadhd.mjs";
 
 function compassFor(cwd) {
   try {
@@ -13,25 +13,27 @@ function compassFor(cwd) {
 }
 
 async function setup(ctx) {
-  if (!ctx?.tool?.hook) return; // registration-only host
+  if (!ctx?.tool?.hook) return;
   const cwd = ctx.location?.directory || process.cwd();
   let lastCompass = "";
   await ctx.tool.hook("execute.before", (e) => {
-    const v = evaluateToolCall({ tool: e.tool, input: e.input, cwd });
-    if (v.block) throw new Error(v.block); // V2 turns this into the tool's error result
+    const v = evaluateToolCall({ tool: e.tool, input: e.input, cwd, blocksOnly: true });
+    if (v.block) throw new Error(v.block);
   });
   await ctx.tool.hook("execute.after", (e) => {
     try {
+      const err = e.status && e.status !== "completed" ? String(e.error || e.status) : "";
+      const r = recordToolResult({ tool: e.tool, input: e.input, error: err, cwd });
       if (e.status !== "completed" || !e.result) return;
       const v = evaluateToolCall({ tool: e.tool, input: e.input, cwd });
-      if (v.warn && typeof e.result.output === "string") e.result = { ...e.result, output: e.result.output + "\n\n" + v.warn };
+      const notes = [v.warn, r.warn].filter(Boolean).join("\n\n");
+      if (notes && typeof e.result.output === "string") e.result = { ...e.result, output: e.result.output + "\n\n" + notes };
     } catch {}
   });
   if (ctx.session?.hook) {
     await ctx.session.hook("context", (e) => {
       const c = compassFor(cwd);
       if (!c) return;
-      // Only add the compass when it changed since the last request in this process.
       if (c === lastCompass && e.system?.some?.((p) => p?.text === c)) return;
       lastCompass = c;
       e.system?.push?.({ type: "text", text: c });
@@ -47,13 +49,16 @@ async function server({ directory } = {}) {
       if (c) output.system.push(c);
     },
     "tool.execute.before": async (input, output) => {
-      const v = evaluateToolCall({ tool: input.tool, input: output.args, cwd });
+      const v = evaluateToolCall({ tool: input.tool, input: output.args, cwd, blocksOnly: true });
       if (v.block) throw new Error(v.block);
     },
     "tool.execute.after": async (input, output) => {
       try {
+        const err = output?.error ? String(output.error) : "";
+        const r = recordToolResult({ tool: input.tool, input: input.args, error: err, cwd });
         const v = evaluateToolCall({ tool: input.tool, input: input.args, cwd });
-        if (v.warn && typeof output.output === "string") output.output += "\n\n" + v.warn;
+        const notes = [v.warn, r.warn].filter(Boolean).join("\n\n");
+        if (notes && typeof output.output === "string") output.output += "\n\n" + notes;
       } catch {}
     },
   };

@@ -1,6 +1,6 @@
 # Design tokens and a design system — one set, used everywhere
 
-A design system for a solo builder is small: **one set of tokens** + **one component library themed by them** + **a few rules**. Everything on screen comes from it (owner canon A16, A22).
+A design system for a solo builder is small: **one set of tokens** + **one component library themed by them** + **a few rules**. Everything on screen comes from it.
 
 ## 1. Tokens (start with these, nothing more)
 | Group | Start with | Notes |

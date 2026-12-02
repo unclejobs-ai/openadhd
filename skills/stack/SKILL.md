@@ -1,35 +1,45 @@
 ---
 name: stack
-description: Lay foundations and pick a boring, borrowed tech stack — existing open source and templates first, reference and sample sites, design tokens and a design system, UI/UX flows, backend, data and hosting — as a one-page architecture with ways for the agent to verify its work. Use when asked "what stack", "how should I structure this", "design system / tokens", "UI flow", "where do I host", "database / backend", "is there a library or example for this", or when stuck on a technical hurdle. Step 3 of the openadhd workflow.
+description: Lay foundations and pick a boring, borrowed tech stack — existing open source and templates first, reference sites, design tokens and systems, UI/UX flows, backend, data, and hosting — as a one-page architecture with ways for the agent to verify its work. Use when asked "what stack", "how should I structure this", "design system / tokens", "UI flow", "where do I host", "database / backend", or when stuck on a technical hurdle. Step 3 of the openadhd workflow.
+license: MIT
+compatibility: "Requires Node >= 20 and openadhd CLI or openadhd-mcp"
+allowed-tools: "openadhd_state openadhd_act openadhd_codemode"
+metadata:
+  version: "0.5.0"
+  stage: "prove"
+  companion-agent: "agents/sharpener.md"
 ---
 
 # /openadhd:stack — boring, borrowed, verifiable
 
-## Where we are
-!`openadhd status 2>/dev/null || echo "openadhd: no state in this repo yet (run openadhd init)"`
+## 0. Load Live State
+Call `openadhd_state` (fallback: `openadhd status --json`). A builder's biggest risk is not a slow stack; it is an unfinished one. Read only the reference you need:
 
-(If the line above shows a literal command instead of a status, run `openadhd status` yourself.)
-
-A beginner's biggest risk is not a slow stack; it's an unfinished one. Read only the reference you need:
-
-| Need | Read |
+| Need | Reference |
 |---|---|
-| What to settle before coding | [FOUNDATIONS.md](FOUNDATIONS.md) |
-| Default stack by product type, where to find references | [STACKS.md](STACKS.md) |
-| Design tokens and a design system | [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) |
-| UI/UX: flows, states, familiar patterns, visual QA | [UIUX.md](UIUX.md) |
-| Backend, data, auth, payments, hosting, backups | [BACKEND-INFRA.md](BACKEND-INFRA.md) |
+| What to settle before coding | [references/FOUNDATIONS.md](references/FOUNDATIONS.md) |
+| Default stack by product type & reference sites | [references/STACKS.md](references/STACKS.md) |
+| Design tokens and design system | [references/DESIGN-SYSTEM.md](references/DESIGN-SYSTEM.md) |
+| UI/UX flows, states, visual QA | [references/UIUX.md](references/UIUX.md) |
+| Backend, data, auth, payments, hosting, backups | [references/BACKEND-INFRA.md](references/BACKEND-INFRA.md) |
 
-## 1. Look for what exists before building
-Order: existing products (integrate?) → open source and starters → official templates/examples → component libraries and UI references → a library for each hard part. Evaluate license, last release, issue health, docs, maintainers, size. Record finds in `.openadhd/refs.md`.
+## 1. Reuse Before Building
+Search order: existing product (integrate?) -> open source & starters -> official templates/examples -> component libraries -> single-purpose libraries. Check license, last release, issue health, docs, and footprint. Log picks in `.openadhd/refs.md`.
 
-## 2. One-page architecture (docs/ARCHITECTURE.md, with approval)
-Core flow in 5–7 steps (from /openadhd:aim) · screens for that flow only · 3–6 stored things and relations · **buy** auth, payments, email, hosting, AI API; **build** only the core · where it runs and updates · **how the agent verifies its work** (test command, screenshot script, sample inputs). One repo, one deploy, modules by feature.
+## 2. One-Page Architecture (`docs/ARCHITECTURE.md`)
+Keep it to one page and get user approval:
+- Core flow in 5–7 steps (from `/openadhd:aim`) and screens for that flow only
+- 3–6 stored entities and relations
+- **Buy** auth, payments, email, hosting, AI APIs; **build** only the core differentiator
+- Where it runs, how it updates, and **how the agent verifies its work** (exact test command, screenshot script, or sample inputs)
+- One repo, one deploy, modules grouped by feature; inside a team repo, the repository's own architecture rules take precedence.
 
-## 3. Lower the hurdles
-First task = one whose result you can see or test. Thinnest slice first (in-memory or SQLite before a "real" database if that reaches a demo sooner). Stuck > 1 hour: smallest repro → issue tracker → official docs/examples → ask an agent with exact error and versions. Write the skeleton (names + TODOs) yourself and let the agent fill it. Want to understand a part, not just get it? Use /openadhd:learn. Inside a team repo, its own architecture rules win (e.g. UncleJobs: `ss-arch`, canon A16).
+## 3. Lower the Hurdles
+- First task = one whose output you can see or test immediately (SQLite/in-memory before distributed infra if it reaches a demo sooner).
+- Stuck > 1 hour: smallest repro -> issue tracker -> official docs/examples -> run `agents/sharpener.md` with exact error and version.
+- Want to understand a subsystem rather than just generate it? Switch to `/openadhd:learn`.
 
 ## Always
-- Reply in the user's language, in plain words; one question at a time with a recommended default.
-- Back claims with evidence (file, command, link, person); read the official docs for the version in use; say "unknown" when unverified.
-- When an agent mistake could recur, make a guard: `openadhd lesson "<mistake>" --rule "<rule>"` (harness engineering).
+- Reply in the user's language, plain words; one question at a time with a recommended default.
+- Back claims with evidence (file, command, link, person); read official docs for the version in use; say "unknown" when unverified.
+- Turn recurring agent mistakes into guards: `openadhd lesson "<mistake>" --rule "<rule>"`.

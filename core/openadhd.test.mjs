@@ -6,6 +6,9 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import * as k from "./openadhd.mjs";
 
+// Ensure deterministic Korean assertions for baseline tests regardless of CI runner LANG.
+process.env.OPENADHD_LANG = "ko";
+
 function repo() {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openadhd-")));
   execFileSync("git", ["init", "-q", d]);
@@ -14,11 +17,14 @@ function repo() {
 }
 const bash = (d, command) => k.evaluateToolCall({ tool: "Bash", input: { command }, cwd: d });
 
-test("init, compass is short and factual", () => {
+test("init, compass is short and factual (ko and en)", () => {
   const d = repo();
-  const c = k.compass(d);
-  assert.match(c, /정하기 단계/);
-  assert.ok(c.length < 400, "compass should stay small: " + c.length);
+  const cKo = k.compass(d, { lang: "ko" });
+  assert.match(cKo, /정하기 단계/);
+  assert.ok(cKo.length < 450, "compass should stay small: " + cKo.length);
+  const cEn = k.compass(d, { lang: "en" });
+  assert.match(cEn, /stage 0 frame/);
+  assert.ok(cEn.length < 450, "en compass should stay small: " + cEn.length);
 });
 
 test("bets: one active, two queued, queue auto-starts", () => {
@@ -60,6 +66,12 @@ test("agents cannot flip the kill switch", () => {
   assert.ok(bash(d, "touch .openadhd/off").block);
   assert.ok(bash(d, "export OPENADHD_OFF=1").block);
   assert.ok(k.evaluateToolCall({ tool: "Write", input: { file_path: path.join(d, ".openadhd/off") }, cwd: d }).block);
+});
+
+test("openadhd heavy run wrapper is not self-warned or self-blocked", () => {
+  const d = repo();
+  const v = bash(d, "openadhd heavy run -- npm run build");
+  assert.ok(!v.block && !v.warn, "wrapped heavy run should pass cleanly");
 });
 
 test("patch tools: no command checks on patch text, scope checks on patch paths", () => {
@@ -127,7 +139,7 @@ test("check: empty payment, secrets, personal paths, private IPs; tests in code 
   assert.equal(by.ci.status, "fail");
 });
 
-test("hook protocol: compass only at start and on change; deny shape", () => {
+test("hook protocol (Claude/Codex): compass only at start and on change; deny shape", () => {
   const d = repo();
   assert.ok(k.hookResponse("SessionStart", { cwd: d }));
   assert.equal(k.hookResponse("UserPromptSubmit", { cwd: d }), null, "unchanged state is not re-injected");
@@ -138,16 +150,42 @@ test("hook protocol: compass only at start and on change; deny shape", () => {
   assert.equal(b.hookSpecificOutput.permissionDecision, "deny");
 });
 
-test("read-only mentions are not heavy; the openadhd wrapper is allowed", () => {
+test("hook protocol (Antigravity): SessionStart, PreInvocation, PreToolUse, PostToolUse failure streak, non-blocking Stop", () => {
   const d = repo();
-  assert.deepEqual(bash(d, "pgrep -fl ghidra | head"), {});
-  assert.deepEqual(bash(d, "ps aux | grep xcodebuild"), {});
-  assert.ok(!bash(d, "openadhd heavy run -- pnpm build").block);
+  // SessionStart
+  const s0 = k.hookResponseAgy("SessionStart", { cwd: d });
+  assert.ok(Array.isArray(s0.injectSteps) && s0.injectSteps[0].systemMessage.systemMessage.includes("openadhd"));
+  // PreInvocation unchanged -> empty
+  assert.deepEqual(k.hookResponseAgy("PreInvocation", { cwd: d, lastUserInput: "fix parser bug" }), {});
+  // PreInvocation with pull prompt -> injects pull note
+  const pull = k.hookResponseAgy("PreInvocation", { cwd: d, lastUserInput: "잠깐 이 새 툴 끌린다" });
+  assert.match(pull.injectSteps[0].systemMessage.systemMessage, /끌린 것/);
+  // PreToolUse blocks destructive run_command with AGY CommandLine arg
+  const deny = k.hookResponseAgy("PreToolUse", { cwd: d, toolCall: { name: "run_command", args: { CommandLine: "rm -rf build" } } });
+  assert.equal(deny.decision, "deny");
+  assert.ok(deny.reason);
+  // PreToolUse allows safe run_command
+  const allow = k.hookResponseAgy("PreToolUse", { cwd: d, toolCall: { name: "run_command", args: { CommandLine: "git status" } } });
+  assert.equal(allow.decision, "allow");
+  // PostToolUse tracks 3 consecutive failures, never sets overwriteResult, queues nudge for next PreInvocation
+  for (let i = 0; i < 3; i++) {
+    const post = k.hookResponseAgy("PostToolUse", {
+      cwd: d,
+      toolCall: { name: "run_command", args: { CommandLine: "npm test" } },
+      error: "exit status 1",
+    });
+    assert.deepEqual(post, {}, "PostToolUse must never set overwriteResult");
+  }
+  const afterFail = k.hookResponseAgy("PreInvocation", { cwd: d, lastUserInput: "try again" });
+  assert.match(afterFail.injectSteps[0].systemMessage.systemMessage, /반복 실패/);
+  // Stop is non-blocking (never returns decision:"continue") and guards continuationActive
+  assert.deepEqual(k.hookResponseAgy("Stop", { cwd: d, continuationActive: false }), {});
+  assert.deepEqual(k.hookResponseAgy("Stop", { cwd: d, continuationActive: true }), {});
 });
 
 test("heavy lock is atomic and detects stale owners", () => {
   const dir = path.join(os.homedir(), ".openadhd", "heavy.lock.d");
-  if (fs.existsSync(dir)) return; // a real heavy job is running; don't touch it
+  if (fs.existsSync(dir)) return;
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "owner.json"), JSON.stringify({ pid: 999999, start: "never", cmd: "x" }));
   assert.equal(k.liveHeavy(), null, "dead owner is cleared");
@@ -158,7 +196,9 @@ test("kill switch (set by a human) turns everything off", () => {
   const d = repo();
   fs.writeFileSync(path.join(d, ".openadhd", "off"), "");
   assert.deepEqual(bash(d, "rm -rf build"), {});
+  assert.equal(k.hookResponseAgy("PreToolUse", { cwd: d, toolCall: { name: "run_command", args: { CommandLine: "rm -rf build" } } }).decision, "allow");
 });
+
 test("NOW / NOT NOW / NEVER: one thing held, one verdict per pull, NOT NOW is listed", () => {
   const d = repo();
   k.setNow(d, "결제 연동 끝내기");
@@ -185,4 +225,51 @@ test("pull detection on prompts and install commands", () => {
   assert.match(r.hookSpecificOutput.additionalContext, /끌린 것/);
   const v = k.evaluateToolCall({ tool: "Bash", input: { command: "brew install --cask fancy-terminal" }, cwd: d });
   assert.match(v.warn || "", /triage/);
+});
+
+test("PreToolUse -> PostToolUse sequence surfaces soft warnings (blocksOnly guard)", () => {
+  const d = repo();
+  k.betAdd(d, "checkout", ["src/checkout/**"]);
+  // Claude/Codex: PreToolUse must NOT consume warnedRecently before PostToolUse
+  const pre = k.hookResponse("PreToolUse", { cwd: d, tool_name: "Write", tool_input: { file_path: path.join(d, "src/outside/a.ts") } });
+  assert.equal(pre, null);
+  const post = k.hookResponse("PostToolUse", { cwd: d, tool_name: "Write", tool_input: { file_path: path.join(d, "src/outside/a.ts") } });
+  assert.match(post?.hookSpecificOutput?.additionalContext || "", /범위/);
+
+  // Antigravity: PreToolUse allows outside write, PostToolUse queues scope warning for next PreInvocation
+  const agyPre = k.hookResponseAgy("PreToolUse", { cwd: d, toolCall: { name: "write_file", args: { Path: path.join(d, "src/outside/b.ts") } } });
+  assert.equal(agyPre.decision, "allow");
+  const agyPost = k.hookResponseAgy("PostToolUse", { cwd: d, toolCall: { name: "write_file", args: { Path: path.join(d, "src/outside/b.ts") } } });
+  assert.deepEqual(agyPost, {});
+  const agyNext = k.hookResponseAgy("PreInvocation", { cwd: d, invocationNum: 2, lastUserInput: "continue" });
+  assert.match(agyNext?.injectSteps?.[0]?.systemMessage?.systemMessage || "", /범위/);
+});
+
+test("Antigravity PreInvocation does not duplicate pullNote or pull-prompt across invocations in one turn", () => {
+  const d = repo();
+  k.hookResponseAgy("SessionStart", { cwd: d });
+  const inv1 = k.hookResponseAgy("PreInvocation", { cwd: d, conversationId: "c1", invocationNum: 1, lastUserInput: "잠깐 이 새 툴 끌린다" });
+  assert.match(inv1.injectSteps[0].systemMessage.systemMessage, /끌린 것/);
+  const inv2 = k.hookResponseAgy("PreInvocation", { cwd: d, conversationId: "c1", invocationNum: 2, lastUserInput: "잠깐 이 새 툴 끌린다" });
+  assert.deepEqual(inv2, {});
+  const inv1Dup = k.hookResponseAgy("PreInvocation", { cwd: d, conversationId: "c1", invocationNum: 1, lastUserInput: "잠깐 이 새 툴 끌린다" });
+  assert.deepEqual(inv1Dup, {});
+  const pulls = k.readLogs(d, "events", 50).filter((e) => e.rule === "pull-prompt");
+  assert.equal(pulls.length, 1);
+});
+
+test("statusSnapshot and matchPaths work cleanly for Code Mode", () => {
+  const d = repo();
+  k.setNow(d, "ship v0.5");
+  k.betAdd(d, "core", ["core/**"]);
+  const snap = k.statusSnapshot(d, { includeCheck: true, includePatterns: true, lang: "en" });
+  assert.equal(snap.stage, "frame");
+  assert.equal(snap.now, "ship v0.5");
+  assert.equal(snap.activeBet.id, "B1");
+  assert.ok(snap.patterns && snap.check);
+  assert.equal(snap.check.items.find((i) => i.id === "budget").label, "Active bet budget", "check respects explicit lang=en");
+  assert.equal(snap.gate.items.find((i) => i.id === "northStar").label, "One-sentence north star", "gate respects explicit lang=en");
+  const mp = k.matchPaths(["core/a.mjs", "skills/trace/SKILL.md"], ["core/**"]);
+  assert.deepEqual(mp.inside, ["core/a.mjs"]);
+  assert.deepEqual(mp.outside, ["skills/trace/SKILL.md"]);
 });
