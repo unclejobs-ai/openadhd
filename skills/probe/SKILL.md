@@ -16,7 +16,7 @@ metadata:
 Call `openadhd_state` (fallback: `open-adhd status --json`). Agents make building cheap, which also makes building the wrong thing cheap. Fake it first, measure commitment, then build.
 
 ## 1. A Falsifiable Bet (XYZ)
-"At least **X%** of **Y** will **Z**." Shrink it to this week (e.g., "At least 10% of ~200 readers of my post join the waitlist"). Write the **kill criteria before** running the test. Use `agents/sharpener.md` to confirm this is an **Experiment** (reversible, zero polish), not Craft.
+"At least **X%** of **Y** will **Z**." Shrink it to this week (e.g., "At least 10% of ~200 readers of my post join the waitlist"). Write the **kill criteria before** running the test. Use the `open-adhd-sharpener` agent (`agents/sharpener.md`) to confirm this is an **Experiment** (reversible, zero polish), not Craft.
 
 ## 2. Cheapest Pretotype That Measures Commitment
 | Pretotype | Best For |

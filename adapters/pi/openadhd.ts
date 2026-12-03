@@ -6,7 +6,7 @@
 import { findRoot, isOff, compass, evaluateToolCall } from "../../core/openadhd.mjs";
 
 interface ToolCallEvent { toolName: string; input: unknown }
-interface StartEvent { systemPrompt?: string | string[] }
+interface StartEvent { systemPrompt?: string | string[]; systemPromptOptions?: { sections?: Record<string, string> } }
 interface HostAPI {
   on(event: string, handler: (event: any) => any): void;
 }
@@ -26,6 +26,12 @@ export default function openadhd(pi: HostAPI): void {
       const root = findRoot(process.cwd());
       if (!root || isOff(root)) return undefined;
       const c = compass(root);
+      // Pi (docs/extensions.md, before_agent_start): editing systemPromptOptions.sections lets Pi patch only the
+      // changed section with an appended system message, so the cached prefix and thinking blocks stay valid.
+      // Returning systemPrompt replaces the whole prompt (a cache miss whenever the compass changes) — kept only
+      // as the fallback for hosts without sections (omp).
+      const sections = event.systemPromptOptions?.sections;
+      if (sections && typeof sections === "object") { sections["open-adhd"] = c; return undefined; }
       if (Array.isArray(event.systemPrompt)) return { systemPrompt: [...event.systemPrompt, c] };
       if (typeof event.systemPrompt === "string") return { systemPrompt: event.systemPrompt + "\n\n" + c };
       return undefined;

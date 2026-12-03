@@ -36,7 +36,7 @@ Keep it to one page and get user approval:
 
 ## 3. Lower the Hurdles
 - First task = one whose output you can see or test immediately (SQLite/in-memory before distributed infra if it reaches a demo sooner).
-- Stuck > 1 hour: smallest repro -> issue tracker -> official docs/examples -> run `agents/sharpener.md` with exact error and version.
+- Stuck > 1 hour: smallest repro -> issue tracker -> official docs/examples -> run the `open-adhd-sharpener` agent (`agents/sharpener.md`) with exact error and version.
 - Want to understand a subsystem rather than just generate it? Switch to `/open-adhd:learn`.
 
 ## Always

@@ -765,7 +765,8 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd(), b
       return { warn: t("scopeWarn", { paths: fresh.slice(0, 3).join(", "), bets: active.map((b) => b.id).join(", ") }) };
     }
     return {};
-  } catch {
+  } catch (e) {
+    try { logEvent(findRoot(cwd), { rule: "guard-error", message: String(e && e.message).slice(0, 200) }); } catch {}
     return {};
   }
 }

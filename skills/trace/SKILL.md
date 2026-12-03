@@ -19,9 +19,9 @@ Call `openadhd_state(includePatterns=true)` (fallback: `open-adhd status --json 
 Start every session with one verifiable `NOW`: `open-adhd now "<one thing>"` (or `openadhd_act(action="now")`). Close it honestly: `open-adhd now done --output "<artifact>"` or `open-adhd now not`. Park detours via `open-adhd notnow "…"` or `/open-adhd:triage`.
 
 ## 2. Sharpen -> Thin Tracer -> Independent Verify
-1. **Sharpen (`agents/sharpener.md`):** Before coding a vague or multi-file task, classify it as **Experiment** (thin slice, zero polish) vs **Taste/Craft**, name the primary source, and lock an objective external oracle.
+1. **Sharpen (the `open-adhd-sharpener` agent (`agents/sharpener.md`)):** Before coding a vague or multi-file task, classify it as **Experiment** (thin slice, zero polish) vs **Taste/Craft**, name the primary source, and lock an objective external oracle.
 2. **Fire the thin tracer:** One input -> one real path -> saved -> shown. Only *good enough* to reach the demo.
-3. **Independent Verify (`agents/verifier.md`):** Run a fresh read-only verifier to check diff-vs-bet scope, `open-adhd check --json`, and real test/command output. Never grade your own work.
+3. **Independent Verify (the `open-adhd-verifier` agent (`agents/verifier.md`)):** Run a fresh read-only verifier to check diff-vs-bet scope, `open-adhd check --json`, and real test/command output. Never grade your own work.
 4. **Demo 1–2 times a week:** Record something runnable and visible via `open-adhd demo "<what you showed>"`. Tick `tracer` and `oneUser` gates with evidence.
 
 ## 3. Working With Agents Safely
@@ -33,7 +33,7 @@ Start every session with one verifiable `NOW`: `open-adhd now "<one thing>"` (or
 If `patterns.mode` is `recover`, `narrow`, or `verify` — or you feel stuck:
 1. Name the pattern plainly without guilt.
 2. Shrink `NOW` to a 30-minute visible slice; move everything else to `NOT NOW`.
-3. Commit a clean checkpoint if dirty files >= 20 and rotate to a fresh session.
+3. Commit a clean checkpoint if dirty files >= 20.
 4. If the premise itself is weak, run `/open-adhd:probe` verdict (`narrow` | `pivot` | `stop`).
 
 ## Always

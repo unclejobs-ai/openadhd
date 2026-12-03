@@ -13,7 +13,7 @@ metadata:
 # /open-adhd:aim — who, what pain, what promise, and how they will find you
 
 ## 0. Load Live State
-Call `openadhd_state` (fallback: `open-adhd status --json`). If uninitialized, run `openadhd_act(action="init")` or `open-adhd init`. If the user's idea is broad or ambiguous, invoke `agents/sharpener.md` first to reframe before setting the north star.
+Call `openadhd_state` (fallback: `open-adhd status --json`). If uninitialized, run `openadhd_act(action="init")` or `open-adhd init`. If the user's idea is broad or ambiguous, invoke the `open-adhd-sharpener` agent (`agents/sharpener.md`) first to reframe before setting the north star.
 
 Interview one question at a time with concrete options, recommendation first. Help the builder make a sharp falsifiable guess, then validate it in `/open-adhd:probe`.
 

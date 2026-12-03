@@ -27,7 +27,7 @@ Call `openadhd_state(includeCheck=true, includePatterns=true)` (fallback: `open-
 | Truth | One consistent version everywhere + changelog | Same |
 
 ## 2. Independent Verification & Clean-Machine Rehearsal
-1. Run `agents/verifier.md` in a fresh read-only context to audit diff-vs-bet scope, `open-adhd check`, and objective build/test outputs.
+1. Run the `open-adhd-verifier` agent (`agents/verifier.md`) in a fresh read-only context to audit diff-vs-bet scope, `open-adhd check`, and objective build/test outputs.
 2. Rehearse **download -> install -> open -> pay -> activate -> update** on a clean machine that has never seen the app.
 3. Record evidence: `open-adhd gate tick cleanInstall --evidence "<date, machine, recording>"` and `signedOrHttps`.
 

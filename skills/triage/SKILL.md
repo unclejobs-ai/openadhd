@@ -34,7 +34,7 @@ For a fast-thinking brain there are two times: **NOW** and **NOT NOW**. Make the
 - Direction, stack, pricing, or gate-override calls: compare 2–3 options across cost, risk, and reversibility (recommendation first), then record `open-adhd decide "<question>" --options "A|B" --chose A --why "…" --undo "…"`.
 
 ## 3. Weekly Sweep (30 Minutes, Same Day Weekly)
-Invoke `agents/coach.md` (which aggregates `patterns`, `demos`, `triage`, `decisions`, `lessons`, and `notnow.md` in one `openadhd_codemode` call), then decide:
+Invoke the `open-adhd-coach` agent (`agents/coach.md`) (which aggregates `patterns`, `demos`, `triage`, `decisions`, `lessons`, and `notnow.md` in one `openadhd_codemode` call), then decide:
 1. Shipped to users (not raw commits) · 2. Active bet verdict (`continue|narrow|pivot|stop`) · 3. `NOT NOW` prune (promote <=1, drop stale) · 4. Tools/repos opened this week (keep or remove) · 5. Recurring friction -> `open-adhd lesson` · 6. Next week's `NOW`.
 
 ## Always

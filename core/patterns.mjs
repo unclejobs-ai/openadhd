@@ -92,7 +92,7 @@ function localizeSignal(id, meta, lang) {
         short: ko
           ? (meta.dirtyFiles >= 20 ? `미커밋 ${meta.dirtyFiles}개 누적` : `연속 도구호출 ${meta.toolCalls}회`)
           : (meta.dirtyFiles >= 20 ? `${meta.dirtyFiles} dirty files` : `${meta.toolCalls} calls without checkpoint`),
-        action: ko ? "커밋 + verifier 점검 후 새 세션" : "commit + verifier audit, then fresh session",
+        action: ko ? "커밋으로 체크포인트 + verifier 점검" : "commit a checkpoint + verifier audit",
       };
     case "demo_drought":
       return {
