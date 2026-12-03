@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// openadhd installer. Default is a dry run that prints the plan; nothing changes until --apply.
+// open-adhd installer. Default is a dry run that prints the plan; nothing changes until --apply.
 // Usage: node install.mjs [--apply] [--only cli,agy,claude,codex,opencode,pi] [--uninstall] [--doctor]
 import fs from "node:fs";
 import os from "node:os";
@@ -83,7 +83,7 @@ function copyTree(srcDir, destDir, label) {
 }
 
 function installAntigravity() {
-  const base = path.join(HOME, ".gemini", "config", "plugins", "openadhd");
+  const base = path.join(HOME, ".gemini", "config", "plugins", "open-adhd");
   const srcDir = path.join(ROOT, "adapters", "antigravity");
   writeTemplated(path.join(srcDir, "plugin.json"), path.join(base, "plugin.json"), "agy");
   writeTemplated(path.join(srcDir, "hooks.json"), path.join(base, "hooks.json"), "agy");
@@ -111,7 +111,7 @@ function mergeCodexHooks() {
   );
   plan.push({
     label: "codex",
-    show: `${UNINSTALL ? "remove openadhd entries from" : "merge openadhd hooks into"} ${file} (backup ${file}.bak-openadhd-${stamp})`,
+    show: `${UNINSTALL ? "remove open-adhd entries from" : "merge open-adhd hooks into"} ${file} (backup ${file}.bak-openadhd-${stamp})`,
     run() {
       const cur = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { hooks: {} };
       if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak-openadhd-${stamp}`);
@@ -134,7 +134,7 @@ function runDoctor() {
 
   // Check MCP live handshake
   try {
-    const out = execFileSync(process.execPath, [path.join(ROOT, "core", "openadhd-mcp.mjs")], {
+    const out = execFileSync(process.execPath, [path.join(ROOT, "core", "open-adhd-mcp.mjs")], {
       input: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) + "\n" +
         JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }) + "\n",
       encoding: "utf8",
@@ -142,19 +142,19 @@ function runDoctor() {
     });
     const responses = out.trim().split("\n").map((l) => JSON.parse(l));
     const tools = responses[1]?.result?.tools?.map((t) => t.name) || [];
-    report(tools.length === 3, "openadhd-mcp stdio handshake", `tools: ${tools.join(", ")}`);
+    report(tools.length === 3, "open-adhd-mcp stdio handshake", `tools: ${tools.join(", ")}`);
   } catch (e) {
-    report(false, "openadhd-mcp stdio handshake", e.message);
+    report(false, "open-adhd-mcp stdio handshake", e.message);
   }
 
   if (want("cli")) {
-    const cliBin = path.join(HOME, ".local", "bin", "openadhd");
-    const mcpBin = path.join(HOME, ".local", "bin", "openadhd-mcp");
+    const cliBin = path.join(HOME, ".local", "bin", "open-adhd");
+    const mcpBin = path.join(HOME, ".local", "bin", "open-adhd-mcp");
     report(fs.existsSync(cliBin), "CLI bin linked", cliBin);
     report(fs.existsSync(mcpBin), "MCP bin linked", mcpBin);
   }
   if (want("agy")) {
-    const agyDir = path.join(HOME, ".gemini", "config", "plugins", "openadhd");
+    const agyDir = path.join(HOME, ".gemini", "config", "plugins", "open-adhd");
     const req = ["plugin.json", "hooks.json", "mcp_config.json", "rules", "skills", "agents"];
     const missing = req.filter((f) => !fs.existsSync(path.join(agyDir, f)));
     let jsonOk = missing.length === 0;
@@ -176,8 +176,8 @@ function runDoctor() {
 if (DOCTOR) runDoctor();
 
 if (want("cli")) {
-  link(path.join(ROOT, "core", "openadhd.mjs"), path.join(HOME, ".local", "bin", "openadhd"), "cli");
-  link(path.join(ROOT, "core", "openadhd-mcp.mjs"), path.join(HOME, ".local", "bin", "openadhd-mcp"), "cli");
+  link(path.join(ROOT, "core", "openadhd.mjs"), path.join(HOME, ".local", "bin", "open-adhd"), "cli");
+  link(path.join(ROOT, "core", "open-adhd-mcp.mjs"), path.join(HOME, ".local", "bin", "open-adhd-mcp"), "cli");
 }
 if (want("agy")) installAntigravity();
 if (want("codex") || want("opencode") || want("pi")) skillsInto(path.join(HOME, ".agents", "skills"), "skills");
@@ -192,16 +192,16 @@ if (want("pi")) {
   }
 }
 
-console.log(`openadhd installer — ${APPLY ? (UNINSTALL ? "UNINSTALL" : "APPLY") : "DRY RUN (nothing changes; add --apply)"}\nsource: ${ROOT}\n`);
+console.log(`open-adhd installer — ${APPLY ? (UNINSTALL ? "UNINSTALL" : "APPLY") : "DRY RUN (nothing changes; add --apply)"}\nsource: ${ROOT}\n`);
 for (const p of plan) console.log(`  [${p.label}] ${p.show}`);
 if (want("claude")) {
-  console.log(`\n  [claude] Claude Code installs plugins itself. In Claude Code run:\n           /plugin marketplace add ${ROOT}\n           /plugin install openadhd@openadhd`);
+  console.log(`\n  [claude] Claude Code installs plugins itself. In Claude Code run:\n           /plugin marketplace add ${ROOT}\n           /plugin install open-adhd@open-adhd`);
 }
 if (want("codex")) console.log("  [codex] Codex asks you to trust new hooks on first run — review and accept them there.");
-if (want("agy")) console.log("  [agy] Restart or reload Antigravity plugins after --apply so hooks.json and openadhd-mcp load.");
+if (want("agy")) console.log("  [agy] Restart or reload Antigravity plugins after --apply so hooks.json and open-adhd-mcp load.");
 if (!APPLY) process.exit(0);
 let failed = 0;
 for (const p of plan) { try { p.run(); } catch (e) { failed++; console.error(`  ✗ ${p.show}: ${e.message}`); } }
 fs.chmodSync(path.join(ROOT, "core", "openadhd.mjs"), 0o755);
-fs.chmodSync(path.join(ROOT, "core", "openadhd-mcp.mjs"), 0o755);
+fs.chmodSync(path.join(ROOT, "core", "open-adhd-mcp.mjs"), 0o755);
 console.log(failed ? `\nDone with ${failed} problem(s).` : "\nDone.");

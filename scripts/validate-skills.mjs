@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Deterministic validator for openadhd skills, role agents, and public OSS hygiene.
+// Deterministic validator for open-adhd skills, role agents, and public OSS hygiene.
 // Enforces: <=7 skills, strict 6-key agentskills.io frontmatter, <120 lines per SKILL.md,
 // valid relative references/ links, zero Claude-Code-only !`...` syntax, zero private leaks.
 import fs from "node:fs";
@@ -112,8 +112,8 @@ for (const rel of scanFiles) {
 }
 
 if (errors.length) {
-  console.error(`openadhd skill/hygiene validation FAILED (${errors.length} issue(s)):`);
+  console.error(`open-adhd skill/hygiene validation FAILED (${errors.length} issue(s)):`);
   for (const e of errors) console.error("  - " + e);
   process.exit(1);
 }
-console.log(`✅ openadhd skill/hygiene validation PASSED (${skillDirs.length}/7 skills, ${REQUIRED_AGENTS.length} role agents, 0 leaks)`);
+console.log(`✅ open-adhd skill/hygiene validation PASSED (${skillDirs.length}/7 skills, ${REQUIRED_AGENTS.length} role agents, 0 leaks)`);

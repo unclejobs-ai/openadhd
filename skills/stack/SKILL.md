@@ -1,8 +1,8 @@
 ---
 name: stack
-description: Lay foundations and pick a boring, borrowed tech stack — existing open source and templates first, reference sites, design tokens and systems, UI/UX flows, backend, data, and hosting — as a one-page architecture with ways for the agent to verify its work. Use when asked "what stack", "how should I structure this", "design system / tokens", "UI flow", "where do I host", "database / backend", or when stuck on a technical hurdle. Step 3 of the openadhd workflow.
+description: Lay foundations and pick a boring, borrowed tech stack — existing open source and templates first, reference sites, design tokens and systems, UI/UX flows, backend, data, and hosting — as a one-page architecture with ways for the agent to verify its work. Use when asked "what stack", "how should I structure this", "design system / tokens", "UI flow", "where do I host", "database / backend", or when stuck on a technical hurdle. Step 3 of the open-adhd workflow.
 license: MIT
-compatibility: "Requires Node >= 20 and openadhd CLI or openadhd-mcp"
+compatibility: "Requires Node >= 20 and open-adhd CLI or open-adhd-mcp"
 allowed-tools: "openadhd_state openadhd_act openadhd_codemode"
 metadata:
   version: "0.5.0"
@@ -10,10 +10,10 @@ metadata:
   companion-agent: "agents/sharpener.md"
 ---
 
-# /openadhd:stack — boring, borrowed, verifiable
+# /open-adhd:stack — boring, borrowed, verifiable
 
 ## 0. Load Live State
-Call `openadhd_state` (fallback: `openadhd status --json`). A builder's biggest risk is not a slow stack; it is an unfinished one. Read only the reference you need:
+Call `openadhd_state` (fallback: `open-adhd status --json`). A builder's biggest risk is not a slow stack; it is an unfinished one. Read only the reference you need:
 
 | Need | Reference |
 |---|---|
@@ -28,7 +28,7 @@ Search order: existing product (integrate?) -> open source & starters -> officia
 
 ## 2. One-Page Architecture (`docs/ARCHITECTURE.md`)
 Keep it to one page and get user approval:
-- Core flow in 5–7 steps (from `/openadhd:aim`) and screens for that flow only
+- Core flow in 5–7 steps (from `/open-adhd:aim`) and screens for that flow only
 - 3–6 stored entities and relations
 - **Buy** auth, payments, email, hosting, AI APIs; **build** only the core differentiator
 - Where it runs, how it updates, and **how the agent verifies its work** (exact test command, screenshot script, or sample inputs)
@@ -37,9 +37,9 @@ Keep it to one page and get user approval:
 ## 3. Lower the Hurdles
 - First task = one whose output you can see or test immediately (SQLite/in-memory before distributed infra if it reaches a demo sooner).
 - Stuck > 1 hour: smallest repro -> issue tracker -> official docs/examples -> run `agents/sharpener.md` with exact error and version.
-- Want to understand a subsystem rather than just generate it? Switch to `/openadhd:learn`.
+- Want to understand a subsystem rather than just generate it? Switch to `/open-adhd:learn`.
 
 ## Always
 - Reply in the user's language, plain words; one question at a time with a recommended default.
 - Back claims with evidence (file, command, link, person); read official docs for the version in use; say "unknown" when unverified.
-- Turn recurring agent mistakes into guards: `openadhd lesson "<mistake>" --rule "<rule>"`.
+- Turn recurring agent mistakes into guards: `open-adhd lesson "<mistake>" --rule "<rule>"`.

@@ -2,18 +2,18 @@
 
 Cheap to set now, expensive to retrofit. Each takes minutes to an hour.
 
-## Product foundations (from /openadhd:aim)
-- [ ] North star sentence + 3 non-goals (`openadhd status`)
+## Product foundations (from /open-adhd:aim)
+- [ ] North star sentence + 3 non-goals (`open-adhd status`)
 - [ ] First channel hypothesis and the customer journey table
 - [ ] Price hypothesis (who pays, when, roughly how much) — one line, revisit later
 - [ ] Name check: domain, app store / package name, social handle available
 
 ## Repo foundations
 - [ ] One repo, one deploy. Folders by feature, not by file type.
-- [ ] `AGENTS.md` (and `CLAUDE.md` → `@AGENTS.md`): how to run, test, check; what not to touch. Keep it short; grow it only from real agent mistakes (`openadhd lesson`).
+- [ ] `AGENTS.md` (and `CLAUDE.md` → `@AGENTS.md`): how to run, test, check; what not to touch. Keep it short; grow it only from real agent mistakes (`open-adhd lesson`).
 - [ ] **Verify commands the agent can run:** `test`, `typecheck`, `lint`, and for UI a screenshot script. An agent that can check itself fixes its own mistakes.
 - [ ] CI-lite from day one: on each PR run lint + typecheck + tests related to changed files. Heavy suites on main or nightly.
-- [ ] `.env.example` with names only; secrets in the host's secret store, never in the repo (`openadhd check` scans).
+- [ ] `.env.example` with names only; secrets in the host's secret store, never in the repo (`open-adhd check` scans).
 - [ ] One version number, in one manifest.
 
 ## Design foundations (see DESIGN-SYSTEM.md)

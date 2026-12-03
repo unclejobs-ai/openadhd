@@ -78,7 +78,7 @@ function localizeSignal(id, meta, lang) {
     case "scope_drift":
       return {
         short: ko ? `내기 밖 경로 ${meta.count}곳 수정` : `${meta.count} out-of-bet paths edited`,
-        action: ko ? "openadhd decide로 범위 조정 또는 되돌리기" : "update bet via decide or revert drift",
+        action: ko ? "open-adhd decide로 범위 조정 또는 되돌리기" : "update bet via decide or revert drift",
       };
     case "unclosed_now":
       return {
@@ -97,7 +97,7 @@ function localizeSignal(id, meta, lang) {
     case "demo_drought":
       return {
         short: ko ? `데모 ${meta.days}일 공백` : `${meta.days}d without demo`,
-        action: ko ? "작은 가시 결과 1개 → openadhd demo" : "ship one visible slice -> openadhd demo",
+        action: ko ? "작은 가시 결과 1개 → open-adhd demo" : "ship one visible slice -> open-adhd demo",
       };
     case "notnow_graveyard":
       return {

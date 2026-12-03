@@ -8,10 +8,10 @@ import { fileURLToPath } from "node:url";
 import * as k from "./openadhd.mjs";
 import { runCodeMode } from "./openadhd-mcp.mjs";
 
-const MCP_BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "openadhd-mcp.mjs");
+const MCP_BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "open-adhd-mcp.mjs");
 
 function repo() {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openadhd-mcp-")));
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-mcp-")));
   execFileSync("git", ["init", "-q", d]);
   k.init(d, { name: "mcp-demo" });
   return d;
@@ -42,10 +42,10 @@ test("MCP stdio handshake: initialize, tools/list (exact 3 tools), resources/lis
     { jsonrpc: "2.0", method: "notifications/initialized" },
     { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
     { jsonrpc: "2.0", id: 3, method: "resources/list", params: {} },
-    { jsonrpc: "2.0", id: 4, method: "resources/read", params: { uri: "openadhd://compass" } },
+    { jsonrpc: "2.0", id: 4, method: "resources/read", params: { uri: "open-adhd://compass" } },
   ]);
   assert.equal(res.length, 4, "notification produces no response");
-  assert.equal(res[0].result.serverInfo.name, "openadhd-mcp");
+  assert.equal(res[0].result.serverInfo.name, "open-adhd-mcp");
   assert.deepEqual(
     res[1].result.tools.map((t) => t.name),
     ["openadhd_state", "openadhd_act", "openadhd_codemode"],

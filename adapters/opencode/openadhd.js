@@ -1,6 +1,6 @@
-// openadhd plugin for OpenCode. One default export serves both plugin APIs:
+// open-adhd plugin for OpenCode. One default export serves both plugin APIs:
 // V2 (OpenCode 2.x) reads { id, setup(ctx) }; V1 (1.18.29+) calls server().
-// Installed as a symlink; relative imports resolve against the real openadhd checkout.
+// Installed as a symlink; relative imports resolve against the real open-adhd checkout.
 import { findRoot, isOff, compass, evaluateToolCall, recordToolResult } from "../../core/openadhd.mjs";
 
 function compassFor(cwd) {
@@ -64,4 +64,4 @@ async function server({ directory } = {}) {
   };
 }
 
-export default { id: "openadhd", setup, server };
+export default { id: "open-adhd", setup, server };

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// openadhd-mcp: zero-dependency, 100% local stdio JSON-RPC 2.0 MCP server.
+// open-adhd-mcp: zero-dependency, 100% local stdio JSON-RPC 2.0 MCP server.
 // Code-Mode-first: exposes 3 compact tools (openadhd_state, openadhd_act, openadhd_codemode)
 // and 4 resources instead of dozens of fine-grained CRUD schemas.
 import fs from "node:fs";
@@ -17,7 +17,7 @@ const TOOLS = [
   {
     name: "openadhd_state",
     description:
-      "Read compact openadhd workspace snapshot in one call: compass, stage, north star, active NOW, active/queued bets, gate status, behavioral patterns, and optional repo check.",
+      "Read compact open-adhd workspace snapshot in one call: compass, stage, north star, active NOW, active/queued bets, gate status, behavioral patterns, and optional repo check.",
     inputSchema: {
       type: "object",
       properties: {
@@ -32,7 +32,7 @@ const TOOLS = [
   {
     name: "openadhd_act",
     description:
-      "Execute one typed, receipt-audited openadhd state mutation (init, set, now, now_close, notnow, triage, bet_add, bet_done, bet_drop, decide, verdict, demo, lesson, gate_tick, stage_next).",
+      "Execute one typed, receipt-audited open-adhd state mutation (init, set, now, now_close, notnow, triage, bet_add, bet_done, bet_drop, decide, verdict, demo, lesson, gate_tick, stage_next).",
     inputSchema: {
       type: "object",
       required: ["action"],
@@ -69,10 +69,10 @@ const TOOLS = [
 ];
 
 const RESOURCES = [
-  { uri: "openadhd://compass", name: "openadhd Compass", mimeType: "text/plain", description: "Compact 3-4 line workspace compass with active pattern signal." },
-  { uri: "openadhd://patterns", name: "openadhd Behavioral Patterns", mimeType: "application/json", description: "Adaptive behavioral pattern signals and 14-day builder rhythm." },
-  { uri: "openadhd://state", name: "openadhd State Snapshot", mimeType: "application/json", description: "Full structured openadhd status snapshot." },
-  { uri: "openadhd://notnow", name: "openadhd NOT NOW List", mimeType: "text/markdown", description: "Parked ideas and pulls awaiting weekly sweep." },
+  { uri: "open-adhd://compass", name: "open-adhd Compass", mimeType: "text/plain", description: "Compact 3-4 line workspace compass with active pattern signal." },
+  { uri: "open-adhd://patterns", name: "open-adhd Behavioral Patterns", mimeType: "application/json", description: "Adaptive behavioral pattern signals and 14-day builder rhythm." },
+  { uri: "open-adhd://state", name: "open-adhd State Snapshot", mimeType: "application/json", description: "Full structured open-adhd status snapshot." },
+  { uri: "open-adhd://notnow", name: "open-adhd NOT NOW List", mimeType: "text/markdown", description: "Parked ideas and pulls awaiting weekly sweep." },
 ];
 
 function gitRun(root, args) {
@@ -93,7 +93,7 @@ function readTextSafe(file) {
 
 function requireRoot(cwd) {
   const root = core.findRoot(cwd || process.cwd());
-  if (!root) throw new Error("No openadhd state found in this workspace. Run openadhd_act(action='init') first.");
+  if (!root) throw new Error("No open-adhd state found in this workspace. Run openadhd_act(action='init') first.");
   return root;
 }
 
@@ -134,7 +134,7 @@ function truncateJson(str) {
  */
 export function runCodeMode({ cwd = process.cwd(), code = "", timeoutMs = 1000 } = {}) {
   const root = requireRoot(cwd);
-  if (core.isOff(root)) throw new Error("openadhd is disabled via kill switch.");
+  if (core.isOff(root)) throw new Error("open-adhd is disabled via kill switch.");
   const src = String(code || "").trim();
   if (!src) throw new Error("code must be a non-empty JavaScript string.");
   if (src.length > 16384) throw new Error("code exceeds 16KB limit.");
@@ -192,7 +192,7 @@ export function runCodeMode({ cwd = process.cwd(), code = "", timeoutMs = 1000 }
   const sandbox = Object.create(null);
   sandbox.__DATA_JSON__ = JSON.stringify(dataPayload);
   const ctx = vm.createContext(sandbox, {
-    name: "openadhd-codemode",
+    name: "open-adhd-codemode",
     codeGeneration: { strings: false, wasm: false },
     microtaskMode: "afterEvaluate",
   });
@@ -248,7 +248,7 @@ export function runCodeMode({ cwd = process.cwd(), code = "", timeoutMs = 1000 }
 `;
 
   try {
-    const raw = vm.runInContext(guestProgram, ctx, { timeout, filename: "openadhd-codemode.js" });
+    const raw = vm.runInContext(guestProgram, ctx, { timeout, filename: "open-adhd-codemode.js" });
     const ms = Date.now() - started;
     appendAudit(root, { rule: "codemode", ok: true, ms });
     const out = truncateJson(typeof raw === "string" ? raw : "null");
@@ -267,7 +267,7 @@ function handleAct({ cwd = process.cwd(), action, params = {} } = {}) {
     return { ok: true, result: r, compass: core.compass(r.root) };
   }
   const root = requireRoot(dir);
-  if (core.isOff(root)) throw new Error("openadhd is disabled via kill switch.");
+  if (core.isOff(root)) throw new Error("open-adhd is disabled via kill switch.");
   let result = null;
   switch (action) {
     case "set": {
@@ -380,7 +380,7 @@ export function handleRequest(req) {
         result: {
           protocolVersion: PROTOCOL_VERSION,
           capabilities: { tools: {}, resources: {} },
-          serverInfo: { name: "openadhd-mcp", version: core.VERSION },
+          serverInfo: { name: "open-adhd-mcp", version: core.VERSION },
         },
       };
     }
@@ -392,10 +392,10 @@ export function handleRequest(req) {
       const root = requireRoot(process.cwd());
       let text = "";
       let mimeType = "application/json";
-      if (uri === "openadhd://compass") { text = core.compass(root); mimeType = "text/plain"; }
-      else if (uri === "openadhd://patterns") { text = JSON.stringify(core.analyzePatterns(root), null, 2); }
-      else if (uri === "openadhd://state") { text = JSON.stringify(core.statusSnapshot(root, { includePatterns: true }), null, 2); }
-      else if (uri === "openadhd://notnow") { text = readTextSafe(path.join(root, ".openadhd", "notnow.md")); mimeType = "text/markdown"; }
+      if (uri === "open-adhd://compass") { text = core.compass(root); mimeType = "text/plain"; }
+      else if (uri === "open-adhd://patterns") { text = JSON.stringify(core.analyzePatterns(root), null, 2); }
+      else if (uri === "open-adhd://state") { text = JSON.stringify(core.statusSnapshot(root, { includePatterns: true }), null, 2); }
+      else if (uri === "open-adhd://notnow") { text = readTextSafe(path.join(root, ".openadhd", "notnow.md")); mimeType = "text/markdown"; }
       else return { jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown resource URI: ${uri}` } };
       return { jsonrpc: "2.0", id, result: { contents: [{ uri, mimeType, text }] } };
     }

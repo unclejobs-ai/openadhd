@@ -8,7 +8,7 @@ import * as k from "./openadhd.mjs";
 import { analyzePatterns, normalizeCommandSig } from "./patterns.mjs";
 
 function repo() {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openadhd-pat-")));
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-pat-")));
   execFileSync("git", ["init", "-q", d]);
   k.init(d, { name: "pat-demo" });
   return d;

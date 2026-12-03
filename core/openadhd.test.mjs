@@ -10,7 +10,7 @@ import * as k from "./openadhd.mjs";
 process.env.OPENADHD_LANG = "ko";
 
 function repo() {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openadhd-")));
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-")));
   execFileSync("git", ["init", "-q", d]);
   k.init(d, { name: "demo" });
   return d;
@@ -39,8 +39,8 @@ test("bets: one active, two queued, queue auto-starts", () => {
 test("irreversible: blocked, marker must name the target, and only that target", () => {
   const d = repo();
   assert.ok(bash(d, "rm -rf build").block);
-  assert.ok(!bash(d, "rm -rf build # openadhd:confirmed build").block);
-  assert.ok(bash(d, "rm -rf build; rm -rf dist # openadhd:confirmed build").block, "second target not confirmed");
+  assert.ok(!bash(d, "rm -rf build # open-adhd:confirmed build").block);
+  assert.ok(bash(d, "rm -rf build; rm -rf dist # open-adhd:confirmed build").block, "second target not confirmed");
   assert.ok(bash(d, "git push --force origin main").block);
   assert.ok(!bash(d, "git push --force-with-lease --force-if-includes origin main").block);
   assert.ok(bash(d, "git push origin +main").block);
@@ -55,7 +55,7 @@ test("irreversible: blocked, marker must name the target, and only that target",
 
 test("deletes outside the project, of home or root cannot be confirmed", () => {
   const d = repo();
-  for (const c of ["rm -rf ~ # openadhd:confirmed ~", "rm -rf / # openadhd:confirmed /", "rm -rf ../other # openadhd:confirmed ../other", `rm -rf ${os.homedir()} # openadhd:confirmed ${os.homedir()}`, "rm -rf $SOMEVAR # openadhd:confirmed $SOMEVAR"]) {
+  for (const c of ["rm -rf ~ # open-adhd:confirmed ~", "rm -rf / # open-adhd:confirmed /", "rm -rf ../other # open-adhd:confirmed ../other", `rm -rf ${os.homedir()} # open-adhd:confirmed ${os.homedir()}`, "rm -rf $SOMEVAR # open-adhd:confirmed $SOMEVAR"]) {
     const v = bash(d, c);
     assert.ok(v.block && /지울 수 없는 대상/.test(v.block), c);
   }
@@ -68,9 +68,9 @@ test("agents cannot flip the kill switch", () => {
   assert.ok(k.evaluateToolCall({ tool: "Write", input: { file_path: path.join(d, ".openadhd/off") }, cwd: d }).block);
 });
 
-test("openadhd heavy run wrapper is not self-warned or self-blocked", () => {
+test("open-adhd heavy run wrapper is not self-warned or self-blocked", () => {
   const d = repo();
-  const v = bash(d, "openadhd heavy run -- npm run build");
+  const v = bash(d, "open-adhd heavy run -- npm run build");
   assert.ok(!v.block && !v.warn, "wrapped heavy run should pass cleanly");
 });
 
@@ -106,11 +106,11 @@ test("verdicts: stop and pivot are first-class", () => {
 test("lessons are written into AGENTS.md in one managed block", () => {
   const d = repo();
   fs.writeFileSync(path.join(d, "AGENTS.md"), "# Rules\n");
-  k.lesson(d, "빌드를 두 개 동시에 돌림", "무거운 명령은 openadhd heavy run으로");
+  k.lesson(d, "빌드를 두 개 동시에 돌림", "무거운 명령은 open-adhd heavy run으로");
   k.lesson(d, "문서 확인 없이 추측", "공식 문서를 먼저 연다");
   const a = fs.readFileSync(path.join(d, "AGENTS.md"), "utf8");
   assert.match(a, /^# Rules/);
-  assert.equal((a.match(/openadhd:lessons:start/g) || []).length, 1);
+  assert.equal((a.match(/open-adhd:lessons:start/g) || []).length, 1);
   assert.match(a, /공식 문서를 먼저 연다/);
 });
 
@@ -154,7 +154,7 @@ test("hook protocol (Antigravity): SessionStart, PreInvocation, PreToolUse, Post
   const d = repo();
   // SessionStart
   const s0 = k.hookResponseAgy("SessionStart", { cwd: d });
-  assert.ok(Array.isArray(s0.injectSteps) && s0.injectSteps[0].systemMessage.systemMessage.includes("openadhd"));
+  assert.ok(Array.isArray(s0.injectSteps) && s0.injectSteps[0].systemMessage.systemMessage.includes("open-adhd"));
   // PreInvocation unchanged -> empty
   assert.deepEqual(k.hookResponseAgy("PreInvocation", { cwd: d, lastUserInput: "fix parser bug" }), {});
   // PreInvocation with pull prompt -> injects pull note

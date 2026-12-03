@@ -1,6 +1,6 @@
 # Boring default stacks (December 2026)
 
-Defaults, not laws. Check each tool's current official docs before use. Record any deviation with `openadhd decide`.
+Defaults, not laws. Check each tool's current official docs before use. Record any deviation with `open-adhd decide`.
 
 ## Web SaaS
 - **App:** Next.js (App Router) + TypeScript, Tailwind CSS + shadcn/ui

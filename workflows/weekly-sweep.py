@@ -1,7 +1,7 @@
-"""openadhd Code-Mode workflow template: Adaptive Weekly Sweep.
+"""open-adhd Code-Mode workflow template: Adaptive Weekly Sweep.
 
 Aggregates 7–14 days of local behavioral telemetry via one `openadhd_codemode` call,
-then delegates diagnosis to the isolated `openadhd-coach` role.
+then delegates diagnosis to the isolated `open-adhd-coach` role.
 """
 import json
 
@@ -30,7 +30,7 @@ return {
 )
 
 report = agent(
-    role="openadhd-coach",
+    role="open-adhd-coach",
     prompt=(
         "Read agents/coach.md and produce a concise <=25-line Weekly Sweep report "
         "with behavioral signals, bet verdict recommendation, NOT NOW prune list, "

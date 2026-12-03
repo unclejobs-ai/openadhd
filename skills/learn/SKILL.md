@@ -1,8 +1,8 @@
 ---
 name: learn
-description: Active learning mode — understand a concept, article, paper, codebase, or library by predicting first, trying by hand, explaining in your own words, and connecting; one point per session. Use when the builder says "learn", "teach me", "explain this", "공부하자", "읽어 보자", shares an article or code to study, or wants to truly understand agent-written code. Not for deciding whether to adopt a tool (/openadhd:triage).
+description: Active learning mode — understand a concept, article, paper, codebase, or library by predicting first, trying by hand, explaining in your own words, and connecting; one point per session. Use when the builder says "learn", "teach me", "explain this", "공부하자", "읽어 보자", shares an article or code to study, or wants to truly understand agent-written code. Not for deciding whether to adopt a tool (/open-adhd:triage).
 license: MIT
-compatibility: "Requires Node >= 20 and openadhd CLI or openadhd-mcp"
+compatibility: "Requires Node >= 20 and open-adhd CLI or open-adhd-mcp"
 allowed-tools: "openadhd_state openadhd_act openadhd_codemode"
 metadata:
   version: "0.5.0"
@@ -10,10 +10,10 @@ metadata:
   companion-agent: "agents/verifier.md"
 ---
 
-# /openadhd:learn — predict first, one point at a time
+# /open-adhd:learn — predict first, one point at a time
 
 ## 0. Load Live State
-Call `openadhd_state` (fallback: `openadhd status --json`). If the user has configured an optional external notes directory via `$OPENADHD_LEARN_HOME`, save study notes there rather than creating duplicate note trees.
+Call `openadhd_state` (fallback: `open-adhd status --json`). If the user has configured an optional external notes directory via `$OPENADHD_LEARN_HOME`, save study notes there rather than creating duplicate note trees.
 
 ## 1. One Session (15–20 Minutes, One Point Only)
 1. **Predict first:** Show <=15 lines of real code or name the concept and ask *"What will this do?"* or *"What do you think X is in two lines?"* Never spoil the answer up front.
@@ -35,4 +35,4 @@ Read the primary source in full. Extract 1–3 concrete claims, evidence type (*
 ## Always
 - Reply in the user's language, plain words; one question at a time with a recommended default.
 - Back claims with evidence (file, command, link, person); read official docs for the version in use; say "unknown" when unverified.
-- Turn recurring agent mistakes into guards: `openadhd lesson "<mistake>" --rule "<rule>"`.
+- Turn recurring agent mistakes into guards: `open-adhd lesson "<mistake>" --rule "<rule>"`.

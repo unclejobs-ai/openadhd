@@ -1,11 +1,11 @@
 {
-  "name": "openadhd",
+  "name": "open-adhd",
   "version": "0.5.0",
-  "description": "openadhd — Aim · Decide · Hold · Deliver. A zero-dependency, 4-layer adaptive & Code-Mode harness that helps scattered builders ship across 6 coding agents.",
+  "description": "open-adhd — Aim · Decide · Hold · Deliver. A zero-dependency, 4-layer adaptive & Code-Mode harness that helps scattered builders ship across 6 coding agents.",
   "type": "module",
   "bin": {
-    "openadhd": "core/openadhd.mjs",
-    "openadhd-mcp": "core/openadhd-mcp.mjs"
+    "open-adhd": "core/openadhd.mjs",
+    "open-adhd-mcp": "core/openadhd-mcp.mjs"
   },
   "exports": {
     ".": "./core/openadhd.mjs",

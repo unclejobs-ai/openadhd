@@ -1,13 +1,13 @@
 {
-  "name": "openadhd",
+  "name": "open-adhd",
   "owner": {
-    "name": "openadhd contributors"
+    "name": "open-adhd contributors"
   },
   "plugins": [
     {
-      "name": "openadhd",
+      "name": "open-adhd",
       "source": "./",
-      "description": "openadhd — Aim · Decide · Hold · Deliver (4-layer adaptive & Code-Mode harness)."
+      "description": "open-adhd — Aim · Decide · Hold · Deliver (4-layer adaptive & Code-Mode harness)."
     }
   ]
 }

@@ -1,4 +1,4 @@
-# openadhd Design (`v0.5.0`)
+# open-adhd Design (`v0.5.0`)
 
 One zero-dependency ESM core (`core/openadhd.mjs`, `core/patterns.mjs`, `core/i18n.mjs`, `core/openadhd-mcp.mjs`, Node >= 20, MIT) shared by the CLI, local Code-Mode MCP server, and **6 coding-agent harnesses** (Antigravity, Claude Code, Codex, OpenCode V2/V1, Pi, Oh My Pi). Everything fails open, writes only to `.openadhd/` (and `~/.openadhd/heavy.lock.d`), and sends zero bytes over the network.
 
@@ -9,10 +9,10 @@ One zero-dependency ESM core (`core/openadhd.mjs`, `core/patterns.mjs`, `core/i1
    - `compass(root)` prints 3 factual lines + at most 1 adaptive pattern line when triggered, re-injected only when `compassHash(root)` (`state.json` + `now.jsonl` + active pattern IDs) changes.
 2. **Layer 2 — Isolated Role Subagents (`agents/*.md`):**
    - `agents/sharpener.md`: Pre-build reframing, 4-step deepening, primary source + external oracle requirement, and Experiment-vs-Taste split.
-   - `agents/verifier.md`: Stateless read-only Goldfish verifier auditing diff-vs-bet scope, `openadhd check`, and objective command/test evidence (worker never grades itself).
+   - `agents/verifier.md`: Stateless read-only Goldfish verifier auditing diff-vs-bet scope, `open-adhd check`, and objective command/test evidence (worker never grades itself).
    - `agents/coach.md`: Behavioral pattern diagnosis, weekly sweep pruning, and graduating repeated lessons into deterministic guards.
 3. **Layer 3 — Own Code-Mode MCP (`core/openadhd-mcp.mjs`), 7 `agentskills.io` Skills, & Workflows:**
-   - **Code-Mode MCP:** Zero-dep stdio JSON-RPC 2.0 (`2025-03-26`) exposing exactly **3 tools** (`openadhd_state`, `openadhd_act`, `openadhd_codemode`) and **4 resources** (`openadhd://compass`, `openadhd://patterns`, `openadhd://state`, `openadhd://notnow`).
+   - **Code-Mode MCP:** Zero-dep stdio JSON-RPC 2.0 (`2025-03-26`) exposing exactly **3 tools** (`openadhd_state`, `openadhd_act`, `openadhd_codemode`) and **4 resources** (`open-adhd://compass`, `open-adhd://patterns`, `open-adhd://state`, `open-adhd://notnow`).
    - **Sandbox Security (`openadhd_codemode`):** Only a primitive JSON string crosses into `vm.createContext(Object.create(null), { codeGeneration: { strings: false, wasm: false } })`. All `adhd.*` helpers are constructed inside the guest realm so zero host objects/functions/prototypes exist to escape via `.constructor.constructor`. Execution is capped at `<=2000ms` and output at `8192` bytes.
    - **7 Skills (`skills/*/SKILL.md`):** Strict 6-key `agentskills.io` frontmatter (`name`, `description`, `license`, `compatibility`, `allowed-tools`, `metadata`), `<120` lines each, progressive `references/`, MCP-first with CLI `--json` fallback, verified in CI by `scripts/validate-skills.mjs`.
    - **Workflow Templates (`workflows/*.py`):** Reference `/run-workflow` pipelines (`tracer-cycle.py`, `weekly-sweep.py`).
@@ -29,9 +29,9 @@ One zero-dependency ESM core (`core/openadhd.mjs`, `core/patterns.mjs`, `core/i1
 |---|---|---|---|---|---|
 | **Antigravity (`agy`)** | `~/.gemini/config/plugins/openadhd/` | 7 (`skills/`) | `mcp_config.json` (3 tools) | `hooks.json` (`--format agy`) | Compass + `PreInvocation` nudge queue |
 | **Claude Code** | `.claude-plugin/plugin.json` | 7 (`skills/`) | `.mcp.json` (3 tools) | `hooks/hooks.json` | Compass + `PostToolUse` failure loop |
-| **Codex** | `~/.agents/skills/` + `~/.codex/hooks.json` | 7 | `openadhd-mcp` bin | `adapters/codex/hooks.json` | Compass + `PostToolUse` failure loop |
-| **OpenCode** | `~/.agents/skills/` + `~/.config/opencode/plugins/` | 7 | `openadhd-mcp` bin | `adapters/opencode/openadhd.js` | Compass + `execute.after` failure loop |
-| **Pi / Oh My Pi** | `~/.agents/skills/` + `~/.pi\|.omp/agent/extensions/` | 7 | `openadhd-mcp` bin | `adapters/pi/openadhd.ts` | Compass |
+| **Codex** | `~/.agents/skills/` + `~/.codex/hooks.json` | 7 | `open-adhd-mcp` bin | `adapters/codex/hooks.json` | Compass + `PostToolUse` failure loop |
+| **OpenCode** | `~/.agents/skills/` + `~/.config/opencode/plugins/` | 7 | `open-adhd-mcp` bin | `adapters/opencode/openadhd.js` | Compass + `execute.after` failure loop |
+| **Pi / Oh My Pi** | `~/.agents/skills/` + `~/.pi\|.omp/agent/extensions/` | 7 | `open-adhd-mcp` bin | `adapters/pi/openadhd.ts` | Compass |
 
 ## State Layout (`.openadhd/`)
 

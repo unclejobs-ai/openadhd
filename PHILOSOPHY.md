@@ -1,20 +1,20 @@
-# openadhd 철학 — Aim · Decide · Hold · Deliver
+# open-adhd 철학 — Aim · Decide · Hold · Deliver
 
 > 트레이서 불릿은 끝까지 날아가서 어디에 맞았는지 보여 준다. 그걸 보고 조준을 고친다.
-> `openadhd`는 산만하고 빠른 머리를 가진 빌더가 **조준하고, 판정하고, 하나만 붙들고, 끝까지 내보내게** 돕는 오픈소스 4계층 적응형 · 코드모드 하네스다.
+> `open-adhd`는 산만하고 빠른 머리를 가진 빌더가 **조준하고, 판정하고, 하나만 붙들고, 끝까지 내보내게** 돕는 오픈소스 4계층 적응형 · 코드모드 하네스다.
 
 ## 이름
-- **openadhd = open(오픈소스) + Aim · Decide · Hold · Deliver.** 조준(누구·고통·약속) → 판정(만들기 전에 재고, 끌림은 30초에) → 하나만 붙들기(NOW) → 내보내기(데모와 마지막 1마일).
+- **open-adhd = open(오픈소스) + Aim · Decide · Hold · Deliver.** 조준(누구·고통·약속) → 판정(만들기 전에 재고, 끌림은 30초에) → 하나만 붙들기(NOW) → 내보내기(데모와 마지막 1마일).
 - 치료 · 진단 도구가 아니라 혼자 제품을 끝까지 내보내게 돕는 엔지니어링 작업 도구다.
 - 핵심 시간 감각은 ADHD 커뮤니티의 말에서 왔다: **"시간은 두 가지뿐이다 — 지금(NOW)과 지금 아님(NOT NOW)."** 버릴 것은 NEVER.
 
 ## 워크플로 & 4계층 구조 (`v0.5.0`)
 ```text
-/openadhd:aim ─▶ /openadhd:probe ─▶ /openadhd:stack ─▶ /openadhd:trace ─▶ /openadhd:deliver
+/open-adhd:aim ─▶ /open-adhd:probe ─▶ /open-adhd:stack ─▶ /open-adhd:trace ─▶ /open-adhd:deliver
    조준            시험              설계              관통              내보내기
 
-언제든: /openadhd:triage (NOW · NOT NOW · NEVER · 패턴 회복 · 주간 정리)
-        /openadhd:learn  (예측 우선 능동 학습 · 내 말로 설명)
+언제든: /open-adhd:triage (NOW · NOT NOW · NEVER · 패턴 회복 · 주간 정리)
+        /open-adhd:learn  (예측 우선 능동 학습 · 내 말로 설명)
 ```
 - **Layer 1 (상시 계약 + 적응형 나침반):** 얇은 `AGENTS.md`와 3줄 나침반(+ 감지된 행동 패턴 1줄)을 시작 시점과 상태 변경 시점에만 주입한다(KV 캐시 보존).
 - **Layer 2 (격리된 역할 에이전트):** `agents/sharpener.md`(사전 재정의·실험/취향 분리), `agents/verifier.md`(독립 읽기전용 검증 — 만든 에이전트가 스스로 채점하지 않는다), `agents/coach.md`(행동 패턴 진단·주간 정리).
@@ -45,13 +45,13 @@
 4. **새는 건 정상이다 — 30초 판정과 행동 패턴 적응:** 끌림은 5단계(의심 · 지우기 · 단순화 · 속도 · 자동화)로 `NOW / NOT NOW / NEVER` 판정한다. `core/patterns.mjs`가 로컬 로그에서 `pull_storm`, `scope_drift`, `unclosed_now`, `failure_loop`, `marathon_rot`, `demo_drought`, `notnow_graveyard`를 감지해 코칭 모드를 스스로 바꾼다.
 5. **만들기 전에 날카롭게, 만든 뒤엔 남이 검증:** `agents/sharpener.md`로 실험(Experiment)과 취향(Taste)을 먼저 가르고, 완료 전에는 `agents/verifier.md`가 독립된 읽기전용 문맥에서 검증한다.
 6. **주장에는 근거, 모르는 건 모른다고:** 모든 관문 체크와 검증은 실제 파일·명령 출력·링크 근거를 요구한다.
-7. **결정은 영수증을 남긴다:** `openadhd decide`로 질문·선택지·선택·이유·되돌리는 법을 `.openadhd/decisions.jsonl`에 남긴다.
-8. **미리보기 → 승인 → 적용 → 확인:** 되돌릴 수 없는 명령은 대상별 확인(`# openadhd:confirmed <target>`) 없이는 막고, 루트·홈·프로젝트 밖 삭제는 에이전트가 확인할 수 없다.
-9. **기계를 존중한다:** 무거운 빌드·전체 테스트는 기기당 동시에 하나(`openadhd heavy run -- <cmd>`).
-10. **실수 하나에 장치 하나 — 하네스 엔지니어링:** `openadhd lesson`으로 반복 실수를 `AGENTS.md`와 결정적 검사로 승격한다. 접는 것(`openadhd verdict stop`)도 진전이다.
+7. **결정은 영수증을 남긴다:** `open-adhd decide`로 질문·선택지·선택·이유·되돌리는 법을 `.openadhd/decisions.jsonl`에 남긴다.
+8. **미리보기 → 승인 → 적용 → 확인:** 되돌릴 수 없는 명령은 대상별 확인(`# open-adhd:confirmed <target>`) 없이는 막고, 루트·홈·프로젝트 밖 삭제는 에이전트가 확인할 수 없다.
+9. **기계를 존중한다:** 무거운 빌드·전체 테스트는 기기당 동시에 하나(`open-adhd heavy run -- <cmd>`).
+10. **실수 하나에 장치 하나 — 하네스 엔지니어링:** `open-adhd lesson`으로 반복 실수를 `AGENTS.md`와 결정적 검사로 승격한다. 접는 것(`open-adhd verdict stop`)도 진전이다.
 
 ## openadhd가 하지 않는 것
 
 - **사람의 결정을 대신하지 않는다.** 대부분은 근거를 띄워 주는 경고·코칭이다. 강제 차단은 되돌릴 수 없는 명령, 기기 과부하, 출시 단계 기능 동결 3가지뿐이다.
-- **스킬을 7개 넘게 늘리지 않는다.** 새 역량은 스킬을 늘리는 대신 Layer 2 역할 에이전트(`agents/`), Layer 3 Code-Mode MCP(`openadhd-mcp`), `references/`로 쌓는다.
+- **스킬을 7개 넘게 늘리지 않는다.** 새 역량은 스킬을 늘리는 대신 Layer 2 역할 에이전트(`agents/`), Layer 3 Code-Mode MCP(`open-adhd-mcp`), `references/`로 쌓는다.
 - **네트워크로 아무것도 보내지 않으며, 고장 나서 일을 막지 않는다.** 100% 로컬 파일 기반이며 내부 오류 시 조용히 통과(fail-open)한다. 끄는 것은 오직 사람만(`OPENADHD_OFF=1` 또는 `.openadhd/off`).

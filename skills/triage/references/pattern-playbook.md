@@ -1,18 +1,18 @@
-# Adaptive Pattern Playbook (`/openadhd:triage`)
+# Adaptive Pattern Playbook (`/open-adhd:triage`)
 
-How `/openadhd:triage` and `agents/coach.md` respond when `openadhd patterns --json` detects recurring builder friction.
+How `/open-adhd:triage` and `agents/coach.md` respond when `open-adhd patterns --json` detects recurring builder friction.
 
 | Signal | What It Means | Recommended Response |
 |---|---|---|
 | `pull_storm` | >=3 pulls or tool installs in 24h | Stop evaluating tools individually; park all incoming pulls directly to `NOT NOW` and lock onto current `NOW` for 25 minutes. |
-| `scope_drift` | >=3 out-of-bet paths edited | Decide explicitly: either revert the detour or run `openadhd decide` + update the bet paths so scope stays honest. |
-| `unclosed_now` | NOW open >24h or overwritten >=2x | The current `NOW` is too big or unclear. Run `openadhd now not`, then cut the next `NOW` to a 30-minute slice. |
+| `scope_drift` | >=3 out-of-bet paths edited | Decide explicitly: either revert the detour or run `open-adhd decide` + update the bet paths so scope stays honest. |
+| `unclosed_now` | NOW open >24h or overwritten >=2x | The current `NOW` is too big or unclear. Run `open-adhd now not`, then cut the next `NOW` to a 30-minute slice. |
 | `failure_loop` | >=3 consecutive failures on same command | Break trial-and-error immediately. Read primary docs, isolate a minimal repro, or run `agents/sharpener.md`. |
 | `marathon_rot` | >=20 dirty files or >=40 tool calls without commit | Context rot is building. Commit a checkpoint, run `agents/verifier.md`, and rotate to a fresh session. |
-| `demo_drought` | >7 days without `openadhd demo` in `prove`/`ship` | Invisible progress drains momentum. Demo one small working slice today. |
+| `demo_drought` | >7 days without `open-adhd demo` in `prove`/`ship` | Invisible progress drains momentum. Demo one small working slice today. |
 | `notnow_graveyard` | >15 parked items in `notnow.md` | Run `agents/coach.md` for a 15-minute prune: promote at most 1, delete stale items ruthlessly. |
 
 ## Turning Patterns into Guards
 Whenever the same mistake or pull pattern shows up twice:
-1. Record a rule via `openadhd lesson "<mistake>" --rule "<guard>"`.
+1. Record a rule via `open-adhd lesson "<mistake>" --rule "<guard>"`.
 2. If a script, test, or hook can enforce it deterministically, graduate the rule out of prose into code.

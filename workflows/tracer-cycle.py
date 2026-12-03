@@ -1,4 +1,4 @@
-"""openadhd Code-Mode workflow template: Sharpen -> Build -> Independent Verify.
+"""open-adhd Code-Mode workflow template: Sharpen -> Build -> Independent Verify.
 
 Designed for Antigravity `/run-workflow` (or adaptable to any Python orchestrator).
 Separates roles cleanly so the builder never grades its own work.
@@ -19,7 +19,7 @@ state = call_tool("openadhd_state", {"includePatterns": True})
 
 # Stage 2: Isolated Pre-Build Sharpener (read-only)
 sharpened = agent(
-    role="openadhd-sharpener",
+    role="open-adhd-sharpener",
     prompt=(
         "Read agents/sharpener.md and follow its protocol strictly.\n"
         f"Current state:\n{json.dumps(state, ensure_ascii=False)}\n\n"
@@ -41,7 +41,7 @@ built = agent(
 
 # Stage 4: Stateless Read-Only Verifier (Goldfish — fresh context, no builder rationale)
 verdict = agent(
-    role="openadhd-verifier",
+    role="open-adhd-verifier",
     prompt=(
         "Read agents/verifier.md and run an independent PASS/FAIL audit.\n"
         f"Contract:\n{sharpened}\n\n"

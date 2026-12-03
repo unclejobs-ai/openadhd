@@ -25,7 +25,7 @@ One app (frontend + API routes or a small server) + one managed database + manag
 | Desktop app updates | Sparkle feed + files on public HTTPS (GitHub Releases or R2) |
 
 ## 5. Environments and secrets
-dev / preview / production, each with its own database and keys. Secrets live in the host's secret manager; `.env.example` lists names only; `openadhd check` scans for leaked keys (and run gitleaks before going public).
+dev / preview / production, each with its own database and keys. Secrets live in the host's secret manager; `.env.example` lists names only; `open-adhd check` scans for leaked keys (and run gitleaks before going public).
 
 ## 6. Observability (minimum)
 Error tracking (Sentry) from the first deploy; structured logs written to a file or service the agent can read; one health check; alerts that actually reach you — a job that fails silently counts as not existing.

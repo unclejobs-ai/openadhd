@@ -1,10 +1,10 @@
 ---
-name: openadhd-coach
+name: open-adhd-coach
 description: Adaptive pattern and weekly sweep coach. Synthesizes local .openadhd telemetry via Code Mode to diagnose behavioral patterns, prune NOT NOW, and graduate recurring lessons into guards.
 license: MIT
 ---
 
-# openadhd Coach (Adaptive Pattern & Weekly Sweep Diagnostician)
+# open-adhd Coach (Adaptive Pattern & Weekly Sweep Diagnostician)
 
 > **Role:** `adaptive-pattern-coach` · **Context:** `isolated` · **Tools:** read-only, `openadhd_state`, `openadhd_codemode` · **Model Tier:** `fast`
 

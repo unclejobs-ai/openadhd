@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// openadhd core (Aim · Decide · Hold · Deliver): zero-dependency ESM core shared by CLI, MCP, and every agent adapter.
+// open-adhd core (Aim · Decide · Hold · Deliver): zero-dependency ESM core shared by CLI, MCP, and every agent adapter.
 // Fail-open by design: an internal error never stops the agent.
 import fs from "node:fs";
 import os from "node:os";
@@ -94,8 +94,8 @@ export function init(dir, { name, northStar = "", stage = "frame" } = {}) {
   fs.writeFileSync(
     kpath(root, "notnow.md"),
     lang === "ko"
-      ? "# NOT NOW\n\n지금은 아닌 것. 적어 두고 NOW로 돌아온다. 주간 정리(/openadhd:triage) 때 다시 판정한다.\n\n"
-      : "# NOT NOW\n\nParked ideas and pulls. Write them here and return to NOW. Review during the weekly sweep (/openadhd:triage).\n\n",
+      ? "# NOT NOW\n\n지금은 아닌 것. 적어 두고 NOW로 돌아온다. 주간 정리(/open-adhd:triage) 때 다시 판정한다.\n\n"
+      : "# NOT NOW\n\nParked ideas and pulls. Write them here and return to NOW. Review during the weekly sweep (/open-adhd:triage).\n\n",
   );
   for (const f of ["decisions.jsonl", "lessons.jsonl", "demos.jsonl", "triage.jsonl", "now.jsonl"]) fs.writeFileSync(kpath(root, f), "");
   fs.writeFileSync(
@@ -224,9 +224,9 @@ export function lesson(root, mistake, rule) {
   appendJsonl(kpath(root, "lessons.jsonl"), { at: ts(), mistake, rule });
   // Harness engineering (Mitchell Hashimoto): every mistake becomes a line the agent reads at start.
   const file = path.join(root, "AGENTS.md");
-  const start = "<!-- openadhd:lessons:start -->", end = "<!-- openadhd:lessons:end -->";
+  const start = "<!-- open-adhd:lessons:start -->", end = "<!-- open-adhd:lessons:end -->";
   const all = readJsonl(kpath(root, "lessons.jsonl"));
-  const heading = resolveLang() === "ko" ? "## openadhd lessons (openadhd lesson으로만 추가)" : "## openadhd lessons (managed by `openadhd lesson`)";
+  const heading = resolveLang() === "ko" ? "## open-adhd lessons (open-adhd lesson으로만 추가)" : "## open-adhd lessons (managed by `open-adhd lesson`)";
   const block = `${start}\n${heading}\n${all.map((l) => `- ${l.rule} — ${l.at.slice(0, 10)}: ${l.mistake}`).join("\n")}\n${end}`;
   const cur = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   const next = cur.includes(start) ? cur.replace(new RegExp(`${start}[\\s\\S]*?${end}`), block) : (cur ? cur.trimEnd() + "\n\n" : "") + block + "\n";
@@ -302,14 +302,14 @@ export function check(root, { lang = resolveLang() } = {}) {
   try { s = load(root); } catch {}
 
   if (s) {
-    add("northStar", s.northStar?.sentence ? "ok" : "fail", ko ? "북극성 한 문장" : "One-sentence north star", s.northStar?.sentence || (ko ? "/openadhd:aim으로 정하세요" : "Set via /openadhd:aim"));
+    add("northStar", s.northStar?.sentence ? "ok" : "fail", ko ? "북극성 한 문장" : "One-sentence north star", s.northStar?.sentence || (ko ? "/open-adhd:aim으로 정하세요" : "Set via /open-adhd:aim"));
     add("nonGoals", (s.nonGoals?.length || 0) >= 3 ? "ok" : "warn", ko ? "하지 않을 것 3개 이상" : "At least 3 non-goals", `${s.nonGoals?.length || 0}`);
     const active = s.bets.filter((b) => b.status === "active");
     add("budget", active.length <= s.budget ? "ok" : "fail", ko ? "진행 중인 내기" : "Active bet budget", `${active.length}/${s.budget}`);
     const overdue = active.filter((b) => b.due && new Date(b.due) < new Date());
     add("overdue", overdue.length ? "warn" : "ok", ko ? "기한 지난 내기" : "Overdue bets", overdue.length ? overdue.map((b) => `${b.id} ${b.title}`).join(", ") + (ko ? " → 끝내기·좁히기·접기 중 하나" : " -> finish, narrow, or drop") : t("none", {}, lang));
   } else {
-    add("state", "warn", ko ? "openadhd 상태 없음" : "No openadhd state", "openadhd init");
+    add("state", "warn", ko ? "open-adhd 상태 없음" : "No open-adhd state", "open-adhd init");
   }
   if (!isGit) { add("git", "warn", ko ? "git 저장소 아님" : "Not a git repository", ""); return finish(r); }
 
@@ -431,7 +431,7 @@ export function gate(root, stage, { lang = resolveLang() } = {}) {
       passed: !!tk,
       detail: tk
         ? `${tk.evidence} (${tk.at.slice(0, 10)})`
-        : (l === "ko" ? `근거 필요: openadhd gate tick ${g.id} --evidence "..."` : `Evidence needed: openadhd gate tick ${g.id} --evidence "..."`),
+        : (l === "ko" ? `근거 필요: open-adhd gate tick ${g.id} --evidence "..."` : `Evidence needed: open-adhd gate tick ${g.id} --evidence "..."`),
     };
   });
   return { stage: st, items, passed: items.every((i) => i.passed) };
@@ -458,7 +458,7 @@ export function stageNext(root, { force = false, why = "" } = {}) {
   }
   if (!g.passed) {
     if (!why) throw new Error(t("forceWhyRequired"));
-    decide(root, { question: `Override ${s.stage} gate`, options: ["wait", "override"], chose: "override", why, undo: "openadhd set stage " + s.stage, missing: g.items.filter((x) => !x.passed).map((x) => x.id) });
+    decide(root, { question: `Override ${s.stage} gate`, options: ["wait", "override"], chose: "override", why, undo: "open-adhd set stage " + s.stage, missing: g.items.filter((x) => !x.passed).map((x) => x.id) });
   }
   s.stage = STAGES[i + 1];
   save(root, s);
@@ -501,7 +501,7 @@ export function looksLikePull(prompt = "") {
   return PULL_PROMPT.test(p) || (/https?:\/\//.test(p) && /(써|도입|설치|넣|만들|해볼|try|add|use)/i.test(p));
 }
 const KILL_SWITCH_TOUCH = /(\.openadhd\/off\b|OPENADHD_OFF\s*=\s*1)/;
-const CONFIRM = /#\s*openadhd:confirmed\s+(.+)$/;
+const CONFIRM = /#\s*open-adhd:confirmed\s+(.+)$/;
 
 export function segments(cmd) {
   const m = cmd.match(CONFIRM);
@@ -715,7 +715,7 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd(), b
       }
       const READ_ONLY_HEAD = /^\s*(sudo\s+)?(grep|rg|pgrep|pkill|ps|ls|cat|echo|printf|head|tail|sed|awk|which|man|wc|less|kill)\b/;
       const heavySeg = segments(cmd).parts.some((seg) => !READ_ONLY_HEAD.test(seg) && HEAVY.some((re) => re.test(seg)));
-      if (heavySeg && !/\bopenadhd(\.mjs)?["']?\s+heavy\s+run\b/.test(cmd)) {
+      if (heavySeg && !/\bopen-?adhd(\.mjs)?["']?\s+heavy\s+run\b/.test(cmd)) {
         const live = runningHeavy();
         if (live) {
           logEvent(root, { rule: "heavy-block" });
@@ -783,7 +783,7 @@ export function stopReminders(cwd = process.cwd()) {
     if (overdue.length) out.push(t("stopOverdue", { ids: overdue.map((b) => b.id).join(", ") }));
     if (!nowThing(root)) out.push(t("stopNoNow"));
     if (["prove", "ship"].includes(s.stage) && daysSinceDemo(root) > 7) out.push(t("stopNoDemo"));
-    return out.length ? "[openadhd] " + out.join(" ") : "";
+    return out.length ? "[open-adhd] " + out.join(" ") : "";
   } catch {
     return "";
   }
@@ -951,7 +951,7 @@ export function main(argv = process.argv.slice(2)) {
         const r = init(cwd, { name: str(flag(args, "name")) });
         if (flag(args, "json")) console.log(JSON.stringify(r, null, 2));
         else console.log(r.created
-          ? (ko ? `openadhd를 시작했습니다: ${r.root}/.openadhd/\n다음: /openadhd:aim으로 누구·고통·약속을 정하세요.` : `Initialized openadhd: ${r.root}/.openadhd/\nNext: run /openadhd:aim to set target user, pain, and promise.`)
+          ? (ko ? `openadhd를 시작했습니다: ${r.root}/.openadhd/\n다음: /open-adhd:aim으로 누구·고통·약속을 정하세요.` : `Initialized open-adhd: ${r.root}/.openadhd/\nNext: run /open-adhd:aim to set target user, pain, and promise.`)
           : (ko ? `이미 있습니다: ${r.root}/.openadhd/` : `Already initialized: ${r.root}/.openadhd/`));
         return 0;
       }
@@ -966,7 +966,7 @@ export function main(argv = process.argv.slice(2)) {
         const root = need(findRoot(cwd));
         const p = analyzePatterns(root, { lang });
         if (flag(args, "json")) { console.log(JSON.stringify(p, null, 2)); return 0; }
-        console.log(`openadhd patterns · mode: ${p.mode} · signals: ${p.signals.length}`);
+        console.log(`open-adhd patterns · mode: ${p.mode} · signals: ${p.signals.length}`);
         if (!p.signals.length) console.log(ko ? "✅ 감지된 주의 패턴 없음" : "✅ No active warning patterns detected.");
         for (const sig of p.signals) console.log(`- [${sig.severity}] ${sig.id}: ${sig.short} → ${sig.action}`);
         console.log(`rhythm: NOW done ${p.rhythm.nowDone14d}/${p.rhythm.nowDone14d + p.rhythm.nowNot14d} (14d) · pulls 24h=${p.rhythm.pulls24h} · dirty=${p.rhythm.dirtyFiles} · NOT NOW=${p.rhythm.notnowCount}`);
@@ -981,7 +981,7 @@ export function main(argv = process.argv.slice(2)) {
         else if (key === "nongoal") s.nonGoals.push(val);
         else if (key === "channel") s.channel = val;
         else if (key === "budget") s.budget = Math.max(1, Number(val) || DEFAULT_BUDGET);
-        else if (key === "stage") { if (![...STAGES, "stopped"].includes(val)) throw new Error("stage: " + STAGES.join(", ")); decide(root, { question: "direct stage change", chose: val, why: "openadhd set stage", from: s.stage }); s.stage = val; }
+        else if (key === "stage") { if (![...STAGES, "stopped"].includes(val)) throw new Error("stage: " + STAGES.join(", ")); decide(root, { question: "direct stage change", chose: val, why: "open-adhd set stage", from: s.stage }); s.stage = val; }
         else if (key === "freeze") s.freezeInShip = val !== "off";
         else throw new Error("set north|who|pain|promise|nongoal|channel|budget|stage|freeze <value>");
         save(root, s);
@@ -1016,7 +1016,7 @@ export function main(argv = process.argv.slice(2)) {
         const root = need(findRoot(cwd));
         const options = str(flag(args, "options", "")).split("|").filter(Boolean);
         const chose = str(flag(args, "chose")); const why = str(flag(args, "why")); const undo = str(flag(args, "undo", ""));
-        if (!chose || !why) throw new Error('openadhd decide "<question>" --options "A|B" --chose A --why "<reason>" [--undo "<how to undo>"]');
+        if (!chose || !why) throw new Error('open-adhd decide "<question>" --options "A|B" --chose A --why "<reason>" [--undo "<how to undo>"]');
         decide(root, { question: args.join(" "), options, chose, why, undo });
         console.log(ko ? "결정 영수증을 남겼습니다: .openadhd/decisions.jsonl" : "Decision receipt recorded: .openadhd/decisions.jsonl");
         return 0;
@@ -1034,7 +1034,7 @@ export function main(argv = process.argv.slice(2)) {
         const root = need(findRoot(cwd));
         const rule = str(flag(args, "rule"));
         const n = lesson(root, args.join(" "), rule);
-        console.log(ko ? `교훈 ${n}개째. AGENTS.md의 openadhd lessons 블록에 반영했습니다.` : `Lesson #${n} recorded in AGENTS.md openadhd lessons block.`);
+        console.log(ko ? `교훈 ${n}개째. AGENTS.md의 open-adhd lessons 블록에 반영했습니다.` : `Lesson #${n} recorded in AGENTS.md open-adhd lessons block.`);
         return 0;
       }
       case "now": {
@@ -1051,7 +1051,7 @@ export function main(argv = process.argv.slice(2)) {
           const thing = args.join(" ");
           setNow(root, thing);
           if (asJson) console.log(JSON.stringify({ now: thing }, null, 2));
-          else console.log(ko ? `NOW: ${thing}. 끝나면 openadhd now done --output "<낸 것>"` : `NOW: ${thing}. Close with openadhd now done --output "<artifact>"`);
+          else console.log(ko ? `NOW: ${thing}. 끝나면 open-adhd now done --output "<낸 것>"` : `NOW: ${thing}. Close with open-adhd now done --output "<artifact>"`);
         } else {
           const cur = nowThing(root);
           if (asJson) console.log(JSON.stringify({ now: cur || null }, null, 2));
@@ -1084,7 +1084,7 @@ export function main(argv = process.argv.slice(2)) {
         const root = findRoot(cwd) || gitRoot(cwd) || cwd;
         const r = check(root);
         if (flag(args, "json")) { console.log(JSON.stringify(r, null, 2)); return 0; }
-        console.log(`openadhd check · ${root} · ${r.score}/100`);
+        console.log(`open-adhd check · ${root} · ${r.score}/100`);
         for (const i of r.items) console.log(`${ICON[i.status]} ${i.label}${i.detail ? " — " + i.detail : ""}`);
         return 0;
       }
@@ -1104,16 +1104,16 @@ export function main(argv = process.argv.slice(2)) {
       }
       case "stage": {
         const root = need(findRoot(cwd));
-        if (args[0] !== "next") throw new Error('openadhd stage next [--force --why "..."]');
+        if (args[0] !== "next") throw new Error('open-adhd stage next [--force --why "..."]');
         const force = !!flag(args, "force");
         console.log(`${ko ? "다음 단계" : "Next stage"}: ${stageNext(root, { force, why: str(flag(args, "why", "")) })}`);
         return 0;
       }
       case "heavy": {
-        if (args[0] !== "run") throw new Error("openadhd heavy run [--wait sec] -- <cmd>");
+        if (args[0] !== "run") throw new Error("open-adhd heavy run [--wait sec] -- <cmd>");
         const wait = Number(flag(args, "wait", 3600)) || 3600;
         const rest = args.indexOf("--") >= 0 ? args.slice(args.indexOf("--") + 1) : [];
-        if (!rest.length) throw new Error("openadhd heavy run -- <cmd>");
+        if (!rest.length) throw new Error("open-adhd heavy run -- <cmd>");
         return heavyRun(rest, wait);
       }
       case "stats": {
@@ -1142,23 +1142,23 @@ export function main(argv = process.argv.slice(2)) {
         console.log(VERSION);
         return 0;
       default:
-        console.log(`openadhd ${VERSION} — Aim · Decide · Hold · Deliver
-  openadhd init [--json]
-  openadhd status [--json]
-  openadhd patterns [--json]
-  openadhd now "<one thing>" | now done|not [--output "<artifact>"] [--json]
-  openadhd notnow "<parked idea>"
-  openadhd triage "<pull>" --verdict now|notnow|never --why "..."
-  openadhd set north|who|pain|promise|nongoal|channel|budget|stage|freeze <val>
-  openadhd bet add "<title>" --paths "src/a/**" [--weeks 2] | done|drop <id> [--json]
-  openadhd decide "<question>" --options "A|B" --chose A --why "..." [--undo "..."]
-  openadhd verdict continue|narrow|pivot|stop --why "..."
-  openadhd demo "<what you showed>"
-  openadhd lesson "<mistake>" --rule "<guard>"
-  openadhd check [--json] · openadhd gate [tick <id> --evidence "..."] [--json] · openadhd stage next
-  openadhd heavy run [--wait sec] -- <cmd>
-  openadhd stats [--json]
-  openadhd hook [--format claude|agy] <Event>`);
+        console.log(`open-adhd ${VERSION} — Aim · Decide · Hold · Deliver
+  open-adhd init [--json]
+  open-adhd status [--json]
+  open-adhd patterns [--json]
+  open-adhd now "<one thing>" | now done|not [--output "<artifact>"] [--json]
+  open-adhd notnow "<parked idea>"
+  open-adhd triage "<pull>" --verdict now|notnow|never --why "..."
+  open-adhd set north|who|pain|promise|nongoal|channel|budget|stage|freeze <val>
+  open-adhd bet add "<title>" --paths "src/a/**" [--weeks 2] | done|drop <id> [--json]
+  open-adhd decide "<question>" --options "A|B" --chose A --why "..." [--undo "..."]
+  open-adhd verdict continue|narrow|pivot|stop --why "..."
+  open-adhd demo "<what you showed>"
+  open-adhd lesson "<mistake>" --rule "<guard>"
+  open-adhd check [--json] · open-adhd gate [tick <id> --evidence "..."] [--json] · open-adhd stage next
+  open-adhd heavy run [--wait sec] -- <cmd>
+  open-adhd stats [--json]
+  open-adhd hook [--format claude|agy] <Event>`);
         return cmd ? 1 : 0;
     }
   } catch (e) {
