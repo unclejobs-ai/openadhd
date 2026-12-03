@@ -1,6 +1,6 @@
 {
   "name": "open-adhd",
-  "description": "open-adhd — a focus harness for coding agents: one NOW, scoped bets, and guards before irreversible commands.",
+  "description": "OpenAdhd — a focus harness for coding agents: one NOW, scoped bets, and guards before irreversible commands.",
   "owner": {
     "name": "open-adhd contributors"
   },
@@ -8,7 +8,7 @@
     {
       "name": "open-adhd",
       "source": "./",
-      "description": "open-adhd — Aim · Decide · Hold · Deliver (4-layer adaptive & Code-Mode harness)."
+      "description": "OpenAdhd — Aim · Decide · Hold · Deliver (4-layer adaptive & Code-Mode harness)."
     }
   ]
 }
