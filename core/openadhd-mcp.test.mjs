@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import * as k from "./openadhd.mjs";
 import { runCodeMode } from "./openadhd-mcp.mjs";
 
-const MCP_BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "open-adhd-mcp.mjs");
+const MCP_BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "openadhd-mcp.mjs");
 
 function repo() {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-mcp-")));

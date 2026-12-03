@@ -134,7 +134,7 @@ function runDoctor() {
 
   // Check MCP live handshake
   try {
-    const out = execFileSync(process.execPath, [path.join(ROOT, "core", "open-adhd-mcp.mjs")], {
+    const out = execFileSync(process.execPath, [path.join(ROOT, "core", "openadhd-mcp.mjs")], {
       input: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) + "\n" +
         JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }) + "\n",
       encoding: "utf8",
@@ -177,7 +177,7 @@ if (DOCTOR) runDoctor();
 
 if (want("cli")) {
   link(path.join(ROOT, "core", "openadhd.mjs"), path.join(HOME, ".local", "bin", "open-adhd"), "cli");
-  link(path.join(ROOT, "core", "open-adhd-mcp.mjs"), path.join(HOME, ".local", "bin", "open-adhd-mcp"), "cli");
+  link(path.join(ROOT, "core", "openadhd-mcp.mjs"), path.join(HOME, ".local", "bin", "open-adhd-mcp"), "cli");
 }
 if (want("agy")) installAntigravity();
 if (want("codex") || want("opencode") || want("pi")) skillsInto(path.join(HOME, ".agents", "skills"), "skills");
@@ -203,5 +203,5 @@ if (!APPLY) process.exit(0);
 let failed = 0;
 for (const p of plan) { try { p.run(); } catch (e) { failed++; console.error(`  ✗ ${p.show}: ${e.message}`); } }
 fs.chmodSync(path.join(ROOT, "core", "openadhd.mjs"), 0o755);
-fs.chmodSync(path.join(ROOT, "core", "open-adhd-mcp.mjs"), 0o755);
+fs.chmodSync(path.join(ROOT, "core", "openadhd-mcp.mjs"), 0o755);
 console.log(failed ? `\nDone with ${failed} problem(s).` : "\nDone.");
