@@ -11,7 +11,7 @@ interface HostAPI {
   on(event: string, handler: (event: any) => any): void;
 }
 
-export default function open-adhd(pi: HostAPI): void {
+export default function openadhd(pi: HostAPI): void {
   pi.on("tool_call", (event: ToolCallEvent) => {
     try {
       const v = evaluateToolCall({ tool: event.toolName, input: event.input as Record<string, unknown>, cwd: process.cwd() });
