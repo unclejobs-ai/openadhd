@@ -50,6 +50,7 @@ function writeTemplated(src, dest, label) {
         return;
       }
       fs.mkdirSync(path.dirname(dest), { recursive: true });
+      if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(dest);
       const rendered = fs.readFileSync(src, "utf8").replaceAll("__OPENADHD_ROOT__", ROOT_JSON);
       fs.writeFileSync(dest, rendered);
     },
@@ -61,15 +62,35 @@ function skillsInto(dir, label) {
   for (const s of SKILLS) link(path.join(ROOT, "skills", s), path.join(dir, s), label);
 }
 
+function copyTree(srcDir, destDir, label) {
+  // Real files/directories (not symlinks) so Go/IsRegular()-based plugin scanners (e.g. Antigravity)
+  // discover every skill, agent, and rule reliably.
+  plan.push({
+    label,
+    show: `${UNINSTALL ? "remove copied tree" : "copy dir"} ${destDir} <- ${path.relative(ROOT, srcDir)}`,
+    run() {
+      const st = fs.lstatSync(destDir, { throwIfNoEntry: false });
+      if (st?.isSymbolicLink()) fs.unlinkSync(destDir);
+      if (UNINSTALL) {
+        if (fs.existsSync(destDir)) fs.rmSync(destDir, { recursive: true, force: true });
+        return;
+      }
+      if (fs.existsSync(destDir)) fs.rmSync(destDir, { recursive: true, force: true });
+      fs.mkdirSync(path.dirname(destDir), { recursive: true });
+      fs.cpSync(srcDir, destDir, { recursive: true, force: true });
+    },
+  });
+}
+
 function installAntigravity() {
   const base = path.join(HOME, ".gemini", "config", "plugins", "openadhd");
   const srcDir = path.join(ROOT, "adapters", "antigravity");
-  link(path.join(srcDir, "plugin.json"), path.join(base, "plugin.json"), "agy");
+  writeTemplated(path.join(srcDir, "plugin.json"), path.join(base, "plugin.json"), "agy");
   writeTemplated(path.join(srcDir, "hooks.json"), path.join(base, "hooks.json"), "agy");
   writeTemplated(path.join(srcDir, "mcp_config.json"), path.join(base, "mcp_config.json"), "agy");
-  link(path.join(srcDir, "rules"), path.join(base, "rules"), "agy");
-  link(path.join(ROOT, "skills"), path.join(base, "skills"), "agy");
-  link(path.join(ROOT, "agents"), path.join(base, "agents"), "agy");
+  copyTree(path.join(srcDir, "rules"), path.join(base, "rules"), "agy");
+  copyTree(path.join(ROOT, "skills"), path.join(base, "skills"), "agy");
+  copyTree(path.join(ROOT, "agents"), path.join(base, "agents"), "agy");
   if (UNINSTALL) {
     plan.push({
       label: "agy",

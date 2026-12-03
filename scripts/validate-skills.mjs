@@ -83,7 +83,7 @@ for (const a of REQUIRED_AGENTS) {
     continue;
   }
   const { keys } = parseFrontmatter(fs.readFileSync(file, "utf8"), rel);
-  for (const req of ["name", "role", "context", "tools"]) {
+  for (const req of ["name", "description", "license"]) {
     if (!keys.includes(req)) errors.push(`${rel}: missing frontmatter key '${req}'`);
   }
 }

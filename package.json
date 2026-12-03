@@ -20,6 +20,7 @@
     "agents/",
     "skills/",
     "adapters/",
+    "assets/",
     "hooks/",
     "workflows/",
     "scripts/validate-skills.mjs",
