@@ -85,7 +85,7 @@ Verified end-to-end in a fresh Antigravity session (`openadhd` plugin v0.5.0 loa
 ## 60-Second Install &amp; Quick Start
 
 ```sh
-git clone https://github.com/openadhd/openadhd ~/project/openadhd && cd ~/project/openadhd
+git clone https://github.com/unclejobs-ai/openadhd ~/project/openadhd && cd ~/project/openadhd
 
 node install.mjs                          # dry run: previews every file & link
 node install.mjs --apply                  # installs CLI, MCP, Antigravity, Codex, OpenCode, Pi
