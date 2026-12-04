@@ -29,6 +29,14 @@ For a fast, easily pulled brain there are two times: **NOW** and **NOT NOW**. Op
 
 ## What it does
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flow-triage-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/flow-triage-light.svg">
+    <img alt="A new pull goes through a 30-second triage and becomes NOW, NOT NOW, or NEVER" src="assets/flow-triage-dark.svg" width="720">
+  </picture>
+</p>
+
 | When this happens | OpenAdhd does this |
 |---|---|
 | A new tool or idea pulls you mid-task | Shows your current NOW and offers a 30-second triage: **NOW**, **NOT NOW**, or **NEVER**. Parked ideas go to `.openadhd/notnow.md`. |
@@ -71,6 +79,14 @@ open-adhd bet add "Inbox v1" --paths "src/inbox/**" --weeks 2
 
 Five steps in order, two you can use at any time.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flow-loop-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/flow-loop-light.svg">
+    <img alt="aim, probe, stack, trace, deliver in order; triage and learn at any time" src="assets/flow-loop-dark.svg" width="720">
+  </picture>
+</p>
+
 | Skill | Use it to |
 |---|---|
 | `/open-adhd:aim` | Name the person, their pain, the promise, and what you will not build. |
@@ -84,6 +100,14 @@ Five steps in order, two you can use at any time.
 ## Guards
 
 Only these are hard blocks. Everything else is a one-line note.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flow-guard-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/flow-guard-light.svg">
+    <img alt="Safe commands run; irreversible ones need the target shown and confirmed; root, home, and outside paths are human only" src="assets/flow-guard-dark.svg" width="720">
+  </picture>
+</p>
 
 - **Irreversible commands.** Show the target first, then re-run the command ending with `# open-adhd:confirmed <target>`.
 - **Root, home, and paths outside the project.** An agent cannot confirm these. Run them yourself.
