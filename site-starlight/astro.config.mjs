@@ -1,0 +1,18 @@
+// @ts-check
+import { defineConfig } from 'astro/config';
+import starlight from '@astrojs/starlight';
+
+// https://astro.build/config
+export default defineConfig({
+	integrations: [
+		starlight({
+			title: 'OpenAdhd',
+			customCss: ['./src/styles/paper.css'],
+			sidebar: [
+				{ label: 'Introduction', link: '/' },
+				{ label: 'Quickstart', slug: 'quickstart' },
+				{ label: 'Limits', slug: 'limits' },
+			],
+		}),
+	],
+});

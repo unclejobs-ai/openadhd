@@ -1,0 +1,37 @@
+---
+title: Limits
+description: What OpenAdhd guards do and do not stop.
+---
+
+import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="Speed bump, not a security boundary">
+  The guards are a speed bump against accidents, not a security boundary. For real protection, rely on your agent's permission system and sandbox.
+</Aside>
+
+## Known limits
+
+- **They match command text.** Wrapped forms such as `bash -c "rm -rf …"`, a leading `VAR=1`, or a delete done from a script are not caught. Some read-only commands that quote a destructive phrase are blocked by mistake.
+- **The confirmation is a comment.** An agent can write it. It makes the agent stop and look; it does not prove a human approved.
+- **The ship freeze sees file tools only.** A file created from the shell is not blocked.
+- **`openadhd_act` can change state.** Through the MCP server an agent can change the stage, turn the freeze off, or tick a gate. Use your agent's own permission prompts for that tool if you need a human in the loop.
+- **Nothing here is measured yet.** There is no eval for how often the pull note or the guards are right.
+
+## Turning guards off
+
+To turn everything off, set `OPENADHD_OFF=1` or run `touch .openadhd/off`. This is meant for a human: agent commands and writes that touch the switch are blocked (text match, with the same limits above). Guards fail open: if OpenAdhd itself breaks, your tools keep working.
+
+## Next steps
+
+<CardGrid>
+  <LinkCard
+    title="Quickstart"
+    description="Install OpenAdhd and run your first commands."
+    href="/quickstart/"
+  />
+  <LinkCard
+    title="Introduction"
+    description="Return to the OpenAdhd overview."
+    href="/"
+  />
+</CardGrid>

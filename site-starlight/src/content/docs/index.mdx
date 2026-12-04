@@ -1,0 +1,54 @@
+---
+title: Introduction
+description: Keeps you and your coding agent on one thing until it ships.
+---
+
+import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+OpenAdhd sits around your coding agent so you stay on one task (**NOW**) and park everything else (**NOT NOW**) until it ships.
+
+<Aside type="note">
+  OpenAdhd is not a medical or diagnostic tool, and it never decides for you.
+</Aside>
+
+## Choose your path
+
+<CardGrid>
+  <LinkCard
+    title="CLI & agent adapters"
+    description="Run the installer for the CLI, local MCP server, and adapters across Antigravity, Codex, OpenCode, and Pi."
+    href="/quickstart/#install-openadhd"
+  />
+  <LinkCard
+    title="Claude Code plugin"
+    description="Add the local marketplace and install the open-adhd plugin in Claude Code."
+    href="/quickstart/#claude-code-plugin"
+  />
+  <LinkCard
+    title="Limits"
+    description="Read what the guards do and do not stop before you rely on them."
+    href="/limits/"
+  />
+</CardGrid>
+
+## What it includes
+
+- **Zero npm runtime dependencies.** Runs on Node 20 or newer with built-ins only.
+- **Offline.** Writes only to `.openadhd/` (and `~/.openadhd/heavy.lock.d`), with no telemetry and no network calls.
+- **Seven skills and three role agents.** Five ordered stages (`aim`, `probe`, `stack`, `trace`, `deliver`), two anytime skills (`triage`, `learn`), and separate prompts for planning, verification, and weekly review.
+- **Local MCP server and hooks.** Exposes `openadhd_state`, `openadhd_act`, and `openadhd_codemode`, plus deterministic pre/post tool hooks.
+
+## Next steps
+
+<CardGrid>
+  <LinkCard
+    title="Quickstart"
+    description="Clone the repo, run the dry run and installer, and set your first NOW and bet."
+    href="/quickstart/"
+  />
+  <LinkCard
+    title="Limits"
+    description="Understand why guards are a speed bump rather than a security boundary."
+    href="/limits/"
+  />
+</CardGrid>

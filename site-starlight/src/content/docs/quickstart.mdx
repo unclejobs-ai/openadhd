@@ -1,0 +1,66 @@
+---
+title: Quickstart
+description: Install OpenAdhd and initialize your first project.
+---
+
+import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Requirements">
+  Node 20 or newer. Zero npm runtime dependencies, offline, and no telemetry.
+</Aside>
+
+<Steps>
+
+1. ### Install OpenAdhd
+
+   Clone the repository and run the installer. The default command is a dry run that lists every file and link before changing anything.
+
+   ```sh title="Terminal"
+   git clone https://github.com/unclejobs-ai/openadhd ~/project/openadhd && cd ~/project/openadhd
+
+   node install.mjs             # dry run: lists every file and link
+   node install.mjs --apply     # install the CLI, MCP server, and agent adapters
+   node install.mjs --doctor    # check Node, links, JSON, and the MCP handshake
+   ```
+
+   To install only some parts, pass `--only`, for example `node install.mjs --only cli,agy --apply`.
+
+2. ### Claude Code plugin
+
+   If you use Claude Code, add the local marketplace and install the plugin:
+
+   ```text title="Claude Code"
+   /plugin marketplace add ~/project/openadhd
+   /plugin install open-adhd@open-adhd
+   ```
+
+   The Claude Code path is the one exercised most; treat the other agents (Antigravity, Codex, OpenCode, Pi / Oh My Pi) as less tested.
+
+3. ### Initialize your project
+
+   Run these commands inside your project directory to create `.openadhd/`, set your north star and non-goal, pick your current `NOW`, and start one active bet:
+
+   ```sh title="Terminal"
+   open-adhd init
+   open-adhd set north "For solo devs juggling 3+ agents, X shows which agent needs them now."
+   open-adhd set nongoal "No team features before 10 paying users"
+   open-adhd now "Ship the thinnest end-to-end slice"
+   open-adhd bet add "Inbox v1" --paths "src/inbox/**" --weeks 2
+   ```
+
+</Steps>
+
+## Next steps
+
+<CardGrid>
+  <LinkCard
+    title="Limits"
+    description="Read what the guards match, what they miss, and how to turn them off."
+    href="/limits/"
+  />
+  <LinkCard
+    title="Introduction"
+    description="Return to the OpenAdhd overview."
+    href="/"
+  />
+</CardGrid>
