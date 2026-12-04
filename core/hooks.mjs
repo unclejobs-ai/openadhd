@@ -3,9 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { t } from "./i18n.mjs";
 import { findRoot, kpath, isOff, logEvent, updateSession, queueNudge, drainNudges } from "./state.mjs";
-import { compass, compassHash } from "./compass.mjs";
 import { nowThing } from "./work.mjs";
-import { looksLikePull, recordToolResult, evaluateToolCall, stopReminders } from "./policy.mjs";
+import { compass, compassHash } from "./compass.mjs";
+import { looksLikePull } from "./commands.mjs";
+import { recordToolResult, evaluateToolCall, stopReminders } from "./policy.mjs";
 
 // ---------- hook protocol: Claude Code & Codex ----------
 export function readStdin() {
