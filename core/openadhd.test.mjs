@@ -114,6 +114,42 @@ test("lessons are written into AGENTS.md in one managed block", () => {
   assert.match(a, /공식 문서를 먼저 연다/);
 });
 
+test("lessons block caps AGENTS.md at latest 15 while keeping full lessons.jsonl", () => {
+  const d = repo();
+  const agentsPath = path.join(d, "AGENTS.md");
+  const jsonlPath = path.join(d, ".openadhd", "lessons.jsonl");
+  for (let i = 1; i <= 15; i++) k.lesson(d, `실수 ${i}`, `규칙 ${i}`);
+  const at15 = fs.readFileSync(agentsPath, "utf8");
+  assert.equal((at15.match(/^- /gm) || []).length, 15);
+  assert.match(at15, /규칙 1 —/);
+  assert.match(at15, /규칙 15 —/);
+  assert.doesNotMatch(at15, /\.openadhd\/lessons\.jsonl/);
+  assert.equal(fs.readFileSync(jsonlPath, "utf8").trim().split("\n").length, 15);
+
+  k.lesson(d, "실수 16", "규칙 16");
+  const at16 = fs.readFileSync(agentsPath, "utf8");
+  assert.equal((at16.match(/^- /gm) || []).length, 15);
+  assert.doesNotMatch(at16, /규칙 1 —/);
+  assert.match(at16, /규칙 2 —/);
+  assert.match(at16, /규칙 16 —/);
+  assert.match(at16, /이전 1개는 \.openadhd\/lessons\.jsonl/);
+  const rows16 = fs.readFileSync(jsonlPath, "utf8").trim().split("\n");
+  assert.equal(rows16.length, 16);
+  assert.match(rows16[0], /규칙 1/);
+
+  const prevLang = process.env.OPENADHD_LANG;
+  try {
+    process.env.OPENADHD_LANG = "en";
+    k.lesson(d, "mistake 17", "rule 17");
+    const at17 = fs.readFileSync(agentsPath, "utf8");
+    assert.equal((at17.match(/^- /gm) || []).length, 15);
+    assert.match(at17, /2 older in \.openadhd\/lessons\.jsonl/);
+    assert.equal(fs.readFileSync(jsonlPath, "utf8").trim().split("\n").length, 17);
+  } finally {
+    process.env.OPENADHD_LANG = prevLang;
+  }
+});
+
 test("gate needs evidence; stage next needs a passed gate or a reason", () => {
   const d = repo();
   assert.throws(() => k.gateTick(d, "commitment", ""), /근거/);

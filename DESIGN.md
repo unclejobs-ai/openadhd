@@ -46,3 +46,4 @@ One zero-dependency ESM core (`core/openadhd.mjs`, `core/patterns.mjs`, `core/i1
 3. **Skill cap <= 7** enforced by `scripts/validate-skills.mjs`.
 4. **Irreversible command guard:** Blocks `rm -rf`, `find -delete`, `xargs rm`, force push (without `--force-with-lease`), remote branch delete, `git reset --hard`, `git clean -f`, `git branch -D`, DB drops, `dd of=/dev/`, and `terraform/tofu/pulumi destroy` unless explicitly confirmed per target; root, `$HOME`, outside-project, and unexpanded variables can never be confirmed by an agent.
 5. **Human-only kill switch:** Agents attempting to touch `.openadhd/off` or set `OPENADHD_OFF=1` are blocked.
+6. **AGENTS.md lesson cap:** `open-adhd lesson` appends every entry to `.openadhd/lessons.jsonl` and keeps only the latest 15 lines in the `AGENTS.md` managed block.

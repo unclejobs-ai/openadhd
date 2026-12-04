@@ -17,6 +17,7 @@ export const STAGES = ["frame", "prove", "ship", "learn", "grow"];
 const DEFAULT_BUDGET = 1; // active build bets; more ideas wait in the queue
 const QUEUE_MAX = 2;
 const DEFAULT_BET_WEEKS = 2;
+const LESSON_BLOCK_MAX = 15;
 const VERDICTS = ["continue", "narrow", "pivot", "stop"];
 
 // ---------- state ----------
@@ -226,8 +227,13 @@ export function lesson(root, mistake, rule) {
   const file = path.join(root, "AGENTS.md");
   const start = "<!-- open-adhd:lessons:start -->", end = "<!-- open-adhd:lessons:end -->";
   const all = readJsonl(kpath(root, "lessons.jsonl"));
-  const heading = resolveLang() === "ko" ? "## open-adhd lessons (open-adhd lesson으로만 추가)" : "## open-adhd lessons (managed by `open-adhd lesson`)";
-  const block = `${start}\n${heading}\n${all.map((l) => `- ${l.rule} — ${l.at.slice(0, 10)}: ${l.mistake}`).join("\n")}\n${end}`;
+  const recent = all.slice(-LESSON_BLOCK_MAX);
+  const older = all.length - recent.length;
+  const lang = resolveLang();
+  const heading = lang === "ko" ? "## open-adhd lessons (open-adhd lesson으로만 추가)" : "## open-adhd lessons (managed by `open-adhd lesson`)";
+  const body = recent.map((l) => `- ${l.rule} — ${l.at.slice(0, 10)}: ${l.mistake}`);
+  if (older > 0) body.push(t("lessonOlder", { n: older }, lang));
+  const block = `${start}\n${heading}\n${body.join("\n")}\n${end}`;
   const cur = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   const next = cur.includes(start) ? cur.replace(new RegExp(`${start}[\\s\\S]*?${end}`), block) : (cur ? cur.trimEnd() + "\n\n" : "") + block + "\n";
   fs.writeFileSync(file, next);
