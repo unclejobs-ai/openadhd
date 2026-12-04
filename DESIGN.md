@@ -1,6 +1,6 @@
 # open-adhd Design (`v0.5.0`)
 
-One zero-dependency ESM core (`core/openadhd.mjs`, `core/patterns.mjs`, `core/i18n.mjs`, `core/openadhd-mcp.mjs`, Node >= 20, MIT) shared by the CLI, local Code-Mode MCP server, and **6 coding-agent harnesses** (Antigravity, Claude Code, Codex, OpenCode V2/V1, Pi, Oh My Pi). Everything fails open, writes only to `.openadhd/` (and `~/.openadhd/heavy.lock.d`), and sends zero bytes over the network.
+One zero-dependency ESM core (entry `core/openadhd.mjs` re-exporting `state` · `work` · `check` · `compass` · `policy` · `hooks`, plus `core/patterns.mjs`, `core/i18n.mjs`, `core/openadhd-mcp.mjs`, Node >= 20, MIT) shared by the CLI, local Code-Mode MCP server, and **6 coding-agent harnesses** (Antigravity, Claude Code, Codex, OpenCode V2/V1, Pi, Oh My Pi). Everything fails open, writes only to `.openadhd/` (and `~/.openadhd/heavy.lock.d`), and sends zero bytes over the network.
 
 ## 4-Layer Architecture
 
