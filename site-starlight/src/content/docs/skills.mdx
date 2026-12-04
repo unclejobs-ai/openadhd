@@ -1,0 +1,95 @@
+---
+title: The seven skills
+description: Five steps in order, two you can use at any time.
+tableOfContents: false
+---
+
+import PaperSvgDefs from '../../components/PaperSvgDefs.astro';
+import SkillRow from '../../components/SkillRow.astro';
+
+export const orderedSkills = [
+	{
+		id: 'skill-aim',
+		step: 1,
+		command: '/open-adhd:aim',
+		useWhen: 'You say “I want to build X”, or there is no north star.',
+		itDoes: 'Names the person, their pain, the promise, and what you will not build.',
+		youLeaveWith: 'A north star and non-goals.',
+		showStem: true,
+	},
+	{
+		id: 'skill-probe',
+		step: 2,
+		command: '/open-adhd:probe',
+		useWhen: 'You are about to build something big and untested.',
+		itDoes: 'Tests demand cheaply and sets a deadline and kill criteria.',
+		youLeaveWith: 'A decision: continue, narrow, pivot, or stop.',
+		showStem: true,
+	},
+	{
+		id: 'skill-stack',
+		step: 3,
+		command: '/open-adhd:stack',
+		useWhen: 'You ask “what stack” or “how should I structure this”.',
+		itDoes: 'Picks a boring, borrowed stack — existing open source and templates first.',
+		youLeaveWith: 'A one-page architecture.',
+		showStem: true,
+	},
+	{
+		id: 'skill-trace',
+		step: 4,
+		command: '/open-adhd:trace',
+		useWhen: 'You start building, or there is no visible progress.',
+		itDoes: 'Pushes one thin slice end to end, screen to storage, and has it verified independently.',
+		youLeaveWith: 'A daily NOW and a weekly demo.',
+		showStem: true,
+	},
+	{
+		id: 'skill-deliver',
+		step: 5,
+		command: '/open-adhd:deliver',
+		useWhen: 'The product is “almost done”, before a first release.',
+		itDoes: 'Finishes the last mile: signing, payments, updates, a clean-machine rehearsal. New features are frozen here.',
+		youLeaveWith: 'Something a stranger can install, pay for, and update.',
+		showStem: false,
+	},
+];
+
+export const anytimeSkills = [
+	{
+		id: 'skill-triage',
+		command: '/open-adhd:triage',
+		useWhen: 'You are pulled toward a new tool, idea, or link mid-task.',
+		itDoes: 'Gives a NOW / NOT NOW / NEVER verdict in 30 seconds. Also bets and the weekly sweep.',
+		youLeaveWith: 'A verdict and a decision receipt.',
+	},
+	{
+		id: 'skill-learn',
+		command: '/open-adhd:learn',
+		useWhen: 'You want to understand a concept, an article, or a piece of code.',
+		itDoes: 'Has you predict first, try it by hand, and explain it in your own words.',
+		youLeaveWith: 'One point per session.',
+	},
+];
+
+<div class="not-content skills-page">
+	<PaperSvgDefs />
+
+	<p class="page-lead">Five steps in order, two you can use at any time.</p>
+
+	<section class="skills-section" aria-labelledby="heading-in-order">
+		<h2 class="section-h2" id="heading-in-order">In order</h2>
+		<ol class="skills-flow">
+			{orderedSkills.map((skill) => <SkillRow {...skill} totalSteps={orderedSkills.length} />)}
+		</ol>
+	</section>
+
+	<section class="skills-section" aria-labelledby="heading-any-time">
+		<h2 class="section-h2" id="heading-any-time">Any time</h2>
+		<ul class="skills-anytime">
+			{anytimeSkills.map((skill) => <SkillRow {...skill} />)}
+		</ul>
+	</section>
+
+	<p class="skills-facts">Node 20 or newer · zero npm runtime dependencies · offline, no telemetry</p>
+</div>

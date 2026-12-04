@@ -11,6 +11,7 @@ export default defineConfig({
 			sidebar: [
 				{ label: 'Introduction', link: '/' },
 				{ label: 'Quickstart', slug: 'quickstart' },
+				{ label: 'Skills', slug: 'skills' },
 				{ label: 'Limits', slug: 'limits' },
 			],
 		}),
