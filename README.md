@@ -41,10 +41,10 @@ For a fast, easily pulled brain there are two times: **NOW** and **NOT NOW**. Op
 |---|---|
 | A new tool or idea pulls you mid-task | Shows your current NOW and offers a 30-second triage: **NOW**, **NOT NOW**, or **NEVER**. Parked ideas go to `.openadhd/notnow.md`. |
 | Scope creeps | Keeps one active bet with file paths and a due date. Warns once when an edit lands outside it. |
-| The agent grades its own work | Hands planning, verification, and the weekly review to three separate agents. |
-| A command cannot be undone | Blocks `rm -rf`, force push, `git reset --hard`, and database drops until the exact target has been shown. |
-| Two heavy builds start at once | Queues them, one per machine. |
-| You are about to release | Freezes new files outside the active bet during the `ship` stage. |
+| The agent grades its own work | Ships three separate role agents for planning, verification, and the weekly review. The skills ask for them; nothing forces the hand-off. |
+| A command cannot be undone | Blocks the common forms of `rm -rf`, force push, `git reset --hard`, and database drops until the command is re-run with a confirmation that names the target. |
+| Two heavy builds start at once | Blocks the second one. `open-adhd heavy run -- <cmd>` waits in line instead. |
+| You are about to release | During the `ship` stage, blocks file-tool writes that create new files outside the active bet. |
 
 ## Quick start
 
@@ -114,7 +114,19 @@ Only these are hard blocks. Everything else is a one-line note.
 - **A second heavy job.** Wait, or queue it with `open-adhd heavy run -- <cmd>`.
 - **New files outside the active bet during `ship`.**
 
-To turn everything off, set `OPENADHD_OFF=1` or `touch .openadhd/off`. Only a human can do this; agents are blocked from it. Guards fail open: if OpenAdhd itself breaks, your tools keep working.
+To turn everything off, set `OPENADHD_OFF=1` or `touch .openadhd/off`. This is meant for a human: agent commands and writes that touch the switch are blocked. Guards fail open: if OpenAdhd itself breaks, your tools keep working.
+
+### Limits
+
+The guards are a speed bump against accidents, not a security boundary.
+
+- **They match command text.** Wrapped forms such as `bash -c "rm -rf …"`, a leading `VAR=1`, or a delete done from a script are not caught. Some read-only commands that quote a destructive phrase are blocked by mistake.
+- **The confirmation is a comment.** An agent can write it. It makes the agent stop and look; it does not prove a human approved.
+- **The ship freeze sees file tools only.** A file created from the shell is not blocked.
+- **`openadhd_act` can change state.** Through the MCP server an agent can change the stage, turn the freeze off, or tick a gate. Use your agent's own permission prompts for that tool if you need a human in the loop.
+- **Nothing here is measured yet.** There is no eval for how often the pull note or the guards are right.
+
+For real protection, rely on your agent's permission system and sandbox.
 
 ## How it works
 
@@ -141,9 +153,11 @@ The pattern engine (`core/patterns.mjs`) reads your local `.openadhd/` logs and 
 |---|---|---|---|---|
 | Claude Code | Plugin | Plugin | `.mcp.json` | `hooks/hooks.json` |
 | Antigravity (`agy`) | Plugin | Plugin | `mcp_config.json` | `adapters/antigravity/hooks.json` |
-| Codex | `~/.agents/skills/` | `agents/` | `open-adhd-mcp` | `~/.codex/hooks.json` |
-| OpenCode | `~/.agents/skills/` | `agents/` | `open-adhd-mcp` | `adapters/opencode/openadhd.js` |
-| Pi / Oh My Pi | `~/.agents/skills/` | `agents/` | `open-adhd-mcp` | `adapters/pi/openadhd.ts` |
+| Codex | `~/.agents/skills/` | not wired | `open-adhd-mcp` | `~/.codex/hooks.json` |
+| OpenCode | `~/.agents/skills/` | not wired | `open-adhd-mcp` | `adapters/opencode/openadhd.js` |
+| Pi / Oh My Pi | `~/.agents/skills/` | not wired | `open-adhd-mcp` | `adapters/pi/openadhd.ts` |
+
+Role agents are registered by the Claude Code and Antigravity plugins. On the other agents the files in `agents/` are prompts you pass to a fresh session yourself. The Claude Code path is the one exercised most; treat the others as less tested.
 
 ## Good to know
 
