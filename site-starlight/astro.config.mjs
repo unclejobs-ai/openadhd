@@ -7,6 +7,7 @@ export default defineConfig({
 	integrations: [
 		starlight({
 			title: 'OpenAdhd',
+			pagination: false,
 			customCss: ['./src/styles/paper.css'],
 			sidebar: [
 				{ label: 'Introduction', link: '/' },
