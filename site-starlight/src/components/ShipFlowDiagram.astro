@@ -373,23 +373,32 @@ import { Icon } from '@astrojs/starlight/components';
 						</div>
 						<div class="sfd__tl-sides">
 							<div class="sfd__card sfd__card--side">
-								<div class="sfd__side-title">
-									<Icon name="notes" size="16px" class="sfd__icon" aria-hidden="true" />
-									<span>NOT NOW</span>
+								<div class="sfd__side-head">
+									<div class="sfd__side-title">
+										<Icon name="notes" size="16px" class="sfd__icon" aria-hidden="true" />
+										<span>NOT NOW</span>
+									</div>
+									<span class="sfd__side-rel">defer</span>
 								</div>
 								<code class="sfd__chip">.openadhd/notnow.md</code>
 							</div>
-							<div class="sfd__card sfd__card--side sfd__card--inline">
-								<div class="sfd__side-title">
-									<Icon name="close" size="16px" class="sfd__icon" aria-hidden="true" />
-									<span>NEVER</span>
+							<div class="sfd__card sfd__card--side">
+								<div class="sfd__side-head">
+									<div class="sfd__side-title">
+										<Icon name="close" size="16px" class="sfd__icon" aria-hidden="true" />
+										<span>NEVER</span>
+									</div>
+									<span class="sfd__side-rel">drop</span>
 								</div>
 								<span class="sfd__meta">Log &amp; drop</span>
 							</div>
 							<div class="sfd__card sfd__card--side">
-								<div class="sfd__side-title">
-									<Icon name="clock" size="16px" class="sfd__icon" aria-hidden="true" />
-									<span>Weekly sweep</span>
+								<div class="sfd__side-head">
+									<div class="sfd__side-title">
+										<Icon name="clock" size="16px" class="sfd__icon" aria-hidden="true" />
+										<span>Weekly sweep</span>
+									</div>
+									<span class="sfd__side-rel">prunes NOT NOW</span>
 								</div>
 								<p class="sfd__meta">Prune NOT NOW.</p>
 							</div>
@@ -452,16 +461,22 @@ import { Icon } from '@astrojs/starlight/components';
 						</div>
 						<div class="sfd__tl-sides">
 							<div class="sfd__card sfd__card--side">
-								<div class="sfd__side-title">
-									<Icon name="open-book" size="16px" class="sfd__icon" aria-hidden="true" />
-									<span>What the agent reads</span>
+								<div class="sfd__side-head">
+									<div class="sfd__side-title">
+										<Icon name="open-book" size="16px" class="sfd__icon" aria-hidden="true" />
+										<span>What the agent reads</span>
+									</div>
+									<span class="sfd__side-rel">reads &rarr; 4</span>
 								</div>
 								<p class="sfd__meta">Compass &middot; 7 skills &middot; 3 MCP tools</p>
 							</div>
 							<div class="sfd__card sfd__card--side sfd__card--hooks">
-								<div class="sfd__side-title">
-									<Icon name="padlock" size="16px" class="sfd__icon" aria-hidden="true" />
-									<span>Hooks</span>
+								<div class="sfd__side-head">
+									<div class="sfd__side-title">
+										<Icon name="padlock" size="16px" class="sfd__icon" aria-hidden="true" />
+										<span>Hooks</span>
+									</div>
+									<span class="sfd__side-rel">blocks &rarr; 4</span>
 								</div>
 								<div class="sfd__hook-list">
 									<div class="sfd__hook-row">
@@ -520,11 +535,14 @@ import { Icon } from '@astrojs/starlight/components';
 						</div>
 						<div class="sfd__tl-sides">
 							<div class="sfd__card sfd__card--side">
-								<div class="sfd__side-title">
-									<Icon name="analytics" size="16px" class="sfd__icon" aria-hidden="true" />
-									<span>Pattern engine</span>
+								<div class="sfd__side-head">
+									<div class="sfd__side-title">
+										<Icon name="analytics" size="16px" class="sfd__icon" aria-hidden="true" />
+										<span>Pattern engine</span>
+									</div>
+									<span class="sfd__side-rel">logs from 6</span>
 								</div>
-								<p class="sfd__meta">logs from 6 &middot; 7 signals</p>
+								<p class="sfd__meta">7 signals</p>
 								<div class="sfd__chip-group">
 									<code class="sfd__chip">pull_storm</code>
 									<code class="sfd__chip">failure_loop</code>
@@ -571,6 +589,10 @@ import { Icon } from '@astrojs/starlight/components';
 				<span class="sfd__swatch sfd__swatch--human" aria-hidden="true"></span>
 				<span>Human decision</span>
 			</span>
+			<span class="sfd__legend-item sfd__legend-item--wide">
+				<span class="sfd__swatch sfd__swatch--side" aria-hidden="true"></span>
+				<span>Side input</span>
+			</span>
 			<span class="sfd__legend-item">
 				<span class="sfd__swatch sfd__swatch--feedback" aria-hidden="true"></span>
 				<span>Feedback loop</span>
@@ -605,18 +627,27 @@ import { Icon } from '@astrojs/starlight/components';
 	.sfd__pulls {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		gap: 8px;
+		gap: 0;
+		padding: 4px 12px;
+		background-color: var(--paper);
+		border: 1px solid var(--rule);
+		border-radius: var(--r-md);
 	}
 
 	.sfd__pull-card {
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 8px 12px;
-		background-color: var(--paper);
-		border: 1px solid var(--rule);
-		border-radius: var(--r-md);
+		padding: 8px 0;
+		background-color: transparent;
+		border: 0;
+		border-bottom: 1px solid var(--rule);
+		border-radius: 0;
 		min-width: 0;
+	}
+
+	.sfd__pull-card:last-child {
+		border-bottom: 0;
 	}
 
 	.sfd__pull-label {
@@ -692,6 +723,15 @@ import { Icon } from '@astrojs/starlight/components';
 		text-wrap: balance;
 	}
 
+	.sfd__side-head {
+		width: 100%;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 2px 8px;
+	}
+
 	.sfd__side-title {
 		display: inline-flex;
 		align-items: center;
@@ -701,6 +741,15 @@ import { Icon } from '@astrojs/starlight/components';
 		line-height: 22px;
 		color: var(--ink-1);
 		text-wrap: balance;
+	}
+
+	.sfd__side-rel {
+		font-size: 15px;
+		font-weight: 500;
+		line-height: 20px;
+		color: var(--ink-3);
+		white-space: nowrap;
+		flex-shrink: 0;
 	}
 
 	.sfd__icon {
@@ -812,6 +861,7 @@ import { Icon } from '@astrojs/starlight/components';
 
 	/* Stacked timeline layout (< 660px) */
 	.sfd__stack-entry {
+		margin-top: 4px;
 		display: grid;
 		grid-template-columns: 24px minmax(0, 1fr);
 		column-gap: 12px;
@@ -895,8 +945,8 @@ import { Icon } from '@astrojs/starlight/components';
 
 	.sfd__feedback-note {
 		margin: 4px 0 0;
-		padding-top: 4px;
-		border-top: 1px dashed var(--rule-strong);
+		padding-top: 8px;
+		border-top: 2px dashed var(--ink-3);
 		width: 100%;
 		font-size: 15px;
 		line-height: 20px;
@@ -951,6 +1001,12 @@ import { Icon } from '@astrojs/starlight/components';
 		text-decoration: line-through;
 	}
 
+	.sfd__summary-vals--strike span {
+		padding: 2px 6px;
+		border-radius: var(--r-sm);
+		background-color: var(--paper-wash);
+	}
+
 	.sfd__summary-vals--with {
 		gap: 4px 8px;
 		color: var(--accent);
@@ -981,6 +1037,10 @@ import { Icon } from '@astrojs/starlight/components';
 		white-space: nowrap;
 	}
 
+	.sfd__legend-item--wide {
+		display: none;
+	}
+
 	.sfd__swatch {
 		display: inline-block;
 		flex-shrink: 0;
@@ -1000,10 +1060,32 @@ import { Icon } from '@astrojs/starlight/components';
 		border: 1px solid var(--human-border);
 	}
 
+	.sfd__swatch--side {
+		width: 20px;
+		height: 2px;
+		background-color: var(--ink-3);
+	}
+
 	.sfd__swatch--feedback {
 		width: 20px;
 		height: 0;
 		border-top: 2px dashed var(--ink-3);
+	}
+
+	/* Hooks 2-column compact grid in stacked mode when container >= 340px */
+	@container ship-flow (min-width: 340px) and (max-width: 659.98px) {
+		.sfd__hook-list {
+			display: grid;
+			grid-template-columns: max-content auto;
+			justify-content: start;
+			justify-items: start;
+			align-items: center;
+			gap: 4px 12px;
+		}
+
+		.sfd__hook-row {
+			display: contents;
+		}
 	}
 
 	/* =====================================================================
@@ -1013,6 +1095,10 @@ import { Icon } from '@astrojs/starlight/components';
 		.sfd__pulls {
 			grid-template-columns: repeat(3, minmax(0, 1fr));
 			gap: 12px;
+			padding: 0;
+			background-color: transparent;
+			border: 0;
+			border-radius: 0;
 		}
 
 		.sfd__pull-card {
@@ -1020,6 +1106,13 @@ import { Icon } from '@astrojs/starlight/components';
 			align-items: flex-start;
 			gap: 4px;
 			padding: 12px;
+			background-color: var(--paper);
+			border: 1px solid var(--rule);
+			border-radius: var(--r-md);
+		}
+
+		.sfd__pull-card:last-child {
+			border-bottom: 1px solid var(--rule);
 		}
 
 		.sfd__wide {
@@ -1030,12 +1123,16 @@ import { Icon } from '@astrojs/starlight/components';
 			display: none;
 		}
 
-		/* Main 3-column grid with 14px left gutter for prunes/signals rails */
+		.sfd__legend-item--wide {
+			display: inline-flex;
+		}
+
+		/* Main 3-column grid with 28px left gutter (8px outer + 20px rail-to-card) */
 		.sfd__grid {
 			position: relative;
-			padding-left: 14px;
+			padding-left: 28px;
 			display: grid;
-			grid-template-columns: minmax(196px, 1.02fr) 42px minmax(180px, 0.96fr) 42px minmax(192px, 1.02fr);
+			grid-template-columns: minmax(196px, 1.02fr) 40px minmax(180px, 0.96fr) 40px minmax(184px, 1.02fr);
 			grid-template-rows:
 				12px
 				36px
@@ -1061,17 +1158,29 @@ import { Icon } from '@astrojs/starlight/components';
 		.sfd__pull-bracket-wrap {
 			grid-column: 1 / 6;
 			grid-row: 1;
-			margin-left: -14px;
+			margin-left: -28px;
 			display: flex;
 			justify-content: center;
 		}
 
 		.sfd__pull-bracket {
+			position: relative;
 			width: calc(66.666% + 4px);
 			height: 12px;
 			border-left: 2px solid var(--accent);
 			border-right: 2px solid var(--accent);
 			border-bottom: 2px solid var(--accent);
+		}
+
+		.sfd__pull-bracket::before {
+			content: '';
+			position: absolute;
+			left: 50%;
+			top: 0;
+			bottom: 0;
+			width: 2px;
+			transform: translateX(-50%);
+			background-color: var(--accent);
 		}
 
 		.sfd__pull-drop {
@@ -1097,13 +1206,13 @@ import { Icon } from '@astrojs/starlight/components';
 			margin-bottom: 4px;
 		}
 
-		/* Left vertical return rails */
+		/* Left vertical return rails (8px from diagram left edge, >=20px from left cards) */
 		.sfd__rail-prunes {
 			grid-column: 1;
 			grid-row: 3 / 6;
 			position: relative;
-			margin-left: -14px;
-			width: 14px;
+			margin-left: -20px;
+			width: 20px;
 			margin-top: 28px;
 			margin-bottom: 36px;
 			border-left: 2px solid var(--ink-3);
@@ -1122,10 +1231,10 @@ import { Icon } from '@astrojs/starlight/components';
 			grid-column: 1;
 			grid-row: 7 / 14;
 			position: relative;
-			margin-left: -14px;
-			width: 14px;
+			margin-left: -20px;
+			width: 20px;
 			margin-top: 28px;
-			margin-bottom: 48px;
+			margin-bottom: 64px;
 			border-left: 2px dashed var(--ink-3);
 			border-top: 2px dashed var(--ink-3);
 			border-bottom: 2px dashed var(--ink-3);
@@ -1188,7 +1297,7 @@ import { Icon } from '@astrojs/starlight/components';
 			grid-row: 4;
 			display: flex;
 			align-items: center;
-			padding-left: 4px;
+			margin-left: -12px;
 		}
 
 		.sfd__g12-center {
@@ -1256,7 +1365,7 @@ import { Icon } from '@astrojs/starlight/components';
 
 		.sfd__reads-line {
 			position: absolute;
-			left: -4px;
+			left: -12px;
 			top: 0;
 			right: 6px;
 			height: calc(36px + 34px);
@@ -1272,8 +1381,8 @@ import { Icon } from '@astrojs/starlight/components';
 
 		.sfd__reads-label {
 			position: absolute;
-			left: 2px;
-			top: calc(36px + 8px);
+			right: calc(100% + 20px);
+			top: 36px;
 		}
 
 		/* Row 4: Step 4 + Hooks */
@@ -1301,7 +1410,7 @@ import { Icon } from '@astrojs/starlight/components';
 			grid-row: 10;
 			display: flex;
 			align-items: center;
-			padding-left: 4px;
+			margin-left: -12px;
 		}
 
 		.sfd__g45-center {
@@ -1353,10 +1462,12 @@ import { Icon } from '@astrojs/starlight/components';
 			grid-row: 12;
 		}
 
-		/* Row 6: Step 6 */
+		/* Row 6: Step 6 (Pattern engine rises to sit between 5 and 6 while logs arrow stays on 6) */
 		.sfd__r6-left {
 			grid-column: 1;
-			grid-row: 13;
+			grid-row: 11 / 14;
+			align-self: end;
+			margin-bottom: 4px;
 		}
 
 		.sfd__r6-cl {
@@ -1451,19 +1562,36 @@ import { Icon } from '@astrojs/starlight/components';
 		.sfd__summary-vals--strike {
 			flex-direction: row;
 			flex: 1 1 auto;
-			justify-content: space-between;
-			gap: 8px 16px;
+			justify-content: flex-start;
+			gap: 8px 12px;
 		}
 
 		.sfd__summary-vals--with {
 			flex: 1 1 auto;
-			justify-content: space-between;
+			justify-content: flex-start;
+			gap: 4px 8px;
 		}
 	}
 
 	@container ship-flow (min-width: 740px) {
 		.sfd__grid {
-			grid-template-columns: minmax(212px, 1.04fr) 56px minmax(208px, 1fr) 56px minmax(208px, 1fr);
+			padding-left: 32px;
+			grid-template-columns: minmax(204px, 1.04fr) 52px minmax(200px, 1fr) 52px minmax(200px, 1fr);
+		}
+
+		.sfd__pull-bracket-wrap {
+			margin-left: -32px;
+		}
+
+		.sfd__rail-prunes,
+		.sfd__rail-signals {
+			margin-left: -24px;
+			width: 24px;
+		}
+
+		.sfd__g12-left,
+		.sfd__g45-left {
+			margin-left: -16px;
 		}
 
 		.sfd__grid .sfd__card {
