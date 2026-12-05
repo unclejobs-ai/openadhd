@@ -54,6 +54,7 @@
 	--skill-stem-top: 44px;
 	--skill-stem-bottom: -24px;
 	--skill-stem-trim: 20px;
+	--step-stem-width: 1.5px;
 	--prose-max: 680px;
 	--skill-label-color: var(--ink-label);
 
@@ -90,6 +91,7 @@
 	--ec-codeFontSize: 15px;
 	--ec-codeFontFamily: var(--sl-font-mono);
 	--ec-uiFontFamily: var(--sl-font);
+	--ec-brdRad: var(--r-md);
 	--ec-frm-frameBoxShadowCssValue: none;
 }
 
@@ -244,9 +246,16 @@ h1#_top {
 }
 
 .site-title {
+	gap: var(--sp-atom);
 	font-size: 1.25rem;
 	font-weight: 600;
 	color: var(--sl-color-white);
+}
+
+.site-title img {
+	width: 18px;
+	height: 18px;
+	flex-shrink: 0;
 }
 
 /* Quiet Left Navigation Rail (wire v3 style: ink dot + bold active, 6% ink hover, 0 blue pill) */
@@ -320,6 +329,19 @@ h1#_top {
 	box-shadow: none;
 }
 
+.sl-markdown-content > .starlight-aside:first-child {
+	margin-top: var(--sp-row);
+}
+
+.starlight-aside__title {
+	align-items: flex-start;
+}
+
+.starlight-aside__icon {
+	flex-shrink: 0;
+	margin-top: 0.06em;
+}
+
 .starlight-aside--note {
 	--sl-color-asides-text-accent: var(--accent);
 }
@@ -329,14 +351,158 @@ h1#_top {
 	border-color: var(--aside-caution-border);
 }
 
-/* Expressive Code terminal header: hide traffic-light dots (Starlight theme overrides terminalTitlebarDotsOpacity) and left-align title with code start */
-.expressive-code .frame.is-terminal .header {
-	justify-content: flex-start;
-	padding-inline: var(--ec-codePadInl);
+/* Readable prose width on Limits & Quickstart (keep callouts, code blocks, cards at 840px) */
+.sl-markdown-content > p:not(.not-content),
+.sl-markdown-content > ul:not(.not-content),
+.sl-markdown-content > ol:not(.not-content):not(.sl-steps),
+.sl-markdown-content .sl-steps > li > p,
+.sl-markdown-content .sl-steps > li > ul,
+.sl-markdown-content .sl-steps > li > ol {
+	max-width: var(--prose-max);
 }
 
-.expressive-code .frame.is-terminal .header::before {
+/* Inline code unified radius token (4px) */
+.sl-markdown-content code:not(:where(.not-content *, .expressive-code *)) {
+	border-radius: var(--r-sm);
+}
+
+/* Expressive Code: unified flat full-width header (zero tab protrusion, zero top color stripe), copy button inside header right, 8px frame / 4px button radii */
+.expressive-code .frame {
+	border-radius: var(--r-md);
+}
+
+.expressive-code .frame pre {
+	border: 1px solid var(--rule);
+	border-radius: var(--r-md);
+}
+
+.expressive-code .frame:is(.has-title, .is-terminal) pre {
+	border-top: 0;
+	border-radius: 0 0 var(--r-md) var(--r-md);
+}
+
+.expressive-code .frame:is(.has-title, .is-terminal) .header {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	min-height: 2.75rem;
+	padding-block: var(--sp-atom);
+	padding-inline-start: var(--ec-codePadInl);
+	padding-inline-end: calc(2.5rem + var(--sp-row));
+	background: var(--paper-wash);
+	color: var(--ink-2);
+	border: 1px solid var(--rule);
+	border-bottom: 1px solid var(--rule);
+	border-radius: var(--r-md) var(--r-md) 0 0;
+	font-size: var(--fs-meta);
+	font-weight: 500;
+	letter-spacing: normal;
+}
+
+.expressive-code .frame:is(.has-title, .is-terminal) .header::before,
+.expressive-code .frame:is(.has-title, .is-terminal) .header::after {
 	display: none;
+}
+
+.expressive-code .frame.has-title:not(.is-terminal) .title {
+	background: transparent;
+	border: none;
+	border-radius: 0;
+	margin: 0;
+	padding: 0;
+	color: inherit;
+	overflow: visible;
+}
+
+.expressive-code .frame.has-title:not(.is-terminal) .title::after {
+	display: none;
+}
+
+.expressive-code .frame:is(.has-title, .is-terminal) .copy {
+	inset-block-start: calc((2.75rem - 2rem) / 2);
+	inset-inline-end: var(--sp-atom);
+	z-index: 2;
+}
+
+.expressive-code .frame:is(.has-title, .is-terminal) .copy button {
+	width: 2rem;
+	height: 2rem;
+	border-radius: var(--r-sm);
+	background: transparent;
+}
+
+.expressive-code .copy button,
+.expressive-code .copy .feedback {
+	border-radius: var(--r-sm);
+}
+
+.expressive-code .frame:is(.has-title, .is-terminal) :nth-child(1 of .ec-line) .code {
+	padding-inline-end: var(--ec-codePadInl);
+}
+
+/* Starlight Steps: unify with Skills editorial serif step numbers & vertical stem, zero stem under last step */
+.sl-steps {
+	--bullet-size: var(--skill-num-h);
+}
+
+.sl-steps > li {
+	padding-inline-start: calc(var(--skill-rail-w) + var(--sp-heading));
+	padding-bottom: var(--sp-heading);
+	min-height: var(--skill-num-h);
+}
+
+.sl-steps > li:last-child {
+	padding-bottom: 0;
+}
+
+.sl-steps > li::before {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--skill-rail-w);
+	height: var(--skill-num-h);
+	line-height: 1;
+	font-family: var(--font-heading);
+	font-size: var(--fs-step-num);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+	color: var(--sl-color-white);
+	background-color: transparent;
+	border-radius: 0;
+	box-shadow: none;
+}
+
+.sl-steps > li::after {
+	top: var(--skill-stem-top);
+	bottom: var(--sp-atom);
+	inset-inline-start: calc((var(--skill-rail-w) - var(--step-stem-width)) / 2);
+	width: var(--step-stem-width);
+	background-color: var(--pen-ink);
+}
+
+.sl-steps > li:last-child::after {
+	display: none;
+	height: 0;
+	content: none;
+}
+
+.sl-steps > li > :first-child {
+	transform: none;
+	margin-bottom: 0;
+}
+
+/* Quickstart step headings promoted from h3 -> h2 for heading order while keeping original h3 visual style */
+.sl-markdown-content .sl-steps > li > .sl-heading-wrapper:first-child {
+	margin-top: 0;
+	padding-top: var(--sp-micro);
+}
+
+.sl-markdown-content .sl-steps > li h2 {
+	font-family: var(--sl-font);
+	font-size: var(--sl-text-h3);
+	font-weight: 600;
+	letter-spacing: normal;
+	line-height: var(--sl-line-height-headings);
 }
 
 /* LinkCard surface on paper (light & dark, zero shadow) */
@@ -746,6 +912,14 @@ h1#_top {
 
 	.skill-row {
 		column-gap: var(--sp-row);
+	}
+
+	.sl-steps > li {
+		padding-inline-start: calc(var(--skill-rail-w) + var(--sp-row));
+	}
+
+	.expressive-code .frame:is(.has-title, .is-terminal) .copy button {
+		opacity: 0.75;
 	}
 
 	.skill-dl {
