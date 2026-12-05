@@ -1,0 +1,72 @@
+---
+title: Agent Adapters & Hooks
+description: Setup targets, hook lifecycles, MCP wiring, and differences across Claude Code, Antigravity, Codex, OpenCode, and Pi / Oh My Pi.
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import SourceLinks from '../../../components/SourceLinks.astro';
+
+<p class="page-lead">One shared core drives six coding-agent harnesses (five adapter targets in <code>install.mjs</code>) with identical guard policy and local state.</p>
+
+## Supported agents matrix
+
+| Agent | `--only` | Install target | Skills & roles | MCP & hooks |
+|---|---|---|---|---|
+| **Claude Code** *(most tested)* | `claude` *(prints `/plugin` steps)* | `.claude-plugin/`, `hooks/hooks.json`, `.mcp.json` | Plugin: 7 skills, 3 role agents | `.mcp.json` · `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop` |
+| **Antigravity (`agy`)** | `agy` | `~/.gemini/config/plugins/open-adhd/` (copied tree) | Copied: 7 skills, 3 role agents | `mcp_config.json` · `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `Stop` (`--format agy`) |
+| **Codex** | `codex` | `~/.agents/skills/` + `~/.codex/hooks.json` (merged) | Symlinks: 7 skills · roles manual | `open-adhd-mcp` bin · `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop` |
+| **OpenCode** (V2 & V1) | `opencode` | `~/.agents/skills/` + `~/.config/opencode/plugins/openadhd.js` | Symlinks: 7 skills · roles manual | `open-adhd-mcp` bin · V2 `setup` + V1 `server` plugin + failure-loop recording |
+| **Pi / Oh My Pi (`omp`)** | `pi` | `~/.agents/skills/` + `~/.pi\|.omp/agent/extensions/openadhd.ts` | Symlinks: 7 skills · roles manual | `open-adhd-mcp` bin · `tool_call` (blocks) + `before_agent_start` (compass patch) |
+
+`--only cli` links `~/.local/bin/open-adhd` → `core/openadhd.mjs` and `~/.local/bin/open-adhd-mcp` → `core/openadhd-mcp.mjs`.
+
+## Hook lifecycle & protocol notes
+
+Every hook entry point delegates to `core/policy.mjs` and `core/hooks.mjs` and fails open on error:
+
+- **KV-cache stability:** `compassHash(root)` hashes `state.json`, `now.jsonl`, and active pattern IDs into `.openadhd/runtime/compass.seen`, re-injecting the compass only when workspace truth actually changes.
+- **PreToolUse vs PostToolUse:** `PreToolUse` runs with `blocksOnly: true` so soft warnings (scope drift, install pulls, heavy-command advice) are not consumed before `PostToolUse` runs.
+- **Antigravity nudge queue:** Because Antigravity `PostToolUse` only supports `overwriteResult` and `Stop` only supports `decision: "continue"`, `hookResponseAgy` queues soft warnings and stop reminders into `.openadhd/runtime/pending_nudge.json` (max 3) and surfaces them cleanly on the next `PreInvocation`.
+- **Pi / Oh My Pi limitation:** `adapters/pi/openadhd.ts` patches `systemPromptOptions.sections["open-adhd"]` on `before_agent_start` to preserve prompt caching and enforces hard blocks on `tool_call`, but does not wire `PostToolUse` failure-loop tracking.
+
+## Adapter setup details
+
+<Tabs>
+  <TabItem label="Claude Code">
+    Install directly from Claude Code using the repository's `.claude-plugin/marketplace.json`:
+
+    ```text title="Claude Code"
+    /plugin marketplace add ~/project/openadhd
+    /plugin install open-adhd@open-adhd
+    ```
+
+    This registers all 7 skills, all 3 role agents, `.mcp.json`, and `hooks/hooks.json`.
+  </TabItem>
+  <TabItem label="Antigravity">
+    Run `node install.mjs --only cli,agy --apply`. The installer copies real files (not symlinks) into `~/.gemini/config/plugins/open-adhd/` so Go/regular-file plugin scanners discover every skill, role agent, rule, hook, and MCP config reliably. Restart or reload Antigravity plugins after `--apply`, then verify with `node install.mjs --only cli,agy --doctor`.
+  </TabItem>
+  <TabItem label="Codex">
+    Run `node install.mjs --only cli,codex --apply`. The installer symlinks skills into `~/.agents/skills/` and merges `adapters/codex/hooks.json` into `~/.codex/hooks.json` after creating a timestamped backup (`hooks.json.bak-openadhd-<timestamp>`). Accept the trust prompt when Codex loads the new hooks on first run.
+  </TabItem>
+  <TabItem label="OpenCode">
+    Run `node install.mjs --only cli,opencode --apply`. This links skills into `~/.agents/skills/` and links `adapters/opencode/openadhd.js` into `~/.config/opencode/plugins/openadhd.js`. The plugin supports both OpenCode V2 (`setup`: `execute.before`, `execute.after`, session context) and V1 (`server`: `tool.execute.before`, `after`, `system.transform`).
+  </TabItem>
+  <TabItem label="Pi / Oh My Pi">
+    Run `node install.mjs --only cli,pi --apply`. This links skills into `~/.agents/skills/` and links `adapters/pi/openadhd.ts` into `~/.pi/agent/extensions/openadhd.ts` and `~/.omp/agent/extensions/openadhd.ts` whenever those directories exist.
+  </TabItem>
+</Tabs>
+
+<Aside type="note" title="Testing coverage">
+  The Claude Code path is exercised most. Treat the Antigravity, Codex, OpenCode, and Pi / Oh My Pi adapters as less tested and run `node install.mjs --doctor` after installing.
+</Aside>
+
+<SourceLinks
+	items={[
+		{ path: 'hooks/hooks.json' },
+		{ path: 'adapters/antigravity', kind: 'tree', label: 'adapters/antigravity/' },
+		{ path: 'adapters/codex/hooks.json' },
+		{ path: 'adapters/opencode/openadhd.js' },
+		{ path: 'adapters/pi/openadhd.ts' },
+		{ path: 'core/hooks.mjs' },
+	]}
+/>

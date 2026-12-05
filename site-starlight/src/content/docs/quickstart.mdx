@@ -4,17 +4,20 @@ description: Install OpenAdhd and initialize your first project.
 ---
 
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import SourceLinks from '../../components/SourceLinks.astro';
 import { withBase } from '../../lib/url';
 
+<p class="page-lead">Install the CLI, MCP server, and agent adapters, then initialize your first workspace.</p>
+
 <Aside type="note" title="Requirements">
-  Node 20 or newer. Zero npm runtime dependencies, offline, and no telemetry.
+  Node 20 or newer. Zero npm runtime dependencies, 100% offline, and no telemetry.
 </Aside>
 
 <Steps>
 
 1. ## Install OpenAdhd
 
-   Clone the repository and run the installer. The default command is a dry run that lists every file and link before changing anything.
+   Clone the repository and run the installer. The default command is a dry run that prints every file and symlink before changing anything.
 
    ```sh title="Terminal"
    git clone https://github.com/unclejobs-ai/openadhd ~/project/openadhd && cd ~/project/openadhd
@@ -24,22 +27,22 @@ import { withBase } from '../../lib/url';
    node install.mjs --doctor    # check Node, links, JSON, and the MCP handshake
    ```
 
-   To install only some parts, pass `--only`, for example `node install.mjs --only cli,agy --apply`.
+   To install only specific targets, pass `--only` with a comma-separated list (`cli,agy,claude,codex,opencode,pi`), for example `node install.mjs --only cli,agy --apply`. Run `node install.mjs --uninstall --apply` to remove links and copied plugin files.
 
 2. ## Claude Code plugin
 
-   If you use Claude Code, add the local marketplace and install the plugin:
+   Claude Code installs plugins from its own command prompt. Add the local marketplace and install the plugin:
 
    ```text title="Claude Code"
    /plugin marketplace add ~/project/openadhd
    /plugin install open-adhd@open-adhd
    ```
 
-   The Claude Code path is the one exercised most; treat the other agents (Antigravity, Codex, OpenCode, Pi / Oh My Pi) as less tested.
+   The Claude Code path is exercised most; treat Antigravity, Codex, OpenCode, and Pi / Oh My Pi as less tested.
 
 3. ## Initialize your project
 
-   Run these commands inside your project directory to create `.openadhd/`, set your north star and non-goal, pick your current `NOW`, and start one active bet:
+   Run these commands inside your repository root to create `.openadhd/`, record your north star and non-goal, set your current `NOW`, and open one active bet:
 
    ```sh title="Terminal"
    open-adhd init
@@ -55,13 +58,15 @@ import { withBase } from '../../lib/url';
 
 <CardGrid>
   <LinkCard
-    title="Limits"
-    description="Read what the guards match, what they miss, and how to turn them off."
-    href={withBase('/limits/')}
+    title="Coding Agents & Solo Workflow"
+    description="Follow a full solo cycle from sharpener contract to independent verifier."
+    href={withBase('/use-cases/coding-agents/')}
   />
   <LinkCard
-    title="Introduction"
-    description="Return to the OpenAdhd overview."
-    href={withBase('/')}
+    title="Guards & Limits"
+    description="Read what the guards block, what they miss, and how to turn them off."
+    href={withBase('/core/guards-and-limits/')}
   />
 </CardGrid>
+
+<SourceLinks items={[{ path: 'install.mjs' }, { path: '.claude-plugin/marketplace.json' }]} />

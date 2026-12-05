@@ -1,0 +1,83 @@
+---
+title: CLI & MCP Reference
+description: Complete reference for open-adhd CLI commands, install.mjs options, the 3-tool stdio MCP server, 4 MCP resources, and locale settings.
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import SourceLinks from '../../../components/SourceLinks.astro';
+
+<p class="page-lead">Every state operation works through both the <code>open-adhd</code> CLI and the local <code>open-adhd-mcp</code> stdio server.</p>
+
+## CLI commands
+
+`open-adhd` exposes 18 commands (plus the `compass` alias for `status`, `version` / `--version`, and `node install.mjs`).
+
+<Tabs>
+  <TabItem label="Daily workflow">
+    | Command | Usage | What it does |
+    |---|---|---|
+    | `init` | `open-adhd init [--name "..."] [--json]` | Creates `.openadhd/` state files at the repo root. |
+    | `status` | `open-adhd status [--json]` *(alias: `compass`)* | Prints the 3–4 line compass (or full state + patterns JSON). |
+    | `patterns` | `open-adhd patterns [--json]` | Shows active mode (`focus/recover/narrow/verify/sweep`), signals, and 14-day rhythm. |
+    | `now` | `open-adhd now "<one thing>" \| done\|not [--output "..."] [--json]` | Shows, sets, or closes the active `NOW` entry. |
+    | `notnow` | `open-adhd notnow "<parked idea>"` | Appends a parked idea to `.openadhd/notnow.md` and echoes `NOW`. |
+    | `triage` | `open-adhd triage "<pull>" --verdict now\|notnow\|never --why "..."` | Logs a 30-second verdict; parks `notnow` or replaces `NOW`. |
+    | `demo` | `open-adhd demo "<what you showed>"` | Logs a visible demo and resets `toolCallsSinceCommit`. |
+  </TabItem>
+  <TabItem label="Scope, gates & lessons">
+    | Command | Usage | What it does |
+    |---|---|---|
+    | `set` | `open-adhd set north\|who\|pain\|promise\|nongoal\|channel\|budget\|stage\|freeze <val>` | Updates `state.json` fields (`stage` also writes a decision receipt). |
+    | `bet` | `open-adhd bet [add "<title>" --paths "src/a/**" [--weeks 2] \| done\|drop <id>] [--json]` | Lists bets, opens a scoped bet (1 active / 2 queued), or closes and promotes queued bets. |
+    | `decide` | `open-adhd decide "<question>" --options "A\|B" --chose A --why "..." [--undo "..."]` | Appends a decision receipt to `.openadhd/decisions.jsonl`. |
+    | `verdict` | `open-adhd verdict continue\|narrow\|pivot\|stop --why "..."` | Records a stage/bet verdict (`pivot` → `frame`, `stop` → `stopped`). |
+    | `lesson` | `open-adhd lesson "<mistake>" --rule "<guard>"` | Appends to `lessons.jsonl` and keeps the latest 15 rules in `AGENTS.md`. |
+    | `check` | `open-adhd check [--json]` | Runs 13 repo hygiene checks and computes a 0–100 score. |
+    | `gate` | `open-adhd gate [tick <id> --evidence "..."] [--stage <name>] [--json]` | Lists current stage gates or records evidence for a manual gate. |
+    | `stage next` | `open-adhd stage next [--force --why "..."]` | Advances stage when all gates pass (`--force` requires `--why` and writes a receipt). |
+  </TabItem>
+  <TabItem label="Guards, hooks & installer">
+    | Command | Usage | What it does |
+    |---|---|---|
+    | `heavy run` | `open-adhd heavy run [--wait sec] -- <cmd>` | Waits for `~/.openadhd/heavy.lock.d` (default 3600s, timeout exit `75`) and runs `<cmd>`. |
+    | `stats` | `open-adhd stats [--json]` | Aggregates rule counts from `.openadhd/runtime/events.jsonl`. |
+    | `hook` | `open-adhd hook [--format claude\|agy] <Event>` | Reads stdin JSON hook payload and outputs protocol response (fail-open). |
+    | `version` | `open-adhd version` / `open-adhd --version` | Prints `0.5.0`. |
+    | `install.mjs` | `node install.mjs [--apply] [--only cli,agy,claude,codex,opencode,pi] [--uninstall] [--doctor]` | Dry-run plan by default; `--apply` installs, `--uninstall` removes, `--doctor` checks Node, links, JSON, and MCP handshake. |
+  </TabItem>
+</Tabs>
+
+## Local MCP server (3 tools)
+
+`open-adhd-mcp` (`core/openadhd-mcp.mjs`) is a zero-dependency stdio JSON-RPC 2.0 server (`2025-03-26`). Instead of exposing dozens of CRUD schemas, it ships three tools:
+
+| Tool | Inputs | Behavior |
+|---|---|---|
+| `openadhd_state` | `cwd`, `includeCheck` (default `false`), `includePatterns` (default `true`), `lang` (`en`\|`ko`) | Returns compass, stage, north star, active `NOW`, bets, gates, patterns, and optional repo check in one call. |
+| `openadhd_act` | `cwd`, `action`, `params` | Executes one receipt-audited mutation and returns the refreshed compass. Actions (15): `init`, `set`, `now`, `now_close`, `notnow`, `triage`, `bet_add`, `bet_done`, `bet_drop`, `decide`, `verdict`, `demo`, `lesson`, `gate_tick`, `stage_next`. |
+| `openadhd_codemode` | `cwd`, `code` (`<=16KB`), `timeoutMs` (`100..2000`, default `1000`) | Runs read-only JS inside a `node:vm` context (`strings: false`, `wasm: false`, zero host objects, output `<=8KB`). Exposes 12 `adhd.*` helpers: `state()`, `compass()`, `patterns()`, `check()`, `gate(stage)`, `logs(kind, limit)`, `notnow()`, `refs()`, `git.status()`, `git.diffFiles()`, `git.branches()`, `matchPaths(files, globs)`. |
+
+<Aside type="caution" title="Sandbox scope">
+  Node documents `node:vm` as not a security boundary. Treat `openadhd_codemode` as a read-only convenience for the agent's own queries, not as isolation for untrusted code.
+</Aside>
+
+## MCP resources (4 URIs)
+
+| URI | MIME type | Contents |
+|---|---|---|
+| `open-adhd://compass` | `text/plain` | 3–4 line workspace compass with active pattern line. |
+| `open-adhd://patterns` | `application/json` | Behavioral signals and 14-day builder rhythm. |
+| `open-adhd://state` | `application/json` | Full `statusSnapshot` (`includePatterns: true`). |
+| `open-adhd://notnow` | `text/markdown` | Raw contents of `.openadhd/notnow.md`. |
+
+## Locale and environment
+
+`core/i18n.mjs` resolves output language in order: explicit `lang` argument → `OPENADHD_LANG` → `LC_ALL` / `LC_MESSAGES` / `LANG` → `"en"`. Any value starting with `ko` switches compass lines, warnings, and gate labels to Korean.
+
+```sh title="Environment variables"
+OPENADHD_LANG=ko           # force Korean output (or "en" for English)
+OPENADHD_OFF=1             # disable all hooks and guards (human-only)
+OPENADHD_LEARN_HOME=~/notes # optional notes directory for /open-adhd:learn
+```
+
+<SourceLinks items={[{ path: 'core/cli.mjs' }, { path: 'core/openadhd-mcp.mjs' }, { path: 'core/i18n.mjs' }]} />

@@ -1,0 +1,91 @@
+---
+title: Skill & Agent Frontmatter
+description: The 6-key agentskills.io SKILL.md frontmatter contract, 3-key agents/*.md frontmatter, and CI validation rules.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import SourceLinks from '../../../components/SourceLinks.astro';
+
+<p class="page-lead">Every skill and role agent uses a strict YAML frontmatter contract verified on every test run by <code>scripts/validate-skills.mjs</code>.</p>
+
+## Skill frontmatter (`SKILL.md`)
+
+`skills/*/SKILL.md` follows the six-key `agentskills.io` frontmatter schema. Unknown top-level keys fail CI.
+
+| Key | Required | Value in OpenAdhd | Purpose |
+|---|---|---|---|
+| `name` | Yes | Matches folder name (`aim`, `probe`, `stack`, `trace`, `deliver`, `triage`, `learn`) | Slash command (`/open-adhd:<name>`) and skill ID. |
+| `description` | Yes | 1–3 English sentences + `Use when …` triggers | Tells the agent when to activate the skill. |
+| `license` | Yes | `MIT` | Declares open-source license. |
+| `compatibility` | Optional | `"Requires Node >= 20 and open-adhd CLI or open-adhd-mcp"` | Runtime requirement notice. |
+| `allowed-tools` | Optional | `"openadhd_state openadhd_act openadhd_codemode"` | Preferred local MCP tools for the skill. |
+| `metadata` | Optional | `version` (`"0.5.0"`), `stage`, `companion-agent` | Structured release version, stage, and paired Layer 2 agent path. |
+
+```yaml title="skills/aim/SKILL.md (lines 1–11)"
+---
+name: aim
+description: Aim before building — set the target person, their pain, the promise, non-goals, the first sales channel, and the customer journey. Use when someone says "I want to build X", has no north star, when README / PRD / landing describe different users or prices, or asks how to sell or reach users. Step 1 of the open-adhd workflow (aim -> probe -> stack -> trace -> deliver).
+license: MIT
+compatibility: "Requires Node >= 20 and open-adhd CLI or open-adhd-mcp"
+allowed-tools: "openadhd_state openadhd_act openadhd_codemode"
+metadata:
+  version: "0.5.0"
+  stage: "frame"
+  companion-agent: "agents/sharpener.md"
+---
+```
+
+## Actual skill metadata
+
+| Skill | `metadata.version` | `metadata.stage` | `metadata.companion-agent` |
+|---|---|---|---|
+| `aim` | `0.5.0` | `frame` | `agents/sharpener.md` |
+| `probe` | `0.5.0` | `frame` | `agents/sharpener.md` |
+| `stack` | `0.5.0` | `prove` | `agents/sharpener.md` |
+| `trace` | `0.5.0` | `prove` | `agents/sharpener.md, agents/verifier.md` |
+| `deliver` | `0.5.0` | `ship` | `agents/verifier.md` |
+| `triage` | `0.5.0` | `any` | `agents/coach.md` |
+| `learn` | `0.5.0` | `any` | `agents/verifier.md` |
+
+## Role agent frontmatter (`agents/*.md`)
+
+Layer 2 role agents (`sharpener.md`, `verifier.md`, `coach.md`) require three frontmatter keys: `name`, `description`, and `license`.
+
+```yaml title="agents/sharpener.md (lines 1–5)"
+---
+name: open-adhd-sharpener
+description: Pre-build reframer and spec sharpener. Turns vague tasks into crisp Bet/NOW contracts with 4-step deepening, primary-source check, external oracle, and Experiment-vs-Taste split.
+license: MIT
+---
+```
+
+| File | `name` | `license` |
+|---|---|---|
+| `agents/sharpener.md` | `open-adhd-sharpener` | `MIT` |
+| `agents/verifier.md` | `open-adhd-verifier` | `MIT` |
+| `agents/coach.md` | `open-adhd-coach` | `MIT` |
+
+## CI validation rules
+
+`npm test` runs `node scripts/validate-skills.mjs` after the core, pattern, and MCP test suites. It enforces six deterministic checks:
+
+| Check | Rule |
+|---|---|
+| Skill cap | `<= 7` skills under `skills/` (and at least 1). |
+| Line budget | Each `SKILL.md` is `<= 120` lines. |
+| Frontmatter keys | Only the 6 allowed keys on `SKILL.md`; `name`, `description`, and `license` required on both skills and role agents. |
+| Harness portability | Rejects Claude-Code-only `` !`...` `` shell preprocessing syntax in `SKILL.md`. |
+| Relative links | Every non-HTTP markdown link inside `SKILL.md` must resolve to an existing file. |
+| Public hygiene | Scans `skills/`, `agents/`, `core/`, `adapters/`, `workflows/`, `.claude-plugin/`, `hooks/`, root docs, and tracked `.openadhd/` files for private leak strings. |
+
+<Aside type="tip" title="Run validator standalone">
+  Run `npm run test:skills` at the repository root to execute `scripts/validate-skills.mjs` without running the full test suite.
+</Aside>
+
+<SourceLinks
+	items={[
+		{ path: 'scripts/validate-skills.mjs' },
+		{ path: 'skills/aim/SKILL.md' },
+		{ path: 'agents/sharpener.md' },
+	]}
+/>

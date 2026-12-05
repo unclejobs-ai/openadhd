@@ -3,40 +3,87 @@ title: Introduction
 description: Keeps you and your coding agent on one thing until it ships.
 ---
 
+import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import ArchLayersDiagram from '../../components/ArchLayersDiagram.astro';
 import FlowDiagram from '../../components/FlowDiagram.astro';
+import SourceLinks from '../../components/SourceLinks.astro';
 import { withBase } from '../../lib/url';
 
-<div class="not-content intro-page">
-	<p class="page-lead">Keeps you and your coding agent on one thing until it ships.</p>
+<p class="page-lead">Keeps you and your coding agent on one thing until it ships.</p>
 
-	<div class="intro-body">
-		<p class="intro-prose"><span translate="no">OpenAdhd</span> sits around your coding agent: one task is <strong>NOW</strong>, and everything else is parked as <strong>NOT NOW</strong>.</p>
+<Aside type="note" title="Not a medical tool">
+  OpenAdhd is an engineering workflow harness, not a medical or diagnostic tool, and it never decides for you. Runs locally on Node 20+ with zero runtime dependencies and no telemetry.
+</Aside>
 
-		<aside class="doc-callout" role="note" aria-label="Notice">
-			<svg
-				class="doc-callout__icon"
-				viewBox="0 0 20 20"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="1.6"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-				aria-hidden="true"
-			>
-				<circle cx="10" cy="10" r="8" />
-				<path d="M10 9v5" />
-				<path d="M10 6.5h.01" />
-			</svg>
-			<p class="doc-callout__text">OpenAdhd is not a medical or diagnostic tool, and it never decides for you.</p>
-		</aside>
-	</div>
-
-	<FlowDiagram />
-
-	<div class="intro-actions">
-		<a class="btn-primary" href={withBase('/quickstart/')} id="cta-quickstart">Quickstart</a>
-		<a class="link-secondary" href={withBase('/skills/')}>See the seven skills</a>
-	</div>
-
-	<p class="page-facts">Node 20 or newer · zero npm runtime dependencies · offline, no telemetry</p>
+<div class="intro-actions not-content">
+  <a class="btn-primary" href={withBase('/quickstart/')} id="cta-quickstart">Quickstart</a>
+  <a class="link-secondary" href={withBase('/core/skills/')}>See the seven skills</a>
 </div>
+
+## Why OpenAdhd
+
+Coding agents made writing code cheap. They also made it cheap to build the wrong thing, open ten side quests, and stall at 90%.
+
+For a fast, easily pulled brain there are two times: **NOW** and **NOT NOW**. OpenAdhd (`open` + **Aim · Decide · Hold · Deliver**) sits around your coding agent and holds that line. The product is OpenAdhd, the command and plugin are `open-adhd`, and project state lives in `.openadhd/`.
+
+## What it does
+
+| When this happens | OpenAdhd does this |
+|---|---|
+| A new tool or idea pulls you mid-task | Shows your current `NOW` and offers a 30-second triage (`NOW`, `NOT NOW`, or `NEVER`). Parked ideas go to `.openadhd/notnow.md`. |
+| Scope creeps | Holds one active bet with file paths and a due date, and warns once when an edit lands outside it. |
+| The agent grades its own work | Ships three separate role agents for planning, verification, and weekly review. |
+| A command cannot be undone | Blocks common forms of `rm -rf`, force push, `git reset --hard`, and DB drops until re-run with a target confirmation. |
+| Two heavy builds start at once | Blocks the second one so `open-adhd heavy run -- <cmd>` waits in line instead. |
+| You are about to release | During the `ship` stage, blocks file-tool writes that create new files outside the active bet. |
+
+## Architecture
+
+OpenAdhd wraps your agent in four local layers backed by plain files in `.openadhd/`. A local pattern engine (`core/patterns.mjs`) reads those logs and git state for seven recurring signals and adds one line to the compass when one fires.
+
+<ArchLayersDiagram />
+
+## The workflow
+
+Five skills run in order from framing to release, and two can be called at any time. See <a href={withBase('/core/skills/')}>The Seven Skills</a> for what each skill takes and leaves behind.
+
+<FlowDiagram />
+
+## Supported agents
+
+| Agent | Skills | Role agents | MCP server | Hooks |
+|---|---|---|---|---|
+| Claude Code | Plugin | Plugin | `.mcp.json` | `hooks/hooks.json` |
+| Antigravity (`agy`) | Plugin | Plugin | `mcp_config.json` | `adapters/antigravity/hooks.json` |
+| Codex | `~/.agents/skills/` | Manual prompt | `open-adhd-mcp` | `~/.codex/hooks.json` |
+| OpenCode | `~/.agents/skills/` | Manual prompt | `open-adhd-mcp` | `adapters/opencode/openadhd.js` |
+| Pi / Oh My Pi | `~/.agents/skills/` | Manual prompt | `open-adhd-mcp` | `adapters/pi/openadhd.ts` |
+
+The Claude Code path is exercised most; treat the other five harnesses as less tested. Full setup differences live in <a href={withBase('/reference/adapters/')}>Agent Adapters &amp; Hooks</a>.
+
+## Where to go next
+
+<CardGrid>
+  <LinkCard
+    title="Quickstart"
+    description="Clone the repository, run the dry-run installer, and initialize .openadhd/ in your project."
+    href={withBase('/quickstart/')}
+  />
+  <LinkCard
+    title="Coding Agents & Solo Workflow"
+    description="See how the four layers stop pulls, scope drift, self-grading, and failure loops."
+    href={withBase('/use-cases/coding-agents/')}
+  />
+  <LinkCard
+    title="The Seven Skills"
+    description="Walk through aim, probe, stack, trace, deliver, plus triage and learn."
+    href={withBase('/core/skills/')}
+  />
+  <LinkCard
+    title="Repository & State Layout"
+    description="Inspect the repository directory tree, .openadhd/ files, and frontmatter rules."
+    href={withBase('/reference/repository-layout/')}
+  />
+</CardGrid>
+
+<SourceLinks items={[{ path: 'README.md' }, { path: 'PHILOSOPHY.md' }]} />
