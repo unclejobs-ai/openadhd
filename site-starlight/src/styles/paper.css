@@ -373,6 +373,11 @@ h1#_top {
 }
 
 /* Search modal & Pagefind UI: >= 16px floor and --r-md corner tokens (light & dark) */
+site-search button[data-open-modal] > kbd {
+	font-size: var(--fs-meta);
+	line-height: 1.35;
+}
+
 site-search dialog,
 #starlight__search {
 	--pagefind-ui-scale: 1;
@@ -682,9 +687,13 @@ site-search button[data-close-modal] {
 
 .flow-svg .svg-node-desc {
 	font-family: var(--sl-font);
-	font-size: 14px;
+	font-size: var(--fs-row);
 	font-weight: 400;
 	fill: var(--ink-2);
+}
+
+.flow-svg--desktop .svg-node-desc {
+	font-size: var(--fs-meta);
 }
 
 .flow-caption {
