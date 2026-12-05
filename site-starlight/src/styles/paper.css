@@ -329,6 +329,16 @@ h1#_top {
 	border-color: var(--aside-caution-border);
 }
 
+/* Expressive Code terminal header: hide traffic-light dots (Starlight theme overrides terminalTitlebarDotsOpacity) and left-align title with code start */
+.expressive-code .frame.is-terminal .header {
+	justify-content: flex-start;
+	padding-inline: var(--ec-codePadInl);
+}
+
+.expressive-code .frame.is-terminal .header::before {
+	display: none;
+}
+
 /* LinkCard surface on paper (light & dark, zero shadow) */
 .sl-link-card {
 	background-color: var(--paper-raised);
@@ -387,7 +397,7 @@ h1#_top {
 }
 
 .intro-prose {
-	margin: 0 0 var(--sp-heading);
+	margin: 0 0 var(--sp-row);
 	font-size: var(--sl-text-body);
 	line-height: var(--sl-line-height);
 	color: var(--ink-1);

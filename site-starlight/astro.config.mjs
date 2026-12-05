@@ -8,6 +8,7 @@ export default defineConfig({
 		starlight({
 			title: 'OpenAdhd',
 			pagination: false,
+			tableOfContents: false,
 			customCss: ['./src/styles/paper.css'],
 			sidebar: [
 				{ label: 'Introduction', link: '/' },
