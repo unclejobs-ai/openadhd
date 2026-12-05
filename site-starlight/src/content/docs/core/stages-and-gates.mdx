@@ -9,17 +9,19 @@ import { withBase } from '../../../lib/url';
 
 <p class="page-lead">Move through five stages — frame, prove, ship, learn, grow — with concrete exit gates and reversible verdicts.</p>
 
+<SourceLinks placement="top" items={[{ path: 'core/check.mjs' }]} />
+
 Each stage defines what belongs now, what stays out of scope, and which gates must pass before advancing. Automatic gates (`[auto]`) are evaluated by `open-adhd check`; manual gates (`[evidence]`) require a concrete artifact, link, person, and date.
 
 ## The five stages
 
-| Stage | Goal | Skills & roles | Do now | Not yet |
-|---|---|---|---|---|
-| `0 · frame` | Name who, pain, promise, and channel | `/open-adhd:aim`, `sharpener` | User interviews, try alternatives first-hand, north star, channel hypothesis | Design system, auth, billing, second feature |
-| `1 · prove` | Test demand cheaply and demo one thin slice | `/open-adhd:probe`, `/open-adhd:stack`, `/open-adhd:trace`, `sharpener`, `verifier` | Pretotype, one-page architecture, end-to-end tracer, 1–2 weekly demos, start external waits | Extra screens, premature optimization, settings UI, team features |
-| `2 · ship` | Stranger can install, pay, and update | `/open-adhd:deliver`, `verifier` | Clean-machine rehearsal, signing/HTTPS, fix CI and leak checks (feature freeze active) | New files outside the active bet |
-| `3 · learn` | Bring real users and measure one metric | `/open-adhd:aim`, `/open-adhd:triage`, `coach` | Run one acquisition channel, measure one weekly core metric, weekly sweep | Unvalidated expansion |
-| `4 · grow` | Expand one bet at a time | All skills + `open-adhd decide` | Re-answer frame questions for each expansion, keep active bet budget | Unbounded parallel bets |
+| Stage & skills | Goal | Do now | Not yet |
+|---|---|---|---|
+| `0 · frame`<br/>`/open-adhd:aim`, `sharpener` | Name who, pain, promise, and channel | User interviews, try alternatives first-hand, north star, channel hypothesis | Design system, auth, billing, second feature |
+| `1 · prove`<br/>`/open-adhd:probe`, `/open-adhd:stack`, `/open-adhd:trace`, `sharpener`, `verifier` | Test demand cheaply and demo one thin slice | Pretotype, one-page architecture, end-to-end tracer, 1–2 weekly demos, start external waits | Extra screens, premature optimization, settings UI, team features |
+| `2 · ship`<br/>`/open-adhd:deliver`, `verifier` | Stranger can install, pay, and update | Clean-machine rehearsal, signing/HTTPS, fix CI and leak checks (feature freeze active) | New files outside the active bet |
+| `3 · learn`<br/>`/open-adhd:aim`, `/open-adhd:triage`, `coach` | Bring real users and measure one metric | Run one acquisition channel, measure one weekly core metric, weekly sweep | Unvalidated expansion |
+| `4 · grow`<br/>All skills + `open-adhd decide` | Expand one bet at a time | Re-answer frame questions for each expansion, keep active bet budget | Unbounded parallel bets |
 
 ## Exit gates by stage
 
@@ -27,7 +29,7 @@ Each stage defines what belongs now, what stays out of scope, and which gates mu
 
 | Stage | Gate ID | Kind | Requirement |
 |---|---|---|---|
-| `frame` | `northStar` | `auto` | One-sentence north star is set in `.openadhd/state.json`. |
+| `frame` | `northStar` | `auto` | One-sentence north star is set in <code>.openadhd/<wbr/>state.json</code>. |
 | `frame` | `nonGoals` | `auto` | At least 3 non-goals recorded. |
 | `frame` | `commitment` | `evidence` | Target user committed time, money, or reputation. |
 | `frame` | `alternatives` | `evidence` | Tried current alternatives first-hand and noted gaps. |
@@ -37,7 +39,7 @@ Each stage defines what belongs now, what stays out of scope, and which gates mu
 | `prove` | `oneUser` | `evidence` | At least one person besides you used it. |
 | `prove` | `externalWaits` | `evidence` | Started external waits (signing, payment, store review). |
 | `prove` | `budget` | `auto` | Active bets within budget (`<= 1` by default). |
-| `ship` | `ci` | `auto` | PR CI configuration exists (`.github/workflows/*.yml`, `.gitlab-ci.yml`, or `.circleci/`). |
+| `ship` | `ci` | `auto` | PR CI configuration exists (<code>.github/workflows/<wbr/>*.yml</code>, `.gitlab-ci.yml`, or `.circleci/`). |
 | `ship` | `emptyPayment` | `auto` | No empty payment config values (`product_id`, `price_id`, `checkout_url`, etc.). |
 | `ship` | `secrets` | `auto` | No secret-like tokens in tracked repository files (strict: `warn` also fails). |
 | `ship` | `personalPaths` | `auto` | No personal home paths in shipped code (strict). |

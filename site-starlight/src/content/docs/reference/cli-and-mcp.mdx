@@ -8,6 +8,8 @@ import SourceLinks from '../../../components/SourceLinks.astro';
 
 <p class="page-lead">Every state operation works through both the <code>open-adhd</code> CLI and the local <code>open-adhd-mcp</code> stdio server.</p>
 
+<SourceLinks placement="top" items={[{ path: 'core/cli.mjs' }]} />
+
 ## CLI commands
 
 `open-adhd` exposes 18 commands (plus the `compass` alias for `status`, `version` / `--version`, and `node install.mjs`).
@@ -16,34 +18,34 @@ import SourceLinks from '../../../components/SourceLinks.astro';
   <TabItem label="Daily workflow">
     | Command | Usage | What it does |
     |---|---|---|
-    | `init` | `open-adhd init [--name "..."] [--json]` | Creates `.openadhd/` state files at the repo root. |
+    | `init` | `open-adhd init` `[--name "..."]` | Creates `.openadhd/` state files at the repo root (`--json`). |
     | `status` | `open-adhd status [--json]` *(alias: `compass`)* | Prints the 3–4 line compass (or full state + patterns JSON). |
     | `patterns` | `open-adhd patterns [--json]` | Shows active mode (`focus/recover/narrow/verify/sweep`), signals, and 14-day rhythm. |
-    | `now` | `open-adhd now "<one thing>" \| done\|not [--output "..."] [--json]` | Shows, sets, or closes the active `NOW` entry. |
+    | `now` | `open-adhd now "<one thing>"`<br/>`open-adhd now done\|not` `[--output "..."]` | Shows, sets, or closes the active `NOW` entry (`--json`). |
     | `notnow` | `open-adhd notnow "<parked idea>"` | Appends a parked idea to `.openadhd/notnow.md` and echoes `NOW`. |
-    | `triage` | `open-adhd triage "<pull>" --verdict now\|notnow\|never --why "..."` | Logs a 30-second verdict; parks `notnow` or replaces `NOW`. |
+    | `triage` | `open-adhd triage "<pull>"`<br/>`--verdict now\|notnow\|never` `--why "..."` | Logs a 30-second verdict; parks `notnow` or replaces `NOW`. |
     | `demo` | `open-adhd demo "<what you showed>"` | Logs a visible demo and resets `toolCallsSinceCommit`. |
   </TabItem>
   <TabItem label="Scope, gates & lessons">
     | Command | Usage | What it does |
     |---|---|---|
-    | `set` | `open-adhd set north\|who\|pain\|promise\|nongoal\|channel\|budget\|stage\|freeze <val>` | Updates `state.json` fields (`stage` also writes a decision receipt). |
-    | `bet` | `open-adhd bet [add "<title>" --paths "src/a/**" [--weeks 2] \| done\|drop <id>] [--json]` | Lists bets, opens a scoped bet (1 active / 2 queued), or closes and promotes queued bets. |
-    | `decide` | `open-adhd decide "<question>" --options "A\|B" --chose A --why "..." [--undo "..."]` | Appends a decision receipt to `.openadhd/decisions.jsonl`. |
-    | `verdict` | `open-adhd verdict continue\|narrow\|pivot\|stop --why "..."` | Records a stage/bet verdict (`pivot` → `frame`, `stop` → `stopped`). |
-    | `lesson` | `open-adhd lesson "<mistake>" --rule "<guard>"` | Appends to `lessons.jsonl` and keeps the latest 15 rules in `AGENTS.md`. |
+    | `set` | `open-adhd set <field> <val>` | Updates `state.json` (`north`, `who`, `pain`, `promise`, `nongoal`, `channel`, `budget`, `stage`, `freeze`; `stage` writes a receipt). |
+    | `bet` | `open-adhd bet add "<title>" --paths "<glob>"`<br/>`open-adhd bet done\|drop <id>` | Lists bets, opens a scoped bet (`--weeks 2`, 1 active / 2 queued), or closes and promotes queued bets (`--json`). |
+    | `decide` | `open-adhd decide "<question>"`<br/>`--options "A\|B" --chose A --why "..."` | Appends a decision receipt (`--undo "..."`) to `.openadhd/decisions.jsonl`. |
+    | `verdict` | `open-adhd verdict continue\|narrow\|pivot\|stop`<br/>`--why "..."` | Records a stage/bet verdict (`pivot` → `frame`, `stop` → `stopped`). |
+    | `lesson` | `open-adhd lesson "<mistake>"`<br/>`--rule "<guard>"` | Appends to `lessons.jsonl` and keeps the latest 15 rules in `AGENTS.md`. |
     | `check` | `open-adhd check [--json]` | Runs 13 repo hygiene checks and computes a 0–100 score. |
-    | `gate` | `open-adhd gate [tick <id> --evidence "..."] [--stage <name>] [--json]` | Lists current stage gates or records evidence for a manual gate. |
-    | `stage next` | `open-adhd stage next [--force --why "..."]` | Advances stage when all gates pass (`--force` requires `--why` and writes a receipt). |
+    | `gate` | `open-adhd gate [--stage <name>]`<br/>`open-adhd gate tick <id> --evidence "..."` | Lists current stage gates or records evidence for a manual gate (`--json`). |
+    | `stage next` | `open-adhd stage next`<br/>`[--force --why "..."]` | Advances stage when all gates pass (`--force` requires `--why` and writes a receipt). |
   </TabItem>
   <TabItem label="Guards, hooks & installer">
     | Command | Usage | What it does |
     |---|---|---|
-    | `heavy run` | `open-adhd heavy run [--wait sec] -- <cmd>` | Waits for `~/.openadhd/heavy.lock.d` (default 3600s, timeout exit `75`) and runs `<cmd>`. |
-    | `stats` | `open-adhd stats [--json]` | Aggregates rule counts from `.openadhd/runtime/events.jsonl`. |
+    | `heavy run` | `open-adhd heavy run`<br/>`[--wait sec] -- <cmd>` | Waits for <code>~/.openadhd/<wbr/>heavy.lock.d</code> (default 3600s, timeout exit `75`) and runs `<cmd>`. |
+    | `stats` | `open-adhd stats [--json]` | Aggregates rule counts from <code>.openadhd/<wbr/>runtime/<wbr/>events.jsonl</code>. |
     | `hook` | `open-adhd hook [--format claude\|agy] <Event>` | Reads stdin JSON hook payload and outputs protocol response (fail-open). |
     | `version` | `open-adhd version` / `open-adhd --version` | Prints `0.5.0`. |
-    | `install.mjs` | `node install.mjs [--apply] [--only cli,agy,claude,codex,opencode,pi] [--uninstall] [--doctor]` | Dry-run plan by default; `--apply` installs, `--uninstall` removes, `--doctor` checks Node, links, JSON, and MCP handshake. |
+    | `install.mjs` | `node install.mjs [--apply] [--doctor]`<br/>`[--only <targets>] [--uninstall]` | Dry-run plan by default; targets: `cli`, `agy`, `claude`, `codex`, `opencode`, `pi`. `--doctor` checks Node, links, JSON, and MCP handshake. |
   </TabItem>
 </Tabs>
 

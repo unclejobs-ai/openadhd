@@ -9,6 +9,8 @@ import { withBase } from '../../lib/url';
 
 <p class="page-lead">Install the CLI, MCP server, and agent adapters, then initialize your first workspace.</p>
 
+<SourceLinks placement="top" items={[{ path: 'install.mjs' }]} />
+
 <Aside type="note" title="Requirements">
   Node 20 or newer. Zero npm runtime dependencies, 100% offline, and no telemetry.
 </Aside>
@@ -20,11 +22,18 @@ import { withBase } from '../../lib/url';
    Clone the repository and run the installer. The default command is a dry run that prints every file and symlink before changing anything.
 
    ```sh title="Terminal"
-   git clone https://github.com/unclejobs-ai/openadhd ~/project/openadhd && cd ~/project/openadhd
+   mkdir -p ~/project && cd ~/project
+   git clone https://github.com/unclejobs-ai/openadhd
+   cd openadhd
 
-   node install.mjs             # dry run: lists every file and link
-   node install.mjs --apply     # install the CLI, MCP server, and agent adapters
-   node install.mjs --doctor    # check Node, links, JSON, and the MCP handshake
+   # Dry run: list every file and link
+   node install.mjs
+
+   # Install CLI, MCP server, and adapters
+   node install.mjs --apply
+
+   # Check Node, links, JSON, and MCP handshake
+   node install.mjs --doctor
    ```
 
    To install only specific targets, pass `--only` with a comma-separated list (`cli,agy,claude,codex,opencode,pi`), for example `node install.mjs --only cli,agy --apply`. Run `node install.mjs --uninstall --apply` to remove links and copied plugin files.

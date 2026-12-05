@@ -11,20 +11,16 @@ import { withBase } from '../../lib/url';
 
 <p class="page-lead">Keeps you and your coding agent on one thing until it ships.</p>
 
-<Aside type="note" title="Not a medical tool">
-  OpenAdhd is an engineering workflow harness, not a medical or diagnostic tool, and it never decides for you. Runs locally on Node 20+ with zero runtime dependencies and no telemetry.
-</Aside>
+<SourceLinks placement="top" items={[{ path: 'README.md' }]} />
+
+Coding agents made writing code cheap. They also made it cheap to build the wrong thing, open ten side quests, and stall at 90%.
+
+For a fast, easily pulled brain there are two times: **NOW** and **NOT NOW**. OpenAdhd (`open` + **Aim · Decide · Hold · Deliver**) sits around your coding agent and holds that line. The product is OpenAdhd, the command and plugin are `open-adhd`, and project state lives in `.openadhd/`.
 
 <div class="intro-actions not-content">
   <a class="btn-primary" href={withBase('/quickstart/')} id="cta-quickstart">Quickstart</a>
   <a class="link-secondary" href={withBase('/core/skills/')}>See the seven skills</a>
 </div>
-
-## Why OpenAdhd
-
-Coding agents made writing code cheap. They also made it cheap to build the wrong thing, open ten side quests, and stall at 90%.
-
-For a fast, easily pulled brain there are two times: **NOW** and **NOT NOW**. OpenAdhd (`open` + **Aim · Decide · Hold · Deliver**) sits around your coding agent and holds that line. The product is OpenAdhd, the command and plugin are `open-adhd`, and project state lives in `.openadhd/`.
 
 ## What it does
 
@@ -51,15 +47,19 @@ Five skills run in order from framing to release, and two can be called at any t
 
 ## Supported agents
 
-| Agent | Skills | Role agents | MCP server | Hooks |
-|---|---|---|---|---|
-| Claude Code | Plugin | Plugin | `.mcp.json` | `hooks/hooks.json` |
-| Antigravity (`agy`) | Plugin | Plugin | `mcp_config.json` | `adapters/antigravity/hooks.json` |
-| Codex | `~/.agents/skills/` | Manual prompt | `open-adhd-mcp` | `~/.codex/hooks.json` |
-| OpenCode | `~/.agents/skills/` | Manual prompt | `open-adhd-mcp` | `adapters/opencode/openadhd.js` |
-| Pi / Oh My Pi | `~/.agents/skills/` | Manual prompt | `open-adhd-mcp` | `adapters/pi/openadhd.ts` |
+| Agent | Skills & roles | MCP server | Hooks |
+|---|---|---|---|
+| Claude Code | Plugin (7 skills, 3 roles) | `.mcp.json` | `hooks/hooks.json` |
+| Antigravity (`agy`) | Plugin (7 skills, 3 roles) | `mcp_config.json` | <code>adapters/antigravity/<wbr/>hooks.json</code> |
+| Codex | <code>&#126;/.agents/<wbr/>skills/</code> · roles manual | `open-adhd-mcp` | <code>&#126;/.codex/<wbr/>hooks.json</code> |
+| OpenCode | <code>&#126;/.agents/<wbr/>skills/</code> · roles manual | `open-adhd-mcp` | <code>adapters/opencode/<wbr/>openadhd.js</code> |
+| Pi / Oh My Pi | <code>&#126;/.agents/<wbr/>skills/</code> · roles manual | `open-adhd-mcp` | <code>adapters/pi/<wbr/>openadhd.ts</code> |
 
 The Claude Code path is exercised most; treat the other five harnesses as less tested. Full setup differences live in <a href={withBase('/reference/adapters/')}>Agent Adapters &amp; Hooks</a>.
+
+<Aside type="note" title="Not a medical tool">
+  OpenAdhd is an engineering workflow harness, not a medical or diagnostic tool, and it never decides for you. Runs locally on Node 20+ with zero runtime dependencies and no telemetry.
+</Aside>
 
 ## Where to go next
 

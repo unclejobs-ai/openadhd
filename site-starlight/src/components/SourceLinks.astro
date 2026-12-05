@@ -7,13 +7,15 @@ interface SourceItem {
 
 interface Props {
 	items: SourceItem[];
+	placement?: 'top' | 'bottom';
 }
 
 const REPO = 'https://github.com/unclejobs-ai/openadhd';
-const { items } = Astro.props;
+const { items, placement = 'bottom' } = Astro.props;
+const cls = placement === 'top' ? 'source-links source-links--top not-content' : 'source-links not-content';
 ---
 
-<aside class="source-links not-content" aria-label="Source files on GitHub">
+<aside class={cls} aria-label={placement === 'top' ? 'Primary source file on GitHub' : 'Source files on GitHub'}>
 	<span class="source-links__label">Source</span>
 	<ul class="source-links__list">
 		{

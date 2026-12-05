@@ -9,25 +9,27 @@ import { withBase } from '../../../lib/url';
 
 <p class="page-lead">Separate planning, building, and grading into isolated read-only roles so a coding agent never grades its own work.</p>
 
+<SourceLinks placement="top" items={[{ path: 'agents/sharpener.md' }]} />
+
 Layer 2 of OpenAdhd ships three role agent prompts in `agents/` and two reference `/run-workflow` Python templates in `workflows/`. The skills ask for these roles; nothing forces the hand-off automatically unless you wire a workflow or invoke them.
 
 ## Three role agents
 
 All three agents run read-only and load workspace truth through `openadhd_state` or `openadhd_codemode` rather than guessing from chat history.
 
-| Agent | File | Model tier | Input & protocol | Output contract |
-|---|---|---|---|---|
-| `open-adhd-sharpener` | `agents/sharpener.md` | `reasoning` | Calls `openadhd_state`; reframes problem, asks up to 4 questions, names primary source + external oracle, splits Experiment vs Taste. | `<= 12` lines: `NOW`, mode, bet paths, primary source, oracle, kill criteria, out of scope. |
-| `open-adhd-verifier` | `agents/verifier.md` | `reasoning` | Stateless Goldfish; one `openadhd_codemode` preflight auditing `git diff` vs bet paths and `open-adhd check`, then executes the exact oracle command. | `PASS` or `FAIL`, oracle evidence, scope audit, `file:line` defects, optional lesson candidate. |
-| `open-adhd-coach` | `agents/coach.md` | `fast` | One `openadhd_codemode` call gathering patterns, demos, triage, decisions, lessons, and `notnow.md`. | `< 25` lines: active signals, bet verdict, `NOT NOW` prune list, lesson-to-guard promotions, one next `NOW`. |
+| Agent & file | Tier | Input & protocol | Output contract |
+|---|---|---|---|
+| `open-adhd-sharpener`<br/><code>agents/<wbr/>sharpener.md</code> | `reasoning` | Calls `openadhd_state`; reframes problem, asks up to 4 questions, names primary source + external oracle, splits Experiment vs Taste. | `<= 12` lines: `NOW`, mode, bet paths, primary source, oracle, kill criteria, out of scope. |
+| `open-adhd-verifier`<br/><code>agents/<wbr/>verifier.md</code> | `reasoning` | Stateless Goldfish; one `openadhd_codemode` preflight auditing `git diff` vs bet paths and `open-adhd check`, then executes the exact oracle command. | `PASS` or `FAIL`, oracle evidence, scope audit, `file:line` defects, optional lesson candidate. |
+| `open-adhd-coach`<br/><code>agents/<wbr/>coach.md</code> | `fast` | One `openadhd_codemode` call gathering patterns, demos, triage, decisions, lessons, and `notnow.md`. | `< 25` lines: active signals, bet verdict, `NOT NOW` prune list, lesson-to-guard promotions, one next `NOW`. |
 
 ## Code-Mode workflow templates
 
 Two reference Python scripts in `workflows/` orchestrate the roles using `call_tool` and `agent` calls (designed for Antigravity `/run-workflow` and adaptable to other Python orchestrators):
 
-### `workflows/tracer-cycle.py`
+### Tracer cycle workflow
 
-Runs a four-stage **Sharpen → Build → Independent Verify** pipeline for a single thin tracer slice:
+`workflows/tracer-cycle.py` runs a four-stage **Sharpen → Build → Independent Verify** pipeline for a single thin tracer slice:
 
 1. Calls `openadhd_state(includePatterns=True)` to load ground truth.
 2. Invokes `open-adhd-sharpener` (read-only) to produce the `<= 12`-line Bet/NOW contract.
@@ -39,9 +41,9 @@ Runs a four-stage **Sharpen → Build → Independent Verify** pipeline for a si
 # args.oracle — objective command to verify completion (default: "npm test")
 ```
 
-### `workflows/weekly-sweep.py`
+### Weekly sweep workflow
 
-Runs one `openadhd_codemode` call to collect 7–14 days of local telemetry (`patterns`, `demos`, `triage`, `decisions`, `lessons`, `notnow`) and hands the snapshot to `open-adhd-coach` to produce the under-25-line weekly sweep report.
+`workflows/weekly-sweep.py` runs one `openadhd_codemode` call to collect 7–14 days of local telemetry (`patterns`, `demos`, `triage`, `decisions`, `lessons`, `notnow`) and hands the snapshot to `open-adhd-coach` to produce the under-25-line weekly sweep report.
 
 ## Running without plugin wiring
 

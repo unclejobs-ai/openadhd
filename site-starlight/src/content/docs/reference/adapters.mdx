@@ -8,15 +8,17 @@ import SourceLinks from '../../../components/SourceLinks.astro';
 
 <p class="page-lead">One shared core drives six coding-agent harnesses (five adapter targets in <code>install.mjs</code>) with identical guard policy and local state.</p>
 
+<SourceLinks placement="top" items={[{ path: 'hooks/hooks.json' }]} />
+
 ## Supported agents matrix
 
-| Agent | `--only` | Install target | Skills & roles | MCP & hooks |
-|---|---|---|---|---|
-| **Claude Code** *(most tested)* | `claude` *(prints `/plugin` steps)* | `.claude-plugin/`, `hooks/hooks.json`, `.mcp.json` | Plugin: 7 skills, 3 role agents | `.mcp.json` · `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop` |
-| **Antigravity (`agy`)** | `agy` | `~/.gemini/config/plugins/open-adhd/` (copied tree) | Copied: 7 skills, 3 role agents | `mcp_config.json` · `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `Stop` (`--format agy`) |
-| **Codex** | `codex` | `~/.agents/skills/` + `~/.codex/hooks.json` (merged) | Symlinks: 7 skills · roles manual | `open-adhd-mcp` bin · `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop` |
-| **OpenCode** (V2 & V1) | `opencode` | `~/.agents/skills/` + `~/.config/opencode/plugins/openadhd.js` | Symlinks: 7 skills · roles manual | `open-adhd-mcp` bin · V2 `setup` + V1 `server` plugin + failure-loop recording |
-| **Pi / Oh My Pi (`omp`)** | `pi` | `~/.agents/skills/` + `~/.pi\|.omp/agent/extensions/openadhd.ts` | Symlinks: 7 skills · roles manual | `open-adhd-mcp` bin · `tool_call` (blocks) + `before_agent_start` (compass patch) |
+| Agent & `--only` | Install target | Skills & roles | MCP & hooks |
+|---|---|---|---|
+| **Claude Code**<br/>`claude` *(prints `/plugin` steps; most tested)* | `.claude-plugin/`, `hooks/hooks.json`, `.mcp.json` | Plugin: 7 skills, 3 role agents | `.mcp.json` · `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop` |
+| **Antigravity (`agy`)**<br/>`agy` | <code>&#126;/.gemini/config/<wbr/>plugins/open-adhd/</code> (copied tree) | Copied: 7 skills, 3 role agents | `mcp_config.json` · `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `Stop` (`--format agy`) |
+| **Codex**<br/>`codex` | <code>&#126;/.agents/skills/</code><br/><code>&#126;/.codex/hooks.json</code> (merged) | Symlinks: 7 skills · roles manual | `open-adhd-mcp` bin · `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop` |
+| **OpenCode** (V2 & V1)<br/>`opencode` | <code>&#126;/.agents/skills/</code><br/><code>&#126;/.config/opencode/<wbr/>plugins/openadhd.js</code> | Symlinks: 7 skills · roles manual | `open-adhd-mcp` bin · V2 `setup` + V1 `server` plugin + failure-loop recording |
+| **Pi / Oh My Pi (`omp`)**<br/>`pi` | <code>&#126;/.agents/skills/</code><br/><code>&#126;/.pi\|.omp/agent/<wbr/>extensions/openadhd.ts</code> | Symlinks: 7 skills · roles manual | `open-adhd-mcp` bin · `tool_call` (blocks) + `before_agent_start` (compass patch) |
 
 `--only cli` links `~/.local/bin/open-adhd` → `core/openadhd.mjs` and `~/.local/bin/open-adhd-mcp` → `core/openadhd-mcp.mjs`.
 

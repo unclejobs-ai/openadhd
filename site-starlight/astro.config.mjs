@@ -61,16 +61,16 @@ export default defineConfig({
 				{
 					label: 'Use Cases',
 					items: [
-						{ label: 'Coding Agents & Solo Workflow', slug: 'use-cases/coding-agents' },
-						{ label: 'Triage & Pattern Recovery', slug: 'use-cases/triage-and-patterns' },
-						{ label: 'Active Learning While Building', slug: 'use-cases/active-learning' },
+						{ label: 'Coding Agents', slug: 'use-cases/coding-agents' },
+						{ label: 'Triage & Patterns', slug: 'use-cases/triage-and-patterns' },
+						{ label: 'Active Learning', slug: 'use-cases/active-learning' },
 					],
 				},
 				{
 					label: 'Core',
 					items: [
-						{ label: 'The Seven Skills', slug: 'core/skills' },
-						{ label: 'Role Agents & Workflows', slug: 'core/agents' },
+						{ label: 'Seven Skills', slug: 'core/skills' },
+						{ label: 'Role Agents', slug: 'core/agents' },
 						{ label: 'Guards & Limits', slug: 'core/guards-and-limits' },
 						{ label: 'Stages & Gates', slug: 'core/stages-and-gates' },
 					],
@@ -78,10 +78,10 @@ export default defineConfig({
 				{
 					label: 'Reference',
 					items: [
-						{ label: 'Repository & State Layout', slug: 'reference/repository-layout' },
-						{ label: 'Skill & Agent Frontmatter', slug: 'reference/frontmatter' },
-						{ label: 'CLI & MCP Reference', slug: 'reference/cli-and-mcp' },
-						{ label: 'Agent Adapters & Hooks', slug: 'reference/adapters' },
+						{ label: 'Repository Layout', slug: 'reference/repository-layout' },
+						{ label: 'Frontmatter', slug: 'reference/frontmatter' },
+						{ label: 'CLI & MCP', slug: 'reference/cli-and-mcp' },
+						{ label: 'Adapters & Hooks', slug: 'reference/adapters' },
 					],
 				},
 			],

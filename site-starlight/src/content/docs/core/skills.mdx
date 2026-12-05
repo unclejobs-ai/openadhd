@@ -74,6 +74,8 @@ export const anytimeSkills = [
 
 <p class="page-lead">Five steps in order, two you can use at any time. OpenAdhd caps skills at seven and grows capabilities through role agents, MCP tools, and progressive reference files.</p>
 
+<SourceLinks placement="top" items={[{ path: 'skills', kind: 'tree', label: 'skills/' }]} />
+
 <PaperSvgDefs />
 
 ## In order
@@ -98,13 +100,13 @@ Each skill ships as a concise `SKILL.md` (under 120 lines, `agentskills.io` 6-ke
 
 | Skill | Stage metadata | Companion agent | Progressive references |
 |---|---|---|---|
-| `/open-adhd:aim` | `frame` | `agents/sharpener.md` | — |
-| `/open-adhd:probe` | `frame` *(prove gates)* | `agents/sharpener.md` | — |
-| `/open-adhd:stack` | `prove` | `agents/sharpener.md` | `FOUNDATIONS.md`, `STACKS.md`, `DESIGN-SYSTEM.md`, `UIUX.md`, `BACKEND-INFRA.md` |
+| `/open-adhd:aim` | `frame` | <code>agents/<wbr/>sharpener.md</code> | — |
+| `/open-adhd:probe` | `frame` *(prove gates)* | <code>agents/<wbr/>sharpener.md</code> | — |
+| `/open-adhd:stack` | `prove` | <code>agents/<wbr/>sharpener.md</code> | `FOUNDATIONS.md`, `STACKS.md`, `DESIGN-SYSTEM.md`, `UIUX.md`, `BACKEND-INFRA.md` |
 | `/open-adhd:trace` | `prove` | `sharpener.md`, `verifier.md` | `sharpen-and-verify.md` |
-| `/open-adhd:deliver` | `ship` | `agents/verifier.md` | — |
-| `/open-adhd:triage` | `any` | `agents/coach.md` | `pattern-playbook.md` |
-| `/open-adhd:learn` | `any` | `agents/verifier.md` | `LIBRARY.md` |
+| `/open-adhd:deliver` | `ship` | <code>agents/<wbr/>verifier.md</code> | — |
+| `/open-adhd:triage` | `any` | <code>agents/<wbr/>coach.md</code> | `pattern-playbook.md` |
+| `/open-adhd:learn` | `any` | <code>agents/<wbr/>verifier.md</code> | `LIBRARY.md` |
 
 <SourceLinks
 	items={[

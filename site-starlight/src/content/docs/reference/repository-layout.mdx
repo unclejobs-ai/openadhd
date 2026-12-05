@@ -8,13 +8,17 @@ import SourceLinks from '../../../components/SourceLinks.astro';
 
 <p class="page-lead">OpenAdhd is a zero-dependency Node ESM repository. All project state lives in plain files inside <code>.openadhd/</code>.</p>
 
+<SourceLinks placement="top" items={[{ path: '', kind: 'tree', label: 'unclejobs-ai/openadhd' }]} />
+
 ## Repository tree
 
 <FileTree>
-- .claude-plugin/ Claude Code plugin.json, marketplace.json, and icon
+- .claude-plugin/ Claude Code plugin.json, marketplace.json, and icon.png
 - .github/
   - workflows/
     - ci.yml Runs npm test on Node 22
+- .gitignore
+- .mcp.json Claude Code stdio MCP server definition
 - .openadhd/ Dogfood state for this repository
 - adapters/
   - antigravity/ plugin.json, hooks.json, mcp_config.json, rules/AGENTS.md
@@ -22,74 +26,82 @@ import SourceLinks from '../../../components/SourceLinks.astro';
   - opencode/ openadhd.js (V2 setup + V1 server plugin)
   - pi/ openadhd.ts (Pi and Oh My Pi extension)
 - agents/
+  - coach.md Pattern and weekly sweep diagnostician
   - sharpener.md Pre-build reframer and spec sharpener
   - verifier.md Stateless read-only Goldfish verifier
-  - coach.md Pattern and weekly sweep diagnostician
 - assets/ Dark and light SVG diagrams for README plus icon.svg
 - core/
-  - openadhd.mjs Main entry re-exporting core modules
-  - openadhd-mcp.mjs Zero-dep stdio JSON-RPC 2.0 MCP server
-  - cli.mjs Command parser and help output
-  - policy.mjs Tool-call guard policy and stop reminders
-  - commands.mjs Destructive, pull, and write-target matchers
-  - patterns.mjs Local 7-signal behavioral pattern engine
   - check.mjs 13-item repo check and 20 stage gates
-  - state.mjs .openadhd/ file I/O and session helpers
-  - work.mjs Bets, NOW, triage, decisions, demos, lessons
+  - cli.mjs Command parser and help output
+  - commands.mjs Destructive, pull, and write-target matchers
   - compass.mjs 3-line compass + hash for KV-cache stability
   - heavy.mjs One-heavy-job-per-machine detector and queue
   - hooks.mjs Claude/Codex and Antigravity hook formatters
-  - scope.mjs Glob matching against active bet paths
   - i18n.mjs English and Korean strings (OPENADHD_LANG / LANG)
+  - openadhd-mcp.mjs Zero-dep stdio JSON-RPC 2.0 MCP server
+  - openadhd-mcp.test.mjs MCP server tests
+  - openadhd.mjs Main entry re-exporting core modules
+  - openadhd.test.mjs Core CLI, policy, and state tests
+  - patterns.mjs Local 7-signal behavioral pattern engine
+  - patterns.test.mjs Pattern detector tests
+  - policy.mjs Tool-call guard policy and stop reminders
+  - scope.mjs Glob matching against active bet paths
+  - state.mjs .openadhd/ file I/O and session helpers
+  - work.mjs Bets, NOW, triage, decisions, demos, lessons
 - hooks/
   - hooks.json Claude Code hook configuration
 - scripts/
-  - validate-skills.mjs Skill cap, frontmatter, link, and hygiene CI check
   - build-diagrams.mjs Generator for README SVG diagrams
-- site-starlight/ Astro Starlight documentation site
+  - validate-skills.mjs Skill cap, frontmatter, link, and hygiene CI check
+- site-starlight/
+  - astro.config.mjs Starlight configuration, sidebar, and base path
+  - package.json Astro Starlight documentation dependencies
+  - public/ Static assets (favicon.svg)
+  - src/ Components, styles, and MDX documentation pages
+  - README.md
+  - tsconfig.json
 - skills/
   - aim/ SKILL.md
+  - deliver/ SKILL.md
+  - learn/ SKILL.md + references/LIBRARY.md
   - probe/ SKILL.md
   - stack/ SKILL.md + references/ (5 files)
   - trace/ SKILL.md + references/sharpen-and-verify.md
-  - deliver/ SKILL.md
   - triage/ SKILL.md + references/pattern-playbook.md
-  - learn/ SKILL.md + references/LIBRARY.md
 - workflows/
   - tracer-cycle.py Sharpen -> Build -> Independent Verify template
   - weekly-sweep.py Adaptive weekly sweep template
+- AGENTS.md
+- DESIGN.md
+- LICENSE
+- PHILOSOPHY.md
+- README.md
+- ROADMAP.md
 - install.mjs Dry-run-first installer (--apply, --only, --uninstall, --doctor)
 - package.json Node >=20 ESM manifest, bin entries, 0 runtime dependencies
-- .mcp.json Claude Code stdio MCP server definition
-- README.md
-- PHILOSOPHY.md
-- DESIGN.md
-- ROADMAP.md
-- AGENTS.md
-- LICENSE
 </FileTree>
 
-## Project state (`.openadhd/`)
+## Project state
 
 Running `open-adhd init` creates `.openadhd/` at the repository root along with `.openadhd/.gitignore` (which ignores `runtime/` and `off`).
 
 | Path | Git | Writer | Purpose |
 |---|---|---|---|
-| `.openadhd/state.json` | Tracked | `init`, `save`, `openadhd_act` | Schema v2: `name`, `northStar`, `nonGoals`, `channel`, `stage`, `budget` (`1`), `freezeInShip` (`true`), `bets`, `gates`, `createdAt`. |
-| `.openadhd/notnow.md` | Tracked | `init`, `notnow`, `triage` | Parked ideas (`- YYYY-MM-DD …`) read by compass, pattern engine, and `open-adhd://notnow`. |
-| `.openadhd/decisions.jsonl` | Tracked | `decide`, `verdict`, `stage next --force` | Append-only decision receipts (`question`, `options`, `chose`, `why`, `undo`). |
-| `.openadhd/lessons.jsonl` | Tracked | `lesson` | Append-only mistake/rule log; latest 15 entries sync into the root `AGENTS.md` block. |
-| `.openadhd/demos.jsonl` | Tracked | `demo` | Visible demo log used for the `demo_drought` (`>7d`) detector. |
-| `.openadhd/triage.jsonl` | Tracked | `triage` | 30-second triage verdicts (`what`, `verdict`, `why`, `now`) for `pull_storm` and `pullToNowRatio`. |
-| `.openadhd/now.jsonl` | Tracked | `now`, `now done\|not` | Daily `NOW` open/close history for `unclosed_now` and `nowCompletionRate`. |
-| `.openadhd/refs.md` | Tracked | `init`, `/open-adhd:stack` | Candidate open-source libraries and templates read by `adhd.refs()`. |
-| `.openadhd/.gitignore` | Tracked | `init` | Ignores `runtime/` and `off`. |
-| `.openadhd/runtime/events.jsonl` | Ignored | `logEvent`, `appendAudit` | Hook audit log (`irreversible`, `forbidden-delete`, `heavy-block`, `ship-freeze`, `scope-warn`, `install-pull`, `pull-prompt`, `killswitch`, `tool-failure`, `codemode`). |
-| `.openadhd/runtime/session.json` | Ignored | `updateSession` | Tracks `toolCallsSinceCommit`, `failureStreak`, and `lastPullKey`. |
-| `.openadhd/runtime/warned.json` | Ignored | `warnedRecently` | Six-hour (21,600,000 ms) warning deduplication timestamp map. |
-| `.openadhd/runtime/compass.seen` | Ignored | `hookResponse`, `hookResponseAgy` | Last injected `compassHash(root)` to avoid breaking prompt KV caches. |
-| `.openadhd/runtime/pending_nudge.json` | Ignored | `queueNudge`, `drainNudges` | Queues up to 3 Antigravity `PostToolUse`/`Stop` soft warnings for the next `PreInvocation`. |
-| `.openadhd/off` | Ignored | Human (`touch`) | Repository kill switch (sits directly under `.openadhd/`, outside `runtime/`). |
+| <code>.openadhd/<wbr/>state.json</code> | Tracked | `init`, `save`, `openadhd_act` | Schema v2: `name`, `northStar`, `nonGoals`, `channel`, `stage`, `budget` (`1`), `freezeInShip` (`true`), `bets`, `gates`, `createdAt`. |
+| <code>.openadhd/<wbr/>notnow.md</code> | Tracked | `init`, `notnow`, `triage` | Parked ideas (`- YYYY-MM-DD …`) read by compass, pattern engine, and `open-adhd://notnow`. |
+| <code>.openadhd/<wbr/>decisions.jsonl</code> | Tracked | `decide`, `verdict`, `stage next --force` | Append-only decision receipts (`question`, `options`, `chose`, `why`, `undo`). |
+| <code>.openadhd/<wbr/>lessons.jsonl</code> | Tracked | `lesson` | Append-only mistake/rule log; latest 15 entries sync into the root `AGENTS.md` block. |
+| <code>.openadhd/<wbr/>demos.jsonl</code> | Tracked | `demo` | Visible demo log used for the `demo_drought` (`>7d`) detector. |
+| <code>.openadhd/<wbr/>triage.jsonl</code> | Tracked | `triage` | 30-second triage verdicts (`what`, `verdict`, `why`, `now`) for `pull_storm` and `pullToNowRatio`. |
+| <code>.openadhd/<wbr/>now.jsonl</code> | Tracked | `now`, `now done\|not` | Daily `NOW` open/close history for `unclosed_now` and `nowCompletionRate`. |
+| <code>.openadhd/<wbr/>refs.md</code> | Tracked | `init`, `/open-adhd:stack` | Candidate open-source libraries and templates read by `adhd.refs()`. |
+| <code>.openadhd/<wbr/>.gitignore</code> | Tracked | `init` | Ignores `runtime/` and `off`. |
+| <code>.openadhd/<wbr/>runtime/<wbr/>events.jsonl</code> | Ignored | `logEvent`, `appendAudit` | Hook audit log (`irreversible`, `forbidden-delete`, `heavy-block`, `ship-freeze`, `scope-warn`, `install-pull`, `pull-prompt`, `killswitch`, `tool-failure`, `codemode`). |
+| <code>.openadhd/<wbr/>runtime/<wbr/>session.json</code> | Ignored | `updateSession` | Tracks `toolCallsSinceCommit`, `failureStreak`, and `lastPullKey`. |
+| <code>.openadhd/<wbr/>runtime/<wbr/>warned.json</code> | Ignored | `warnedRecently` | Six-hour (21,600,000 ms) warning deduplication timestamp map. |
+| <code>.openadhd/<wbr/>runtime/<wbr/>compass.seen</code> | Ignored | `hookResponse`, `hookResponseAgy` | Last injected `compassHash(root)` to avoid breaking prompt KV caches. |
+| <code>.openadhd/<wbr/>runtime/<wbr/>pending_nudge.json</code> | Ignored | `queueNudge`, `drainNudges` | Queues up to 3 Antigravity `PostToolUse`/`Stop` soft warnings for the next `PreInvocation`. |
+| <code>.openadhd/<wbr/>off</code> | Ignored | Human (`touch`) | Repository kill switch (sits directly under `.openadhd/`, outside `runtime/`). |
 
 ## Machine lock
 
@@ -97,8 +109,8 @@ Heavy builds and full test suites coordinate across repositories using a single 
 
 | Path | Writer | Purpose |
 |---|---|---|
-| `~/.openadhd/heavy.lock.d/owner.json` | `open-adhd heavy run` | Atomic `mkdir` lock storing `{ pid, start, cmd, at }`; stale locks are cleared automatically via `ps` liveness check. |
-| `~/.openadhd/off` | Human (`touch`) | User-wide kill switch disabling guards across all repositories. |
+| <code>&#126;/.openadhd/<wbr/>heavy.lock.d/owner.json</code> | `open-adhd heavy run` | Atomic `mkdir` lock storing `{ pid, start, cmd, at }`; stale locks are cleared automatically via `ps` liveness check. |
+| <code>&#126;/.openadhd/<wbr/>off</code> | Human (`touch`) | User-wide kill switch disabling guards across all repositories. |
 
 <Aside type="note" title="Zero network I/O">
   OpenAdhd never makes network requests and writes only to `.openadhd/` inside the project and `~/.openadhd/heavy.lock.d/` on the host machine.
