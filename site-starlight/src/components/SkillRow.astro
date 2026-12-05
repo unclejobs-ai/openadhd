@@ -1,0 +1,85 @@
+---
+interface Props {
+	id: string;
+	command: string;
+	useWhen: string;
+	itDoes: string;
+	youLeaveWith: string;
+	step?: number;
+	totalSteps?: number;
+	showStem?: boolean;
+}
+
+const {
+	id,
+	command,
+	useWhen,
+	itDoes,
+	youLeaveWith,
+	step,
+	totalSteps = 5,
+	showStem = false,
+} = Astro.props;
+
+const STEM_PATHS = [
+	'M8 2 C7.2 42 8.9 88 7.5 134 C7.1 156 8.5 170 8 178',
+	'M8 2 C8.8 44 7.1 90 8.5 136 C8.9 158 7.6 170 8 178',
+	'M8 2 C7.3 46 8.8 94 7.4 140 C7.1 159 8.4 171 8 178',
+	'M8 2 C8.7 42 7.2 88 8.6 134 C8.9 156 7.5 170 8 178',
+];
+
+const isOrdered = typeof step === 'number';
+const stemPath = isOrdered ? STEM_PATHS[(step - 1) % STEM_PATHS.length] : '';
+---
+
+{
+	isOrdered ? (
+		<li class="skill-row" id={id}>
+			<div class="skill-row__rail">
+				<span class="skill-row__num" aria-label={`Step ${step} of ${totalSteps}`}>
+					{step}
+				</span>
+				{showStem && (
+					<svg
+						class="skill-row__stem"
+						viewBox="0 0 16 180"
+						preserveAspectRatio="none"
+						aria-hidden="true"
+					>
+						<path
+							d={stemPath}
+							fill="none"
+							stroke="var(--pen-ink)"
+							stroke-width="1.5"
+							stroke-linecap="round"
+							vector-effect="non-scaling-stroke"
+						/>
+					</svg>
+				)}
+			</div>
+			<div class="skill-row__body">
+				<code class="skill-row__cmd" translate="no">{command}</code>
+				<dl class="skill-dl">
+					<dt class="skill-dl__label">Use when</dt>
+					<dd class="skill-dl__value">{useWhen}</dd>
+					<dt class="skill-dl__label">It does</dt>
+					<dd class="skill-dl__value">{itDoes}</dd>
+					<dt class="skill-dl__label skill-dl__label--outcome">You leave with</dt>
+					<dd class="skill-dl__value skill-dl__value--outcome">{youLeaveWith}</dd>
+				</dl>
+			</div>
+		</li>
+	) : (
+		<li class="skill-anytime" id={id}>
+			<code class="skill-row__cmd" translate="no">{command}</code>
+			<dl class="skill-dl skill-dl--stacked">
+				<dt class="skill-dl__label">Use when</dt>
+				<dd class="skill-dl__value">{useWhen}</dd>
+				<dt class="skill-dl__label">It does</dt>
+				<dd class="skill-dl__value">{itDoes}</dd>
+				<dt class="skill-dl__label skill-dl__label--outcome">You leave with</dt>
+				<dd class="skill-dl__value skill-dl__value--outcome">{youLeaveWith}</dd>
+			</dl>
+		</li>
+	)
+}

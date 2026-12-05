@@ -1,0 +1,42 @@
+---
+title: Introduction
+description: Keeps you and your coding agent on one thing until it ships.
+---
+
+import FlowDiagram from '../../components/FlowDiagram.astro';
+import { withBase } from '../../lib/url';
+
+<div class="not-content intro-page">
+	<p class="page-lead">Keeps you and your coding agent on one thing until it ships.</p>
+
+	<div class="intro-body">
+		<p class="intro-prose"><span translate="no">OpenAdhd</span> sits around your coding agent: one task is <strong>NOW</strong>, and everything else is parked as <strong>NOT NOW</strong>.</p>
+
+		<aside class="doc-callout" role="note" aria-label="Notice">
+			<svg
+				class="doc-callout__icon"
+				viewBox="0 0 20 20"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="1.6"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+			>
+				<circle cx="10" cy="10" r="8" />
+				<path d="M10 9v5" />
+				<path d="M10 6.5h.01" />
+			</svg>
+			<p class="doc-callout__text">OpenAdhd is not a medical or diagnostic tool, and it never decides for you.</p>
+		</aside>
+	</div>
+
+	<FlowDiagram />
+
+	<div class="intro-actions">
+		<a class="btn-primary" href={withBase('/quickstart/')} id="cta-quickstart">Quickstart</a>
+		<a class="link-secondary" href={withBase('/skills/')}>See the seven skills</a>
+	</div>
+
+	<p class="page-facts">Node 20 or newer · zero npm runtime dependencies · offline, no telemetry</p>
+</div>
