@@ -40,7 +40,7 @@ For a fast, easily pulled brain there are two times: **NOW** and **NOT NOW**. Op
 | When this happens | OpenAdhd does this |
 |---|---|
 | A new tool or idea pulls you mid-task | Shows your current NOW and offers a 30-second triage: **NOW**, **NOT NOW**, or **NEVER**. Parked ideas go to `.openadhd/notnow.md`. |
-| Scope creeps | Keeps one active bet with file paths and a due date. Warns once per path every six hours when an edit lands outside it. |
+| Scope creeps | By default, one bet with a due date can be active. If paths are set, supported edit hooks can warn about out-of-scope edits, at most once per path per six hours. |
 | The agent grades its own work | Ships three separate role agents for planning, verification, and the weekly review. The skills ask for them; nothing forces the hand-off. |
 | A command cannot be undone | Blocks the common forms of `rm -rf`, force push, `git reset --hard`, and database drops until the command is re-run with a confirmation that names the target. |
 | Two heavy builds start at once | Blocks the second one. `open-adhd heavy run -- <cmd>` waits in line instead. |
@@ -175,7 +175,7 @@ More: [DESIGN.md](DESIGN.md) · [PHILOSOPHY.md](PHILOSOPHY.md) · [ROADMAP.md](R
 OpenAdhd는 쉽게 끌리는 빠른 머리를 가진 1인 · 소규모 빌더가 코딩 에이전트와 함께 **하나를 붙들고 끝까지 내보내도록** 돕는 도구입니다. 의료 · 진단 도구가 아니며, 결정은 항상 사람이 합니다.
 
 - **NOW / NOT NOW / NEVER:** 새 것에 끌리면 지금 하는 일을 보여 주고 30초 판정을 권합니다. 미룬 것은 `.openadhd/notnow.md`에 쌓입니다.
-- **내기(bet) 하나:** 경로와 기한이 있는 내기를 하나만 진행합니다. 밖의 파일을 고치면 경로마다 6시간에 한 번 알려 줍니다.
+- **내기(bet) 하나:** 기본값은 기한이 있는 내기 하나입니다. 경로를 지정하면, 경고를 지원하는 편집 훅에서 범위 밖 수정에 대해 경로마다 6시간에 최대 한 번 알려 줍니다.
 - **역할 분리:** 짓기 전 다듬기, 독립 검증, 주간 정리를 서로 다른 에이전트가 맡습니다.
 - **가드:** 되돌릴 수 없는 명령은 대상을 먼저 보여 준 뒤에만 실행됩니다. 무거운 작업은 기기당 하나씩 줄을 섭니다.
 - **끄기:** `OPENADHD_OFF=1` 또는 `touch .openadhd/off` (사람만 가능).

@@ -1,6 +1,6 @@
 # open-adhd Design (`v0.5.0`)
 
-One zero-dependency ESM core (entry `core/openadhd.mjs` re-exporting `state` · `work` · `check` · `compass` · `commands` · `scope` · `heavy` · `policy` · `hooks` · `cli`, plus `core/patterns.mjs`, `core/i18n.mjs`, `core/openadhd-mcp.mjs`, Node >= 20, MIT) shared by the CLI, local Code-Mode MCP server, and **6 coding-agent harnesses** (Antigravity, Claude Code, Codex, OpenCode V2/V1, Pi, Oh My Pi). Everything fails open, sends zero bytes over the network, and keeps project state in `.openadhd/` (`open-adhd lesson` also updates `AGENTS.md`, `heavy run` uses `~/.openadhd/heavy.lock.d`, and `install.mjs` writes adapter files and links).
+One zero-dependency ESM core (entry `core/openadhd.mjs` re-exporting `state` · `work` · `check` · `compass` · `commands` · `scope` · `heavy` · `policy` · `hooks` · `cli`, plus `core/patterns.mjs`, `core/i18n.mjs`, `core/openadhd-mcp.mjs`, Node >= 20, MIT) shared by the CLI, local Code-Mode MCP server, and **6 coding-agent harnesses** (Antigravity, Claude Code, Codex, OpenCode V2/V1, Pi, Oh My Pi). Tool guards fail open on internal errors; CLI, MCP, and installer operations can report failures. OpenAdhd itself makes no network requests. Project state lives in `.openadhd/`; `open-adhd lesson` also updates `AGENTS.md`, `heavy run` uses `~/.openadhd/heavy.lock.d`, and `install.mjs --apply` writes adapter files and links.
 
 ## 4-Layer Architecture
 
@@ -45,5 +45,5 @@ One zero-dependency ESM core (entry `core/openadhd.mjs` re-exporting `state` · 
 2. **100% offline** (no network requests, no telemetry).
 3. **Skill cap <= 7** enforced by `scripts/validate-skills.mjs`.
 4. **Irreversible command guard:** Blocks `rm -rf`, `find -delete`, `xargs rm`, force push (without `--force-with-lease`), remote branch delete, `git reset --hard`, `git clean -f`, `git branch -D`, DB drops, `dd of=/dev/`, and `terraform/tofu/pulumi destroy` unless the command is re-run with a confirmation comment naming the target; root, `$HOME`, outside-project, and unexpanded variables are refused even with a confirmation. Matching is on command text: wrapped forms (`bash -c`, env prefixes, scripts) are not caught, and the confirmation is written by the agent — a speed bump, not a security boundary (see README, Limits).
-5. **Kill switch meant for humans:** Agent commands mentioning `.openadhd/off` or `OPENADHD_OFF=1` (text match, same limits as above) and recognized file writes targeting `.openadhd/off` or `~/.openadhd/off` are blocked.
+5. **Kill switch meant for humans:** When enabled, the guard checks command text for `.openadhd/off` or `OPENADHD_OFF=1` and blocks recognized writes to paths ending in `/.openadhd/off`, including `~/.openadhd/off`.
 6. **AGENTS.md lesson cap:** `open-adhd lesson` appends every entry to `.openadhd/lessons.jsonl` and keeps only the latest 15 lines in the `AGENTS.md` managed block.
