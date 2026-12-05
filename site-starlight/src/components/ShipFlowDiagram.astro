@@ -1,664 +1,305 @@
 ---
 import { Icon } from '@astrojs/starlight/components';
+
+type SideIcon = 'notes' | 'close' | 'clock' | 'open-book' | 'analytics' | 'padlock';
+type PullSource = { label: string; chip: string; sans?: boolean };
+type HookItem = { key: string; chip: string };
+type SideCard = {
+	id: string; icon: SideIcon; title: string; stackStep: number; stackRel: string;
+	wideRow?: string; wideCol?: 'left' | 'right'; wideAlign?: 'center' | 'start' | 'end';
+	inline?: boolean; chip?: string; chips?: string[]; meta?: string; quietMeta?: string;
+	isHooks?: boolean; stackFeedback?: string;
+};
+type StepItem = {
+	num: number; row: number; title: string; chip?: string; meta?: string; nextLabel?: string;
+	human?: { text: string; connLabel: string; connDir: 'right' | 'left' }; stackFeedback?: string;
+};
+
+const pulls: PullSource[] = [
+	{ label: 'Prompt', chip: '“Let’s try”', sans: true },
+	{ label: 'Global install', chip: 'brew install' },
+	{ label: 'From you', chip: 'Idea or link', sans: true },
+];
+
+const hooks: HookItem[] = [
+	{ key: 'Check', chip: 'irreversible' },
+	{ key: 'Queue', chip: 'heavy run' },
+	{ key: 'Warn per path', chip: '6h' },
+	{ key: 'Freeze', chip: 'ship-freeze' },
+];
+
+const sides: SideCard[] = [
+	{ id: 'notnow', icon: 'notes', title: 'NOT NOW', chip: '.openadhd/notnow.md', stackStep: 1, stackRel: 'defer' },
+	{ id: 'never', icon: 'close', title: 'NEVER', meta: 'Log & drop', inline: true, stackStep: 1, stackRel: 'drop' },
+	{ id: 'sweep', icon: 'clock', title: 'Weekly sweep', meta: 'Prune NOT NOW.', stackStep: 1, stackRel: 'prunes NOT NOW', wideRow: '5', wideCol: 'left', wideAlign: 'center' },
+	{ id: 'reads', icon: 'open-book', title: 'What the agent reads', meta: 'Compass · 7 skills · 3 MCP tools', stackStep: 4, stackRel: 'reads → 4', wideRow: '7', wideCol: 'left', wideAlign: 'center' },
+	{ id: 'hooks', icon: 'padlock', title: 'Hooks', isHooks: true, quietMeta: 'Every guard fails open.', stackStep: 4, stackRel: 'blocks → 4', wideRow: '9 / 12', wideCol: 'right', wideAlign: 'start' },
+	{ id: 'pattern', icon: 'analytics', title: 'Pattern engine', meta: '7 signals', chips: ['pull_storm', 'failure_loop'], stackStep: 6, stackRel: 'logs from 6', stackFeedback: 'signals → What the agent reads', wideRow: '11 / 14', wideCol: 'left', wideAlign: 'end' },
+];
+
+const steps: StepItem[] = [
+	{ num: 1, row: 3, title: 'Triage', chip: '/open-adhd:triage', meta: '30s · 5 questions', nextLabel: 'NOW', human: { text: 'Record the verdict', connLabel: 'judge', connDir: 'right' } },
+	{ num: 2, row: 5, title: 'One NOW, one bet', chip: 'open-adhd now', meta: '1 active · 2 queued', nextLabel: 'Set scope', human: { text: 'Pick the bet', connLabel: 'pick', connDir: 'left' } },
+	{ num: 3, row: 7, title: 'Sharpen', meta: 'Experiment vs Taste', nextLabel: 'Build' },
+	{ num: 4, row: 9, title: 'Build one slice', meta: 'Stay inside bet paths', nextLabel: 'Audit' },
+	{ num: 5, row: 11, title: 'Verify', meta: 'Fresh · read-only', nextLabel: 'PASS', stackFeedback: 'FAIL: fix → back to 4' },
+	{ num: 6, row: 13, title: 'Demo & gate', chip: 'open-adhd demo', human: { text: 'Decide the release', connLabel: 'ship?', connDir: 'right' } },
+];
+
+const wideRails = [
+	{ row: '3 / 6', labelRow: 4, label: 'prunes', dashed: false },
+	{ row: '7 / 13', labelRow: 10, label: 'signals', dashed: true },
+];
+
+const wideStep1Sides = sides.filter((s) => s.id === 'notnow' || s.id === 'never');
+const wideStandaloneSides = sides.filter((s) => s.wideRow);
+const summaryWithout = ['build the wrong thing', 'open ten side quests', 'stall at 90%'];
+const summaryWith = ['Aim', 'Decide', 'Hold', 'Deliver'];
+const legendItems = [
+	{ swatch: 'main', label: 'Main flow', wideOnly: false },
+	{ swatch: 'human', label: 'Human decision', wideOnly: false },
+	{ swatch: 'side', label: 'Side input', wideOnly: true },
+	{ swatch: 'feedback', label: 'Feedback loop', wideOnly: false },
+];
 ---
 
-<section class="sfd not-content" aria-label="How one thing ships diagram">
-	<div class="sfd__canvas">
-		{/* Pull sources (shared single DOM) */}
-		<p class="sfd__pull-heading">Where pulls come from</p>
-		<div class="sfd__pulls">
+<figure class="sfd not-content" aria-label="How one thing ships diagram">
+	<p class="sfd__pull-heading">Where pulls come from</p>
+	<div class="sfd__pulls">
+		{pulls.map((p) => (
 			<div class="sfd__pull-card">
-				<span class="sfd__pull-label">Prompt</span>
-				<span class="sfd__chip sfd__chip--sans">&ldquo;Let&rsquo;s try&rdquo;</span>
+				<span class="sfd__pull-label">{p.label}</span>
+				{p.sans ? <span class="sfd__chip sfd__chip--sans">{p.chip}</span> : <code class="sfd__chip">{p.chip}</code>}
 			</div>
-			<div class="sfd__pull-card">
-				<span class="sfd__pull-label">Global install</span>
-				<code class="sfd__chip">brew install</code>
+		))}
+	</div>
+
+	{/* Wide 3-column flow (>= 660px container) */}
+	<div class="sfd__wide">
+		<div class="sfd__grid">
+			<div class="sfd__pull-bracket-wrap" aria-hidden="true"><div class="sfd__pull-bracket"></div></div>
+			<div class="sfd__col-spine sfd__spine-gap" style="grid-row: 2" aria-hidden="true">
+				<span class="sfd__label sfd__label--accent">Surface pull</span>
 			</div>
-			<div class="sfd__pull-card">
-				<span class="sfd__pull-label">From you</span>
-				<span class="sfd__chip sfd__chip--sans">Idea or link</span>
+			<div class="sfd__col-right sfd__col-head" style="grid-row: 2">Your part</div>
+
+			{wideRails.map((r) => (
+				<>
+					<div class:list={['sfd__rail', r.dashed && 'sfd__rail--dashed']} style={`grid-row: ${r.row}`} aria-hidden="true" />
+					<div class="sfd__rail-label" style={`grid-row: ${r.labelRow}`}><span class="sfd__label">{r.label}</span></div>
+				</>
+			))}
+
+			<div class="sfd__col-left sfd__col-left--stack" style="grid-row: 3">
+				{wideStep1Sides.map((s) => (
+					<div class:list={['sfd__card', 'sfd__card--side', s.inline && 'sfd__card--inline']}>
+						<div class="sfd__title sfd__title--side">
+							<Icon name={s.icon} size="16px" class="sfd__icon" aria-hidden="true" />
+							<span>{s.title}</span>
+						</div>
+						{s.chip && <code class="sfd__chip">{s.chip}</code>}
+						{s.meta && <span class="sfd__meta">{s.meta}</span>}
+					</div>
+				))}
 			</div>
-		</div>
-
-		{/* Wide 3-column flow (>= 660px container) */}
-		<div class="sfd__wide">
-			<div class="sfd__grid">
-				{/* 3-to-1 bracket into Step 1, aligned to center spine column */}
-				<div class="sfd__pull-bracket-wrap" aria-hidden="true">
-					<div class="sfd__pull-bracket"></div>
-				</div>
-				<div class="sfd__pull-drop" aria-hidden="true">
-					<svg class="sfd__arrow-v" viewBox="0 0 12 36" width="12" height="36" fill="none">
-						<path d="M6 0V31" stroke="var(--accent)" stroke-width="2" />
-						<path d="M1.5 26.5L6 33L10.5 26.5" fill="var(--accent)" />
-					</svg>
-					<span class="sfd__label sfd__label--accent">Surface pull</span>
-				</div>
-
-				{/* Left return rails */}
-				<div class="sfd__rail-prunes" aria-hidden="true">
-					<svg class="sfd__rail-tip" viewBox="0 0 8 10" width="8" height="10" fill="none">
-						<path d="M0 1L7 5L0 9Z" fill="var(--ink-3)" />
-					</svg>
-				</div>
-				<div class="sfd__rail-signals" aria-hidden="true">
-					<svg class="sfd__rail-tip" viewBox="0 0 8 10" width="8" height="10" fill="none">
-						<path d="M0 1L7 5L0 9Z" fill="var(--ink-3)" />
-					</svg>
-				</div>
-
-				{/* ROW 1: Step 1 Triage */}
-				<div class="sfd__r1-left">
-					<div class="sfd__card sfd__card--side">
-						<div class="sfd__side-title">
-							<Icon name="notes" size="16px" class="sfd__icon" aria-hidden="true" />
-							<span>NOT NOW</span>
-						</div>
-						<code class="sfd__chip">.openadhd/notnow.md</code>
-					</div>
-					<div class="sfd__card sfd__card--side sfd__card--inline">
-						<div class="sfd__side-title">
-							<Icon name="close" size="16px" class="sfd__icon" aria-hidden="true" />
-							<span>NEVER</span>
-						</div>
-						<span class="sfd__meta">Log &amp; drop</span>
-					</div>
-				</div>
-
-				<div class="sfd__r1-cl">
-					<div class="sfd__conn-h sfd__conn-h--left">
-						<span class="sfd__label">defer</span>
-						<svg class="sfd__arrow-h" viewBox="0 0 44 12" preserveAspectRatio="none" aria-hidden="true">
-							<line x1="7" y1="6" x2="44" y2="6" stroke="var(--ink-3)" stroke-width="2" vector-effect="non-scaling-stroke" />
-						</svg>
-						<svg class="sfd__head-l" viewBox="0 0 8 10" width="8" height="10" aria-hidden="true">
-							<path d="M8 1L1 5L8 9Z" fill="var(--ink-3)" />
-						</svg>
-					</div>
-					<div class="sfd__conn-h sfd__conn-h--left">
-						<span class="sfd__label">drop</span>
-						<svg class="sfd__arrow-h" viewBox="0 0 44 12" preserveAspectRatio="none" aria-hidden="true">
-							<line x1="7" y1="6" x2="44" y2="6" stroke="var(--ink-3)" stroke-width="2" vector-effect="non-scaling-stroke" />
-						</svg>
-						<svg class="sfd__head-l" viewBox="0 0 8 10" width="8" height="10" aria-hidden="true">
-							<path d="M8 1L1 5L8 9Z" fill="var(--ink-3)" />
-						</svg>
-					</div>
-				</div>
-
-				<div class="sfd__r1-center sfd__card sfd__card--spine">
-					<div class="sfd__step-head">
-						<span class="sfd__num">1</span>
-						<span class="sfd__title">Triage</span>
-					</div>
-					<code class="sfd__chip">/open-adhd:triage</code>
-					<p class="sfd__meta">30s &middot; 5 questions</p>
-				</div>
-
-				<div class="sfd__r1-cr">
-					<div class="sfd__conn-h sfd__conn-h--right sfd__conn-h--human">
-						<span class="sfd__label sfd__label--human">judge</span>
-						<svg class="sfd__arrow-h" viewBox="0 0 44 12" preserveAspectRatio="none" aria-hidden="true">
-							<line x1="0" y1="6" x2="37" y2="6" stroke="var(--human-accent)" stroke-width="2" vector-effect="non-scaling-stroke" />
-						</svg>
-						<svg class="sfd__head-r" viewBox="0 0 8 10" width="8" height="10" aria-hidden="true">
-							<path d="M0 1L7 5L0 9Z" fill="var(--human-accent)" />
-						</svg>
-					</div>
-				</div>
-
-				<div class="sfd__r1-right-wrap">
-					<div class="sfd__col-head sfd__col-head--human">Your part</div>
-					<div class="sfd__card sfd__card--human sfd__r1-right">
-						<span class="sfd__human-title">Record the verdict</span>
-					</div>
-				</div>
-
-				{/* GAP 1 to 2 */}
-				<div class="sfd__g12-left">
-					<span class="sfd__label">prunes</span>
-				</div>
-				<div class="sfd__g12-center sfd__spine-gap">
-					<svg class="sfd__arrow-v" viewBox="0 0 12 36" width="12" height="36" fill="none" aria-hidden="true">
-						<path d="M6 0V31" stroke="var(--accent)" stroke-width="2" />
-						<path d="M1.5 26.5L6 33L10.5 26.5" fill="var(--accent)" />
-					</svg>
-					<span class="sfd__label sfd__label--accent">NOW</span>
-				</div>
-
-				{/* ROW 2: Step 2 One NOW, one bet */}
-				<div class="sfd__r2-left sfd__card sfd__card--side">
-					<div class="sfd__side-title">
-						<Icon name="clock" size="16px" class="sfd__icon" aria-hidden="true" />
-						<span>Weekly sweep</span>
-					</div>
-					<p class="sfd__meta">Prune NOT NOW.</p>
-				</div>
-
-				<div class="sfd__r2-center sfd__card sfd__card--spine">
-					<div class="sfd__step-head">
-						<span class="sfd__num">2</span>
-						<span class="sfd__title">One NOW, one bet</span>
-					</div>
-					<code class="sfd__chip">open-adhd now</code>
-					<p class="sfd__meta">1 active &middot; 2 queued</p>
-				</div>
-
-				<div class="sfd__r2-cr">
-					<div class="sfd__conn-h sfd__conn-h--left sfd__conn-h--human">
-						<span class="sfd__label sfd__label--human">pick</span>
-						<svg class="sfd__arrow-h" viewBox="0 0 44 12" preserveAspectRatio="none" aria-hidden="true">
-							<line x1="7" y1="6" x2="44" y2="6" stroke="var(--human-accent)" stroke-width="2" vector-effect="non-scaling-stroke" />
-						</svg>
-						<svg class="sfd__head-l" viewBox="0 0 8 10" width="8" height="10" aria-hidden="true">
-							<path d="M8 1L1 5L8 9Z" fill="var(--human-accent)" />
-						</svg>
-					</div>
-				</div>
-
-				<div class="sfd__r2-right sfd__card sfd__card--human">
-					<span class="sfd__human-title">Pick the bet</span>
-				</div>
-
-				{/* GAP 2 to 3 */}
-				<div class="sfd__g23-center sfd__spine-gap">
-					<svg class="sfd__arrow-v" viewBox="0 0 12 36" width="12" height="36" fill="none" aria-hidden="true">
-						<path d="M6 0V31" stroke="var(--accent)" stroke-width="2" />
-						<path d="M1.5 26.5L6 33L10.5 26.5" fill="var(--accent)" />
-					</svg>
-					<span class="sfd__label sfd__label--accent">Set scope</span>
-				</div>
-
-				{/* ROW 3: Step 3 Sharpen */}
-				<div class="sfd__r3-left sfd__card sfd__card--side">
-					<div class="sfd__side-title">
-						<Icon name="open-book" size="16px" class="sfd__icon" aria-hidden="true" />
-						<span>What the agent reads</span>
-					</div>
-					<p class="sfd__meta">Compass &middot; 7 skills &middot; 3 MCP tools</p>
-				</div>
-
-				<div class="sfd__r3-center sfd__card sfd__card--spine">
-					<div class="sfd__step-head">
-						<span class="sfd__num">3</span>
-						<span class="sfd__title">Sharpen</span>
-					</div>
-					<p class="sfd__meta">Experiment vs Taste</p>
-				</div>
-
-				{/* GAP 3 to 4 */}
-				<div class="sfd__g34-center sfd__spine-gap">
-					<svg class="sfd__arrow-v" viewBox="0 0 12 36" width="12" height="36" fill="none" aria-hidden="true">
-						<path d="M6 0V31" stroke="var(--accent)" stroke-width="2" />
-						<path d="M1.5 26.5L6 33L10.5 26.5" fill="var(--accent)" />
-					</svg>
-					<span class="sfd__label sfd__label--accent">Build</span>
-				</div>
-
-				{/* reads elbow */}
-				<div class="sfd__reads-elbow">
-					<span class="sfd__label sfd__reads-label">reads</span>
-					<div class="sfd__reads-line" aria-hidden="true"></div>
-					<svg class="sfd__head-r sfd__reads-tip" viewBox="0 0 8 10" width="8" height="10" aria-hidden="true">
-						<path d="M0 1L7 5L0 9Z" fill="var(--ink-3)" />
-					</svg>
-				</div>
-
-				{/* ROW 4: Step 4 Build one slice + Hooks */}
-				<div class="sfd__r4-center sfd__card sfd__card--spine">
-					<div class="sfd__step-head">
-						<span class="sfd__num">4</span>
-						<span class="sfd__title">Build one slice</span>
-					</div>
-					<p class="sfd__meta">Stay inside bet paths</p>
-				</div>
-
-				<div class="sfd__r4-cr">
-					<div class="sfd__conn-h sfd__conn-h--left">
-						<span class="sfd__label">block</span>
-						<svg class="sfd__arrow-h" viewBox="0 0 44 12" preserveAspectRatio="none" aria-hidden="true">
-							<line x1="7" y1="6" x2="44" y2="6" stroke="var(--ink-3)" stroke-width="2" vector-effect="non-scaling-stroke" />
-						</svg>
-						<svg class="sfd__head-l" viewBox="0 0 8 10" width="8" height="10" aria-hidden="true">
-							<path d="M8 1L1 5L8 9Z" fill="var(--ink-3)" />
-						</svg>
-					</div>
-				</div>
-
-				<div class="sfd__r4-right sfd__card sfd__card--side sfd__card--hooks">
-					<div class="sfd__side-title">
-						<Icon name="padlock" size="16px" class="sfd__icon" aria-hidden="true" />
-						<span>Hooks</span>
-					</div>
-					<div class="sfd__hook-list">
-						<div class="sfd__hook-row">
-							<span class="sfd__hook-key">Check</span>
-							<code class="sfd__chip">irreversible</code>
-						</div>
-						<div class="sfd__hook-row">
-							<span class="sfd__hook-key">Queue</span>
-							<code class="sfd__chip">heavy run</code>
-						</div>
-						<div class="sfd__hook-row">
-							<span class="sfd__hook-key">Warn per path</span>
-							<code class="sfd__chip">6h</code>
-						</div>
-						<div class="sfd__hook-row">
-							<span class="sfd__hook-key">Freeze</span>
-							<code class="sfd__chip">ship-freeze</code>
-						</div>
-					</div>
-					<p class="sfd__meta sfd__meta--quiet">Every guard fails open.</p>
-				</div>
-
-				{/* GAP 4 to 5 */}
-				<div class="sfd__g45-left">
-					<span class="sfd__label sfd__signals-label">signals</span>
-				</div>
-				<div class="sfd__g45-center sfd__spine-gap">
-					<svg class="sfd__arrow-v" viewBox="0 0 12 36" width="12" height="36" fill="none" aria-hidden="true">
-						<path d="M6 0V31" stroke="var(--accent)" stroke-width="2" />
-						<path d="M1.5 26.5L6 33L10.5 26.5" fill="var(--accent)" />
-					</svg>
-					<span class="sfd__label sfd__label--accent">Audit</span>
-				</div>
-
-				{/* FAIL: fix short dashed loop */}
-				<div class="sfd__fail-loop">
-					<span class="sfd__label sfd__fail-label">FAIL: fix</span>
-					<div class="sfd__fail-bracket" aria-hidden="true"></div>
-					<svg class="sfd__head-r sfd__fail-tip" viewBox="0 0 8 10" width="8" height="10" aria-hidden="true">
-						<path d="M0 1L7 5L0 9Z" fill="var(--ink-3)" />
-					</svg>
-				</div>
-
-				{/* ROW 5: Step 5 Verify */}
-				<div class="sfd__r5-center sfd__card sfd__card--spine">
-					<div class="sfd__step-head">
-						<span class="sfd__num">5</span>
-						<span class="sfd__title">Verify</span>
-					</div>
-					<p class="sfd__meta">Fresh &middot; read-only</p>
-				</div>
-
-				{/* GAP 5 to 6 */}
-				<div class="sfd__g56-center sfd__spine-gap">
-					<svg class="sfd__arrow-v" viewBox="0 0 12 36" width="12" height="36" fill="none" aria-hidden="true">
-						<path d="M6 0V31" stroke="var(--accent)" stroke-width="2" />
-						<path d="M1.5 26.5L6 33L10.5 26.5" fill="var(--accent)" />
-					</svg>
-					<span class="sfd__label sfd__label--accent">PASS</span>
-				</div>
-
-				{/* ROW 6: Step 6 Demo & gate */}
-				<div class="sfd__r6-left sfd__card sfd__card--side">
-					<div class="sfd__side-title">
-						<Icon name="analytics" size="16px" class="sfd__icon" aria-hidden="true" />
-						<span>Pattern engine</span>
-					</div>
-					<p class="sfd__meta">7 signals</p>
-					<div class="sfd__chip-group">
-						<code class="sfd__chip">pull_storm</code>
-						<code class="sfd__chip">failure_loop</code>
-					</div>
-				</div>
-
-				<div class="sfd__r6-cl">
-					<div class="sfd__conn-h sfd__conn-h--left">
-						<span class="sfd__label">logs</span>
-						<svg class="sfd__arrow-h" viewBox="0 0 44 12" preserveAspectRatio="none" aria-hidden="true">
-							<line x1="7" y1="6" x2="44" y2="6" stroke="var(--ink-3)" stroke-width="2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" />
-						</svg>
-						<svg class="sfd__head-l" viewBox="0 0 8 10" width="8" height="10" aria-hidden="true">
-							<path d="M8 1L1 5L8 9Z" fill="var(--ink-3)" />
-						</svg>
-					</div>
-				</div>
-
-				<div class="sfd__r6-center sfd__card sfd__card--spine">
-					<div class="sfd__step-head">
-						<span class="sfd__num">6</span>
-						<span class="sfd__title">Demo &amp; gate</span>
-					</div>
-					<code class="sfd__chip">open-adhd demo</code>
-				</div>
-
-				<div class="sfd__r6-cr">
-					<div class="sfd__conn-h sfd__conn-h--right sfd__conn-h--human">
-						<span class="sfd__label sfd__label--human">ship?</span>
-						<svg class="sfd__arrow-h" viewBox="0 0 44 12" preserveAspectRatio="none" aria-hidden="true">
-							<line x1="0" y1="6" x2="37" y2="6" stroke="var(--human-accent)" stroke-width="2" vector-effect="non-scaling-stroke" />
-						</svg>
-						<svg class="sfd__head-r" viewBox="0 0 8 10" width="8" height="10" aria-hidden="true">
-							<path d="M0 1L7 5L0 9Z" fill="var(--human-accent)" />
-						</svg>
-					</div>
-				</div>
-
-				<div class="sfd__r6-right sfd__card sfd__card--human">
-					<span class="sfd__human-title">Decide the release</span>
-				</div>
-			</div>
-		</div>
-
-		{/* Stacked timeline flow (< 660px container) */}
-		<div class="sfd__stack" data-pagefind-ignore>
-			<div class="sfd__stack-entry">
-				<div class="sfd__tl-rail sfd__tl-rail--entry" aria-hidden="true">
-					<svg class="sfd__arrow-v" viewBox="0 0 12 32" width="12" height="32" fill="none">
-						<path d="M6 0V27" stroke="var(--accent)" stroke-width="2" />
-						<path d="M1.5 22.5L6 29L10.5 22.5" fill="var(--accent)" />
-					</svg>
-				</div>
-				<span class="sfd__label sfd__label--accent sfd__stack-entry-label">Surface pull</span>
+			<div class="sfd__col-cl sfd__col-cl--stack" style="grid-row: 3">
+				{wideStep1Sides.map((s) => (
+					<div class="sfd__conn-h sfd__conn-h--left"><span class="sfd__label">{s.stackRel}</span></div>
+				))}
 			</div>
 
-			<ol class="sfd__tl">
-				{/* Step 1 */}
-				<li class="sfd__tl-step">
-					<div class="sfd__tl-rail" aria-hidden="true">
-						<span class="sfd__num">1</span>
-						<span class="sfd__tl-line"></span>
-						<svg class="sfd__tl-tip" viewBox="0 0 10 8" width="10" height="8" fill="none">
-							<path d="M1 0L5 7L9 0Z" fill="var(--accent)" />
-						</svg>
+			{wideStandaloneSides.map((s) => (
+				<div
+					class:list={[
+						s.wideCol === 'right' ? 'sfd__col-right' : 'sfd__col-left',
+						s.wideAlign && `sfd__align--${s.wideAlign}`,
+						'sfd__card',
+						'sfd__card--side',
+					]}
+					style={`grid-row: ${s.wideRow}`}
+				>
+					<div class="sfd__title sfd__title--side">
+						<Icon name={s.icon} size="16px" class="sfd__icon" aria-hidden="true" />
+						<span>{s.title}</span>
 					</div>
-					<div class="sfd__tl-body">
-						<div class="sfd__card sfd__card--spine">
-							<div class="sfd__title">Triage</div>
-							<code class="sfd__chip">/open-adhd:triage</code>
-							<p class="sfd__meta">30s &middot; 5 questions</p>
-							<div class="sfd__human-pill">Your part &middot; Record the verdict</div>
-						</div>
-						<div class="sfd__tl-sides">
-							<div class="sfd__card sfd__card--side">
-								<div class="sfd__side-head">
-									<div class="sfd__side-title">
-										<Icon name="notes" size="16px" class="sfd__icon" aria-hidden="true" />
-										<span>NOT NOW</span>
-									</div>
-									<span class="sfd__side-rel">defer</span>
+					{s.meta && <p class="sfd__meta">{s.meta}</p>}
+					{s.chips && (
+						<div class="sfd__chip-group">{s.chips.map((c) => <code class="sfd__chip">{c}</code>)}</div>
+					)}
+					{s.isHooks && (
+						<div class="sfd__hook-list">
+							{hooks.map((h) => (
+								<div class="sfd__hook-row">
+									<span class="sfd__hook-key">{h.key}</span>
+									<code class="sfd__chip">{h.chip}</code>
 								</div>
-								<code class="sfd__chip">.openadhd/notnow.md</code>
+							))}
+						</div>
+					)}
+					{s.quietMeta && <p class="sfd__meta sfd__meta--quiet">{s.quietMeta}</p>}
+				</div>
+			))}
+
+			<div class="sfd__reads-elbow"><span class="sfd__label sfd__reads-label">reads</span></div>
+			<div class="sfd__col-cr" style="grid-row: 9">
+				<div class="sfd__conn-h sfd__conn-h--left"><span class="sfd__label">block</span></div>
+			</div>
+			<div class="sfd__fail-loop"><span class="sfd__label sfd__fail-label">FAIL: fix</span></div>
+			<div class="sfd__col-cl" style="grid-row: 13">
+				<div class="sfd__conn-h sfd__conn-h--left sfd__conn-h--dashed"><span class="sfd__label">logs</span></div>
+			</div>
+
+			{steps.map((step) => (
+				<>
+					<div
+						class:list={['sfd__col-spine', 'sfd__card', 'sfd__card--spine', step.num === 6 && 'sfd__align--center']}
+						style={`grid-row: ${step.row}`}
+					>
+						<div class="sfd__step-head">
+							<span class="sfd__num">{step.num}</span>
+							<span class="sfd__title">{step.title}</span>
+						</div>
+						{step.chip && <code class="sfd__chip">{step.chip}</code>}
+						{step.meta && <p class="sfd__meta">{step.meta}</p>}
+					</div>
+
+					{step.human && (
+						<>
+							<div class="sfd__col-cr" style={`grid-row: ${step.row}`}>
+								<div class:list={['sfd__conn-h', `sfd__conn-h--${step.human.connDir}`, 'sfd__conn-h--human']}>
+									<span class="sfd__label sfd__label--human">{step.human.connLabel}</span>
+								</div>
 							</div>
-							<div class="sfd__card sfd__card--side">
-								<div class="sfd__side-head">
-									<div class="sfd__side-title">
-										<Icon name="close" size="16px" class="sfd__icon" aria-hidden="true" />
-										<span>NEVER</span>
-									</div>
-									<span class="sfd__side-rel">drop</span>
-								</div>
-								<span class="sfd__meta">Log &amp; drop</span>
+							<div class="sfd__col-right sfd__card sfd__card--human" style={`grid-row: ${step.row}`}>
+								<span class="sfd__title sfd__title--human">{step.human.text}</span>
 							</div>
-							<div class="sfd__card sfd__card--side">
-								<div class="sfd__side-head">
-									<div class="sfd__side-title">
-										<Icon name="clock" size="16px" class="sfd__icon" aria-hidden="true" />
-										<span>Weekly sweep</span>
-									</div>
-									<span class="sfd__side-rel">prunes NOT NOW</span>
-								</div>
-								<p class="sfd__meta">Prune NOT NOW.</p>
-							</div>
-						</div>
-						<div class="sfd__tl-next sfd__label sfd__label--accent">NOW</div>
-					</div>
-				</li>
+						</>
+					)}
 
-				{/* Step 2 */}
-				<li class="sfd__tl-step">
-					<div class="sfd__tl-rail" aria-hidden="true">
-						<span class="sfd__num">2</span>
-						<span class="sfd__tl-line"></span>
-						<svg class="sfd__tl-tip" viewBox="0 0 10 8" width="10" height="8" fill="none">
-							<path d="M1 0L5 7L9 0Z" fill="var(--accent)" />
-						</svg>
-					</div>
-					<div class="sfd__tl-body">
-						<div class="sfd__card sfd__card--spine">
-							<div class="sfd__title">One NOW, one bet</div>
-							<code class="sfd__chip">open-adhd now</code>
-							<p class="sfd__meta">1 active &middot; 2 queued</p>
-							<div class="sfd__human-pill">Your part &middot; Pick the bet</div>
+					{step.nextLabel && (
+						<div class="sfd__col-spine sfd__spine-gap" style={`grid-row: ${step.row + 1}`}>
+							<span class="sfd__label sfd__label--accent">{step.nextLabel}</span>
 						</div>
-						<div class="sfd__tl-next sfd__label sfd__label--accent">Set scope</div>
-					</div>
-				</li>
-
-				{/* Step 3 */}
-				<li class="sfd__tl-step">
-					<div class="sfd__tl-rail" aria-hidden="true">
-						<span class="sfd__num">3</span>
-						<span class="sfd__tl-line"></span>
-						<svg class="sfd__tl-tip" viewBox="0 0 10 8" width="10" height="8" fill="none">
-							<path d="M1 0L5 7L9 0Z" fill="var(--accent)" />
-						</svg>
-					</div>
-					<div class="sfd__tl-body">
-						<div class="sfd__card sfd__card--spine">
-							<div class="sfd__title">Sharpen</div>
-							<p class="sfd__meta">Experiment vs Taste</p>
-						</div>
-						<div class="sfd__tl-next sfd__label sfd__label--accent">Build</div>
-					</div>
-				</li>
-
-				{/* Step 4 */}
-				<li class="sfd__tl-step">
-					<div class="sfd__tl-rail" aria-hidden="true">
-						<span class="sfd__num">4</span>
-						<span class="sfd__tl-line"></span>
-						<svg class="sfd__tl-tip" viewBox="0 0 10 8" width="10" height="8" fill="none">
-							<path d="M1 0L5 7L9 0Z" fill="var(--accent)" />
-						</svg>
-					</div>
-					<div class="sfd__tl-body">
-						<div class="sfd__card sfd__card--spine">
-							<div class="sfd__title">Build one slice</div>
-							<p class="sfd__meta">Stay inside bet paths</p>
-						</div>
-						<div class="sfd__tl-sides">
-							<div class="sfd__card sfd__card--side">
-								<div class="sfd__side-head">
-									<div class="sfd__side-title">
-										<Icon name="open-book" size="16px" class="sfd__icon" aria-hidden="true" />
-										<span>What the agent reads</span>
-									</div>
-									<span class="sfd__side-rel">reads &rarr; 4</span>
-								</div>
-								<p class="sfd__meta">Compass &middot; 7 skills &middot; 3 MCP tools</p>
-							</div>
-							<div class="sfd__card sfd__card--side sfd__card--hooks">
-								<div class="sfd__side-head">
-									<div class="sfd__side-title">
-										<Icon name="padlock" size="16px" class="sfd__icon" aria-hidden="true" />
-										<span>Hooks</span>
-									</div>
-									<span class="sfd__side-rel">blocks &rarr; 4</span>
-								</div>
-								<div class="sfd__hook-list">
-									<div class="sfd__hook-row">
-										<span class="sfd__hook-key">Check</span>
-										<code class="sfd__chip">irreversible</code>
-									</div>
-									<div class="sfd__hook-row">
-										<span class="sfd__hook-key">Queue</span>
-										<code class="sfd__chip">heavy run</code>
-									</div>
-									<div class="sfd__hook-row">
-										<span class="sfd__hook-key">Warn per path</span>
-										<code class="sfd__chip">6h</code>
-									</div>
-									<div class="sfd__hook-row">
-										<span class="sfd__hook-key">Freeze</span>
-										<code class="sfd__chip">ship-freeze</code>
-									</div>
-								</div>
-								<p class="sfd__meta sfd__meta--quiet">Every guard fails open.</p>
-							</div>
-						</div>
-						<div class="sfd__tl-next sfd__label sfd__label--accent">Audit</div>
-					</div>
-				</li>
-
-				{/* Step 5 */}
-				<li class="sfd__tl-step">
-					<div class="sfd__tl-rail" aria-hidden="true">
-						<span class="sfd__num">5</span>
-						<span class="sfd__tl-line"></span>
-						<svg class="sfd__tl-tip" viewBox="0 0 10 8" width="10" height="8" fill="none">
-							<path d="M1 0L5 7L9 0Z" fill="var(--accent)" />
-						</svg>
-					</div>
-					<div class="sfd__tl-body">
-						<div class="sfd__card sfd__card--spine">
-							<div class="sfd__title">Verify</div>
-							<p class="sfd__meta">Fresh &middot; read-only</p>
-							<p class="sfd__feedback-note">FAIL: fix &rarr; back to 4</p>
-						</div>
-						<div class="sfd__tl-next sfd__label sfd__label--accent">PASS</div>
-					</div>
-				</li>
-
-				{/* Step 6 */}
-				<li class="sfd__tl-step sfd__tl-step--last">
-					<div class="sfd__tl-rail" aria-hidden="true">
-						<span class="sfd__num">6</span>
-					</div>
-					<div class="sfd__tl-body">
-						<div class="sfd__card sfd__card--spine">
-							<div class="sfd__title">Demo &amp; gate</div>
-							<code class="sfd__chip">open-adhd demo</code>
-							<div class="sfd__human-pill">Your part &middot; Decide the release</div>
-						</div>
-						<div class="sfd__tl-sides">
-							<div class="sfd__card sfd__card--side">
-								<div class="sfd__side-head">
-									<div class="sfd__side-title">
-										<Icon name="analytics" size="16px" class="sfd__icon" aria-hidden="true" />
-										<span>Pattern engine</span>
-									</div>
-									<span class="sfd__side-rel">logs from 6</span>
-								</div>
-								<p class="sfd__meta">7 signals</p>
-								<div class="sfd__chip-group">
-									<code class="sfd__chip">pull_storm</code>
-									<code class="sfd__chip">failure_loop</code>
-								</div>
-								<p class="sfd__feedback-note">signals &rarr; What the agent reads</p>
-							</div>
-						</div>
-					</div>
-				</li>
-			</ol>
-		</div>
-
-		{/* Bottom comparison strip */}
-		<div class="sfd__summary">
-			<div class="sfd__summary-row">
-				<span class="sfd__summary-key">Without</span>
-				<div class="sfd__summary-vals sfd__summary-vals--strike">
-					<span>build the wrong thing</span>
-					<span>open ten side quests</span>
-					<span>stall at 90%</span>
-				</div>
-			</div>
-			<div class="sfd__summary-row sfd__summary-row--with">
-				<span class="sfd__summary-key">With OpenAdhd</span>
-				<div class="sfd__summary-vals sfd__summary-vals--with">
-					<span>Aim</span>
-					<span class="sfd__summary-sep" aria-hidden="true">&rarr;</span>
-					<span>Decide</span>
-					<span class="sfd__summary-sep" aria-hidden="true">&rarr;</span>
-					<span>Hold</span>
-					<span class="sfd__summary-sep" aria-hidden="true">&rarr;</span>
-					<span>Deliver</span>
-				</div>
-			</div>
-		</div>
-
-		{/* Legend */}
-		<div class="sfd__legend" aria-label="Diagram legend">
-			<span class="sfd__legend-item">
-				<span class="sfd__swatch sfd__swatch--main" aria-hidden="true"></span>
-				<span>Main flow</span>
-			</span>
-			<span class="sfd__legend-item">
-				<span class="sfd__swatch sfd__swatch--human" aria-hidden="true"></span>
-				<span>Human decision</span>
-			</span>
-			<span class="sfd__legend-item sfd__legend-item--wide">
-				<span class="sfd__swatch sfd__swatch--side" aria-hidden="true"></span>
-				<span>Side input</span>
-			</span>
-			<span class="sfd__legend-item">
-				<span class="sfd__swatch sfd__swatch--feedback" aria-hidden="true"></span>
-				<span>Feedback loop</span>
-			</span>
+					)}
+				</>
+			))}
 		</div>
 	</div>
-</section>
+
+	{/* Stacked timeline flow (< 660px container) */}
+	<div class="sfd__stack" data-pagefind-ignore>
+		<div class="sfd__stack-entry">
+			<div class="sfd__tl-rail sfd__tl-rail--entry" aria-hidden="true"></div>
+			<span class="sfd__label sfd__label--accent sfd__stack-entry-label">Surface pull</span>
+		</div>
+
+		<ol class="sfd__tl">
+			{steps.map((step) => {
+				const stepSides = sides.filter((s) => s.stackStep === step.num);
+				return (
+					<li class="sfd__tl-step">
+						<div class="sfd__tl-rail" aria-hidden="true">
+							<span class="sfd__num">{step.num}</span>
+							{step.nextLabel && <span class="sfd__tl-line"></span>}
+						</div>
+						<div class="sfd__tl-body">
+							<div class="sfd__card sfd__card--spine">
+								<div class="sfd__title">{step.title}</div>
+								{step.chip && <code class="sfd__chip">{step.chip}</code>}
+								{step.meta && <p class="sfd__meta">{step.meta}</p>}
+								{step.human && <div class="sfd__human-pill">Your part &middot; {step.human.text}</div>}
+								{step.stackFeedback && <p class="sfd__feedback-note">{step.stackFeedback}</p>}
+							</div>
+
+							{stepSides.length > 0 && (
+								<div class="sfd__tl-sides">
+									{stepSides.map((s) => (
+										<div class="sfd__card sfd__card--side">
+											<div class="sfd__side-head">
+												<div class="sfd__title sfd__title--side">
+													<Icon name={s.icon} size="16px" class="sfd__icon" aria-hidden="true" />
+													<span>{s.title}</span>
+												</div>
+												<span class="sfd__side-rel">{s.stackRel}</span>
+											</div>
+											{s.chip && <code class="sfd__chip">{s.chip}</code>}
+											{s.meta && <p class="sfd__meta">{s.meta}</p>}
+											{s.chips && (
+												<div class="sfd__chip-group">{s.chips.map((c) => <code class="sfd__chip">{c}</code>)}</div>
+											)}
+											{s.isHooks && (
+												<div class="sfd__hook-list">
+													{hooks.map((h) => (
+														<div class="sfd__hook-row">
+															<span class="sfd__hook-key">{h.key}</span>
+															<code class="sfd__chip">{h.chip}</code>
+														</div>
+													))}
+												</div>
+											)}
+											{s.quietMeta && <p class="sfd__meta sfd__meta--quiet">{s.quietMeta}</p>}
+											{s.stackFeedback && <p class="sfd__feedback-note">{s.stackFeedback}</p>}
+										</div>
+									))}
+								</div>
+							)}
+
+							{step.nextLabel && <div class="sfd__tl-next sfd__label sfd__label--accent">{step.nextLabel}</div>}
+						</div>
+					</li>
+				);
+			})}
+		</ol>
+	</div>
+
+	<div class="sfd__summary">
+		<div class="sfd__summary-row">
+			<span class="sfd__summary-key">Without</span>
+			<div class="sfd__summary-vals sfd__summary-vals--strike">
+				{summaryWithout.map((item) => <span>{item}</span>)}
+			</div>
+		</div>
+		<div class="sfd__summary-row sfd__summary-row--with">
+			<span class="sfd__summary-key">With OpenAdhd</span>
+			<div class="sfd__summary-vals sfd__summary-vals--with">
+				{summaryWith.map((item, i) => (
+					<>
+						{i > 0 && <span class="sfd__summary-sep" aria-hidden="true">&rarr;</span>}
+						<span>{item}</span>
+					</>
+				))}
+			</div>
+		</div>
+	</div>
+
+	<figcaption class="sfd__legend" aria-label="Diagram legend">
+		{legendItems.map((item) => (
+			<span class:list={['sfd__legend-item', item.wideOnly && 'sfd__legend-item--wide']}>
+				<span class:list={['sfd__swatch', `sfd__swatch--${item.swatch}`]} aria-hidden="true"></span>
+				<span>{item.label}</span>
+			</span>
+		))}
+	</figcaption>
+</figure>
 
 <style>
 	.sfd {
-		margin-top: var(--sp-row);
-		margin-bottom: var(--sp-heading);
+		margin: var(--sp-row) 0 var(--sp-heading);
 		font-family: var(--sl-font);
+		font-size: var(--fs-meta);
+		line-height: 20px;
 		color: var(--ink-1);
 		container-type: inline-size;
 		container-name: ship-flow;
 	}
 
-	.sfd__canvas {
-		width: 100%;
-	}
-
 	/* Pull sources */
-	.sfd__pull-heading {
-		margin: 0 0 8px;
-		font-size: 15px;
-		font-weight: 600;
-		line-height: 20px;
-		color: var(--ink-1);
-	}
+	.sfd__pull-heading { margin: 0 0 var(--sp-atom); font-weight: 600; color: var(--ink-1); }
+	.sfd__pulls { display: grid; }
+	.sfd__pull-card { display: flex; min-width: 0; }
+	.sfd__pull-label { font-weight: 500; color: var(--ink-1); flex-shrink: 0; }
 
-	.sfd__pulls {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: 0;
-		padding: 4px 12px;
-		background-color: var(--paper);
-		border: 1px solid var(--rule);
-		border-radius: var(--r-md);
-	}
-
-	.sfd__pull-card {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		padding: 8px 0;
-		background-color: transparent;
-		border: 0;
-		border-bottom: 1px solid var(--rule);
-		border-radius: 0;
-		min-width: 0;
-	}
-
-	.sfd__pull-card:last-child {
-		border-bottom: 0;
-	}
-
-	.sfd__pull-label {
-		font-size: 15px;
-		font-weight: 500;
-		line-height: 20px;
-		color: var(--ink-1);
-		flex-shrink: 0;
-	}
-
-	/* Shared primitives */
+	/* Cards & typography */
 	.sfd__card {
 		padding: 12px;
 		border-radius: var(--r-md);
@@ -666,39 +307,14 @@ import { Icon } from '@astrojs/starlight/components';
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
-		gap: 4px;
+		gap: var(--sp-micro);
 	}
+	.sfd__card--side { background-color: var(--paper); border: 1px solid var(--rule); }
+	.sfd__card--spine { background-color: var(--paper-raised); border: 1px solid var(--rule-strong); }
+	.sfd__card--human { background-color: var(--human-soft); border: 1px solid var(--human-border); justify-content: center; }
+	.sfd__card--inline { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--sp-micro) var(--sp-atom); }
 
-	.sfd__card--side {
-		background-color: var(--paper);
-		border: 1px solid var(--rule);
-	}
-
-	.sfd__card--spine {
-		background-color: var(--paper-raised);
-		border: 1px solid var(--rule-strong);
-	}
-
-	.sfd__card--human {
-		background-color: var(--human-soft);
-		border: 1px solid var(--human-border);
-		justify-content: center;
-	}
-
-	.sfd__card--inline {
-		flex-direction: row;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 4px 8px;
-	}
-
-	.sfd__step-head {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		min-width: 0;
-	}
-
+	.sfd__step-head { display: flex; align-items: center; gap: var(--sp-atom); min-width: 0; }
 	.sfd__num {
 		display: inline-flex;
 		align-items: center;
@@ -708,250 +324,49 @@ import { Icon } from '@astrojs/starlight/components';
 		border-radius: var(--r-pill);
 		background-color: var(--accent-soft);
 		color: var(--accent);
-		font-size: 15px;
 		font-weight: 600;
 		line-height: 1;
 		font-variant-numeric: tabular-nums;
 		flex-shrink: 0;
 	}
 
-	.sfd__title {
-		font-size: 17px;
-		font-weight: 600;
-		line-height: 22px;
-		color: var(--ink-1);
-		text-wrap: balance;
-	}
+	.sfd__title { font-size: 17px; font-weight: 600; line-height: 22px; color: var(--ink-1); text-wrap: balance; }
+	.sfd__title--side { display: inline-flex; align-items: center; gap: 6px; }
+	.sfd__title--human { color: var(--human-accent); }
 
-	.sfd__side-head {
-		width: 100%;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 2px 8px;
-	}
+	.sfd__side-head { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px var(--sp-atom); }
+	.sfd__side-rel { font-weight: 500; color: var(--ink-3); white-space: nowrap; flex-shrink: 0; }
+	.sfd__icon { color: var(--ink-3); flex-shrink: 0; }
 
-	.sfd__side-title {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		font-size: 17px;
-		font-weight: 600;
-		line-height: 22px;
-		color: var(--ink-1);
-		text-wrap: balance;
-	}
-
-	.sfd__side-rel {
-		font-size: 15px;
-		font-weight: 500;
-		line-height: 20px;
-		color: var(--ink-3);
-		white-space: nowrap;
-		flex-shrink: 0;
-	}
-
-	.sfd__icon {
-		color: var(--ink-3);
-		flex-shrink: 0;
-	}
-
-	.sfd__human-title {
-		font-size: 17px;
-		font-weight: 600;
-		line-height: 22px;
-		color: var(--human-accent);
-		text-wrap: balance;
-	}
-
-	.sfd__meta {
-		margin: 0;
-		font-size: 15px;
-		font-weight: 400;
-		line-height: 20px;
-		color: var(--ink-2);
-	}
-
-	.sfd__card--side .sfd__meta {
-		text-wrap: balance;
-	}
-
-	.sfd__meta--quiet {
-		color: var(--ink-3);
-		margin-top: 4px;
-	}
+	.sfd__meta { margin: 0; font-weight: 400; color: var(--ink-2); }
+	.sfd__card--side .sfd__meta { text-wrap: balance; }
+	.sfd__meta--quiet { color: var(--ink-3); margin-top: var(--sp-micro); }
 
 	.sfd__chip {
 		display: inline-flex;
 		align-items: center;
 		min-height: 24px;
-		padding: 2px 4px;
+		padding: 2px var(--sp-micro);
 		border-radius: var(--r-sm);
 		background-color: var(--paper-wash);
 		color: var(--ink-1);
-		font-family: var(--sl-font-mono);
-		font-size: 15px;
+		font-size: var(--fs-meta);
 		font-weight: 400;
 		line-height: 20px;
 		white-space: nowrap;
-		font-variant-ligatures: none;
 	}
+	.sfd__chip--sans { padding: 2px 6px; }
+	.sfd__chip-group { display: flex; flex-wrap: wrap; gap: var(--sp-micro) var(--sp-atom); margin-top: var(--sp-micro); }
 
-	.sfd__chip--sans {
-		font-family: var(--sl-font);
-		padding: 2px 6px;
-	}
+	.sfd__label { font-weight: 500; color: var(--ink-3); white-space: nowrap; }
+	.sfd__label--accent { color: var(--accent); }
+	.sfd__label--human { color: var(--human-accent); }
 
-	.sfd__chip-group {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 4px 8px;
-		margin-top: 4px;
-	}
-
-	.sfd__label {
-		font-size: 15px;
-		font-weight: 500;
-		line-height: 20px;
-		color: var(--ink-3);
-		white-space: nowrap;
-	}
-
-	.sfd__label--accent {
-		color: var(--accent);
-	}
-
-	.sfd__label--human {
-		color: var(--human-accent);
-	}
-
-	/* Hooks list */
-	.sfd__hook-list {
-		width: 100%;
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		margin-top: 4px;
-	}
-
-	.sfd__hook-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 4px;
-		width: 100%;
-	}
-
-	.sfd__hook-key {
-		font-size: 15px;
-		line-height: 20px;
-		color: var(--ink-2);
-		white-space: nowrap;
-	}
-
-	/* Container mode switch: default stacked (< 660px) */
-	.sfd__wide {
-		display: none;
-	}
-
-	.sfd__stack {
-		display: block;
-	}
-
-	/* Stacked timeline layout (< 660px) */
-	.sfd__stack-entry {
-		margin-top: 4px;
-		display: grid;
-		grid-template-columns: 24px minmax(0, 1fr);
-		column-gap: 12px;
-		align-items: center;
-		height: 32px;
-	}
-
-	.sfd__stack-entry-label {
-		justify-self: start;
-	}
-
-	.sfd__tl {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-	}
-
-	.sfd__tl-step {
-		display: grid;
-		grid-template-columns: 24px minmax(0, 1fr);
-		column-gap: 12px;
-	}
-
-	.sfd__tl-rail {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		padding-top: 12px;
-	}
-
-	.sfd__tl-rail--entry {
-		padding-top: 0;
-		height: 32px;
-		justify-content: center;
-	}
-
-	.sfd__tl-line {
-		width: 2px;
-		flex: 1 1 auto;
-		background-color: var(--accent);
-		margin-top: 4px;
-	}
-
-	.sfd__tl-tip {
-		display: block;
-		flex-shrink: 0;
-		margin-bottom: 0;
-	}
-
-	.sfd__tl-body {
-		min-width: 0;
-		display: flex;
-		flex-direction: column;
-	}
-
-	.sfd__tl-sides {
-		margin-top: 8px;
-		margin-left: 8px;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-
-	.sfd__tl-next {
-		display: flex;
-		align-items: center;
-		height: 32px;
-	}
-
-	.sfd__human-pill {
-		margin-top: 4px;
-		padding: 4px 8px;
-		border-radius: var(--r-sm);
-		background-color: var(--human-soft);
-		border: 1px solid var(--human-border);
-		color: var(--human-accent);
-		font-size: 15px;
-		font-weight: 600;
-		line-height: 20px;
-	}
-
-	.sfd__feedback-note {
-		margin: 4px 0 0;
-		padding-top: 8px;
-		border-top: 2px dashed var(--ink-3);
-		width: 100%;
-		font-size: 15px;
-		line-height: 20px;
-		color: var(--ink-3);
-	}
+	/* Hooks key-value list (one rule for all widths) */
+	.sfd__hook-list { width: 100%; display: flex; flex-direction: column; gap: var(--sp-micro); margin-top: var(--sp-micro); }
+	.sfd__hook-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: var(--sp-micro); width: 100%; }
+	.sfd__hook-row .sfd__chip { justify-self: end; }
+	.sfd__hook-key { color: var(--ink-2); white-space: nowrap; }
 
 	/* Bottom comparison strip */
 	.sfd__summary {
@@ -962,640 +377,265 @@ import { Icon } from '@astrojs/starlight/components';
 		border-radius: var(--r-md);
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+		gap: var(--sp-atom);
 	}
-
-	.sfd__summary-row {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-
-	.sfd__summary-row--with {
-		padding-top: 8px;
-		border-top: 1px solid var(--rule);
-	}
-
-	.sfd__summary-key {
-		font-size: 15px;
-		font-weight: 600;
-		line-height: 20px;
-		color: var(--ink-1);
-		white-space: nowrap;
-	}
-
-	.sfd__summary-vals {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 4px 12px;
-		font-size: 15px;
-		line-height: 20px;
-	}
-
-	.sfd__summary-vals--strike {
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 4px;
-		color: var(--ink-3);
-		text-decoration: line-through;
-	}
-
-	.sfd__summary-vals--strike span {
-		padding: 2px 6px;
-		border-radius: var(--r-sm);
-		background-color: var(--paper-wash);
-	}
-
-	.sfd__summary-vals--with {
-		gap: 4px 8px;
-		color: var(--accent);
-		font-weight: 500;
-	}
-
-	.sfd__summary-sep {
-		color: var(--ink-3);
-		font-weight: 400;
-	}
+	.sfd__summary-row { display: flex; flex-direction: column; gap: var(--sp-micro); }
+	.sfd__summary-row--with { padding-top: var(--sp-atom); border-top: 1px solid var(--rule); }
+	.sfd__summary-key { font-weight: 600; color: var(--ink-1); white-space: nowrap; }
+	.sfd__summary-vals { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-micro) 12px; }
+	.sfd__summary-vals--strike { flex-direction: column; align-items: flex-start; gap: var(--sp-micro); color: var(--ink-3); text-decoration: line-through; }
+	.sfd__summary-vals--strike span { padding: 2px 6px; border-radius: var(--r-sm); background-color: var(--paper-wash); }
+	.sfd__summary-vals--with { gap: var(--sp-micro) var(--sp-atom); color: var(--accent); font-weight: 500; }
+	.sfd__summary-sep { color: var(--ink-3); font-weight: 400; }
 
 	/* Legend */
-	.sfd__legend {
-		margin-top: 12px;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px 20px;
-		font-size: 15px;
-		line-height: 20px;
-		color: var(--ink-3);
+	.sfd__legend { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-atom) 20px; color: var(--ink-3); }
+	.sfd__legend-item { display: inline-flex; align-items: center; gap: var(--sp-atom); white-space: nowrap; }
+	.sfd__legend-item--wide { display: none; }
+	.sfd__swatch { display: inline-block; flex-shrink: 0; width: 20px; height: 2px; }
+	.sfd__swatch--main { background-color: var(--accent); }
+	.sfd__swatch--side { background-color: var(--ink-3); }
+	.sfd__swatch--feedback { height: 0; border-top: 2px dashed var(--ink-3); }
+	.sfd__swatch--human { width: 14px; height: 14px; border-radius: var(--r-sm); background-color: var(--human-soft); border: 1px solid var(--human-border); }
+
+	/* Shared vertical CSS arrow (stacked entry + wide spine gaps) */
+	.sfd__tl-rail--entry::before,
+	.sfd__spine-gap::before {
+		content: '';
+		position: absolute;
+		left: 50%;
+		top: 0;
+		width: 2px;
+		height: calc(100% - 5px);
+		transform: translateX(-50%);
+		background-color: currentColor;
+	}
+	.sfd__tl-rail--entry::after,
+	.sfd__spine-gap::after {
+		content: '';
+		position: absolute;
+		left: 50%;
+		bottom: 3px;
+		width: 9px;
+		height: 7px;
+		transform: translateX(-50%);
+		background-color: currentColor;
+		clip-path: polygon(0 0, 100% 0, 50% 100%);
 	}
 
-	.sfd__legend-item {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		white-space: nowrap;
-	}
+	.sfd__wide { display: none; }
 
-	.sfd__legend-item--wide {
-		display: none;
-	}
+	/* =====================================================================
+	   Narrow stacked timeline layout (@container ship-flow < 660px)
+	   ===================================================================== */
+	@container ship-flow (max-width: 659.98px) {
+		.sfd__pulls {
+			grid-template-columns: minmax(0, 1fr);
+			padding: var(--sp-micro) 12px;
+			background-color: var(--paper);
+			border: 1px solid var(--rule);
+			border-radius: var(--r-md);
+		}
+		.sfd__pull-card { align-items: center; gap: var(--sp-atom); padding: var(--sp-atom) 0; border-bottom: 1px solid var(--rule); }
+		.sfd__pull-card:last-child { border-bottom: 0; }
 
-	.sfd__swatch {
-		display: inline-block;
-		flex-shrink: 0;
-	}
-
-	.sfd__swatch--main {
-		width: 20px;
-		height: 2px;
-		background-color: var(--accent);
-	}
-
-	.sfd__swatch--human {
-		width: 14px;
-		height: 14px;
-		border-radius: var(--r-sm);
-		background-color: var(--human-soft);
-		border: 1px solid var(--human-border);
-	}
-
-	.sfd__swatch--side {
-		width: 20px;
-		height: 2px;
-		background-color: var(--ink-3);
-	}
-
-	.sfd__swatch--feedback {
-		width: 20px;
-		height: 0;
-		border-top: 2px dashed var(--ink-3);
-	}
-
-	/* Hooks 2-column compact grid in stacked mode when container >= 340px */
-	@container ship-flow (min-width: 340px) and (max-width: 659.98px) {
-		.sfd__hook-list {
+		.sfd__stack-entry {
+			margin-top: var(--sp-micro);
 			display: grid;
-			grid-template-columns: max-content auto;
-			justify-content: start;
-			justify-items: start;
+			grid-template-columns: 24px minmax(0, 1fr);
+			column-gap: 12px;
 			align-items: center;
-			gap: 4px 12px;
+			height: var(--sp-heading);
 		}
-
-		.sfd__hook-row {
-			display: contents;
+		.sfd__stack-entry-label { justify-self: start; }
+		.sfd__tl { list-style: none; margin: 0; padding: 0; }
+		.sfd__tl-step { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 12px; }
+		.sfd__tl-rail { position: relative; display: flex; flex-direction: column; align-items: center; padding-top: 12px; color: var(--accent); }
+		.sfd__tl-rail--entry { padding-top: 0; height: var(--sp-heading); }
+		.sfd__tl-line { width: 2px; flex: 1 1 auto; background-color: currentColor; margin-top: var(--sp-micro); }
+		.sfd__tl-step:not(:last-child) .sfd__tl-rail::after {
+			content: '';
+			width: 8px;
+			height: 7px;
+			background-color: currentColor;
+			clip-path: polygon(0 0, 100% 0, 50% 100%);
+			flex-shrink: 0;
 		}
+		.sfd__tl-body { min-width: 0; display: flex; flex-direction: column; }
+		.sfd__tl-sides { margin-top: var(--sp-atom); margin-left: var(--sp-atom); display: flex; flex-direction: column; gap: var(--sp-atom); }
+		.sfd__tl-next { display: flex; align-items: center; height: var(--sp-heading); }
+		.sfd__human-pill {
+			margin-top: var(--sp-micro);
+			padding: var(--sp-micro) var(--sp-atom);
+			border-radius: var(--r-sm);
+			background-color: var(--human-soft);
+			border: 1px solid var(--human-border);
+			color: var(--human-accent);
+			font-weight: 600;
+		}
+		.sfd__feedback-note { margin: var(--sp-micro) 0 0; padding-top: var(--sp-atom); border-top: 2px dashed var(--ink-3); width: 100%; color: var(--ink-3); }
 	}
 
 	/* =====================================================================
 	   Wide 3-column layout (@container ship-flow >= 660px)
 	   ===================================================================== */
 	@container ship-flow (min-width: 660px) {
-		.sfd__pulls {
-			grid-template-columns: repeat(3, minmax(0, 1fr));
-			gap: 12px;
-			padding: 0;
-			background-color: transparent;
-			border: 0;
-			border-radius: 0;
-		}
-
+		.sfd__pulls { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 		.sfd__pull-card {
 			flex-direction: column;
 			align-items: flex-start;
-			gap: 4px;
+			gap: var(--sp-micro);
 			padding: 12px;
 			background-color: var(--paper);
 			border: 1px solid var(--rule);
 			border-radius: var(--r-md);
 		}
+		.sfd__wide { display: block; }
+		.sfd__stack { display: none; }
+		.sfd__legend-item--wide { display: inline-flex; }
 
-		.sfd__pull-card:last-child {
-			border-bottom: 1px solid var(--rule);
-		}
-
-		.sfd__wide {
-			display: block;
-		}
-
-		.sfd__stack {
-			display: none;
-		}
-
-		.sfd__legend-item--wide {
-			display: inline-flex;
-		}
-
-		/* Main 3-column grid with 28px left gutter (8px outer + 20px rail-to-card) */
 		.sfd__grid {
+			--gutter: 28px;
+			--rail: 20px;
+			--gap-row: 36px;
+			--card-pad-x: var(--sp-atom);
 			position: relative;
-			padding-left: 28px;
+			padding-left: var(--gutter);
 			display: grid;
-			grid-template-columns: minmax(196px, 1.02fr) 40px minmax(180px, 0.96fr) 40px minmax(184px, 1.02fr);
-			grid-template-rows:
-				12px
-				36px
-				auto
-				36px
-				auto
-				36px
-				auto
-				36px
-				auto
-				36px
-				auto
-				36px
-				auto;
+			grid-template-columns: minmax(196px, 1.02fr) 40px minmax(178px, 0.96fr) 40px minmax(178px, 1.02fr);
+			grid-template-rows: 12px repeat(6, var(--gap-row) auto);
 			align-items: stretch;
 		}
+		.sfd__grid .sfd__card { padding: 12px var(--card-pad-x); }
 
-		.sfd__grid .sfd__card {
-			padding: 12px 8px;
-		}
+		/* Column roles */
+		.sfd__col-left { grid-column: 1; }
+		.sfd__col-left--stack { display: flex; flex-direction: column; gap: var(--sp-atom); min-width: 0; }
+		.sfd__col-cl { grid-column: 2; display: flex; align-items: center; }
+		.sfd__col-cl--stack { flex-direction: column; justify-content: space-between; align-items: stretch; padding: var(--sp-row) 0 12px; }
+		.sfd__col-spine { grid-column: 3; }
+		.sfd__col-cr { grid-column: 4; display: flex; align-items: center; }
+		.sfd__col-right { grid-column: 5; }
+		.sfd__align--center { align-self: center; }
+		.sfd__align--start { align-self: start; }
+		.sfd__align--end { align-self: end; margin-bottom: var(--sp-micro); }
 
-		/* 3-to-1 bracket below pull sources, aligned to center spine column */
-		.sfd__pull-bracket-wrap {
-			grid-column: 1 / 6;
-			grid-row: 1;
-			margin-left: -28px;
-			display: flex;
-			justify-content: center;
-		}
+		.sfd__col-head { align-self: end; font-weight: 600; color: var(--human-accent); margin-bottom: var(--sp-micro); }
+		.sfd__card--human { align-self: center; min-height: 60px; }
 
-		.sfd__pull-bracket {
-			position: relative;
-			width: calc(66.666% + 4px);
-			height: 12px;
-			border-left: 2px solid var(--accent);
-			border-right: 2px solid var(--accent);
-			border-bottom: 2px solid var(--accent);
-		}
+		/* 3-to-1 bracket below pull sources */
+		.sfd__pull-bracket-wrap { grid-column: 1 / 6; grid-row: 1; margin-left: calc(var(--gutter) * -1); display: flex; justify-content: center; }
+		.sfd__pull-bracket { position: relative; width: calc(66.666% + var(--sp-micro)); height: 12px; border: 2px solid var(--accent); border-top: 0; }
+		.sfd__pull-bracket::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; transform: translateX(-50%); background-color: var(--accent); }
 
-		.sfd__pull-bracket::before {
+		/* Spine vertical connectors */
+		.sfd__spine-gap { position: relative; display: flex; align-items: center; justify-content: center; height: var(--gap-row); color: var(--accent); }
+		.sfd__spine-gap .sfd__label { position: absolute; left: calc(50% + 12px); }
+
+		/* Shared right-pointing arrowhead for rails, elbows, loops, and right connectors */
+		.sfd__rail::after,
+		.sfd__reads-elbow::after,
+		.sfd__fail-loop::after,
+		.sfd__conn-h--right::after {
 			content: '';
 			position: absolute;
-			left: 50%;
-			top: 0;
-			bottom: 0;
-			width: 2px;
-			transform: translateX(-50%);
-			background-color: var(--accent);
+			width: 7px;
+			height: 8px;
+			background-color: currentColor;
+			clip-path: polygon(0 0, 100% 50%, 0 100%);
 		}
 
-		.sfd__pull-drop {
-			grid-column: 3;
-			grid-row: 2;
-			position: relative;
-			display: flex;
-			align-items: center;
-			justify-content: center;
-			height: 36px;
-		}
-
-		.sfd__pull-drop .sfd__label {
-			position: absolute;
-			left: calc(50% + 12px);
-		}
-
-		.sfd__col-head--human {
-			font-size: 15px;
-			font-weight: 600;
-			line-height: 20px;
-			color: var(--human-accent);
-			margin-bottom: 4px;
-		}
-
-		/* Left vertical return rails (8px from diagram left edge, >=20px from left cards) */
-		.sfd__rail-prunes {
+		/* Left vertical return rails */
+		.sfd__rail {
 			grid-column: 1;
-			grid-row: 3 / 6;
 			position: relative;
-			margin-left: -20px;
-			width: 20px;
-			margin-top: 28px;
-			margin-bottom: 36px;
-			border-left: 2px solid var(--ink-3);
-			border-top: 2px solid var(--ink-3);
-			border-bottom: 2px solid var(--ink-3);
+			margin-left: calc(var(--rail) * -1);
+			width: var(--rail);
+			margin-top: var(--sp-heading);
+			margin-bottom: var(--gap-row);
+			border: 2px solid currentColor;
+			border-right: 0;
+			color: var(--ink-3);
 			pointer-events: none;
 		}
+		.sfd__rail--dashed { border-style: dashed; margin-bottom: 0; }
+		.sfd__rail::after { top: -5px; right: -1px; }
+		.sfd__rail-label { grid-column: 1; display: flex; align-items: center; margin-left: calc(var(--rail) * -1 + var(--sp-atom)); }
 
-		.sfd__rail-prunes .sfd__rail-tip {
-			position: absolute;
-			top: -6px;
-			right: -2px;
-		}
-
-		.sfd__rail-signals {
-			grid-column: 1;
-			grid-row: 7 / 14;
-			position: relative;
-			margin-left: -20px;
-			width: 20px;
-			margin-top: 28px;
-			margin-bottom: 64px;
-			border-left: 2px dashed var(--ink-3);
-			border-top: 2px dashed var(--ink-3);
-			border-bottom: 2px dashed var(--ink-3);
-			pointer-events: none;
-		}
-
-		.sfd__rail-signals .sfd__rail-tip {
-			position: absolute;
-			top: -6px;
-			right: -2px;
-		}
-
-		/* Row 1: Step 1 */
-		.sfd__r1-left {
-			grid-column: 1;
-			grid-row: 3;
-			display: flex;
-			flex-direction: column;
-			gap: 8px;
-			min-width: 0;
-		}
-
-		.sfd__r1-cl {
-			grid-column: 2;
-			grid-row: 3;
-			display: flex;
-			flex-direction: column;
-			justify-content: space-between;
-			padding: 16px 0 12px;
-		}
-
-		.sfd__r1-center {
-			grid-column: 3;
-			grid-row: 3;
-		}
-
-		.sfd__r1-cr {
-			grid-column: 4;
-			grid-row: 3;
-			display: flex;
-			align-items: center;
-			padding-top: 20px;
-		}
-
-		.sfd__r1-right-wrap {
-			grid-column: 5;
-			grid-row: 3;
-			align-self: center;
-			display: flex;
-			flex-direction: column;
-		}
-
-		.sfd__r1-right {
-			min-height: 56px;
-		}
-
-		/* Gap 1->2 */
-		.sfd__g12-left {
-			grid-column: 1;
-			grid-row: 4;
-			display: flex;
-			align-items: center;
-			margin-left: -12px;
-		}
-
-		.sfd__g12-center {
-			grid-column: 3;
-			grid-row: 4;
-		}
-
-		/* Row 2: Step 2 */
-		.sfd__r2-left {
-			grid-column: 1;
-			grid-row: 5;
-			align-self: center;
-		}
-
-		.sfd__r2-center {
-			grid-column: 3;
-			grid-row: 5;
-		}
-
-		.sfd__r2-cr {
-			grid-column: 4;
-			grid-row: 5;
-			display: flex;
-			align-items: center;
-		}
-
-		.sfd__r2-right {
-			grid-column: 5;
-			grid-row: 5;
-			align-self: center;
-			min-height: 60px;
-		}
-
-		/* Gap 2->3 */
-		.sfd__g23-center {
-			grid-column: 3;
-			grid-row: 6;
-		}
-
-		/* Row 3: Step 3 */
-		.sfd__r3-left {
-			grid-column: 1;
-			grid-row: 7;
-			align-self: center;
-		}
-
-		.sfd__r3-center {
-			grid-column: 3;
-			grid-row: 7;
-		}
-
-		/* Gap 3->4 */
-		.sfd__g34-center {
-			grid-column: 3;
-			grid-row: 8;
-		}
-
-		/* reads elbow from What the agent reads -> Step 4 */
-		.sfd__reads-elbow {
-			grid-column: 2;
-			grid-row: 8 / 10;
-			position: relative;
-			pointer-events: none;
-		}
-
-		.sfd__reads-line {
+		/* reads elbow (center-anchored via --gap-row) */
+		.sfd__reads-elbow { grid-column: 2; grid-row: 8 / 10; position: relative; color: var(--ink-3); pointer-events: none; }
+		.sfd__reads-elbow::before {
+			content: '';
 			position: absolute;
 			left: -12px;
 			top: 0;
 			right: 6px;
-			height: calc(36px + 34px);
-			border-left: 2px solid var(--ink-3);
-			border-bottom: 2px solid var(--ink-3);
+			height: calc(50% + var(--gap-row) / 2);
+			border-left: 2px solid currentColor;
+			border-bottom: 2px solid currentColor;
 		}
+		.sfd__reads-elbow::after { right: 1px; top: calc(50% + var(--gap-row) / 2 - 5px); }
+		.sfd__reads-label { position: absolute; right: calc(100% + 20px); top: var(--gap-row); }
 
-		.sfd__reads-tip {
-			position: absolute;
-			right: 0;
-			top: calc(36px + 34px - 6px);
-		}
-
-		.sfd__reads-label {
-			position: absolute;
-			right: calc(100% + 20px);
-			top: 36px;
-		}
-
-		/* Row 4: Step 4 + Hooks */
-		.sfd__r4-center {
-			grid-column: 3;
-			grid-row: 9;
-		}
-
-		.sfd__r4-cr {
-			grid-column: 4;
-			grid-row: 9;
-			display: flex;
-			align-items: center;
-		}
-
-		.sfd__r4-right {
-			grid-column: 5;
-			grid-row: 9 / 12;
-			align-self: start;
-		}
-
-		/* Gap 4->5 */
-		.sfd__g45-left {
-			grid-column: 1;
-			grid-row: 10;
-			display: flex;
-			align-items: center;
-			margin-left: -12px;
-		}
-
-		.sfd__g45-center {
-			grid-column: 3;
-			grid-row: 10;
-		}
-
-		/* FAIL: fix short dashed loop between Step 5 and Step 4 */
-		.sfd__fail-loop {
-			grid-column: 1 / 3;
-			grid-row: 9 / 12;
-			position: relative;
-			pointer-events: none;
-		}
-
-		.sfd__fail-bracket {
+		/* FAIL: fix dashed loop (proportional) */
+		.sfd__fail-loop { grid-column: 1 / 3; grid-row: 9 / 12; position: relative; color: var(--ink-3); pointer-events: none; }
+		.sfd__fail-loop::before {
+			content: '';
 			position: absolute;
 			right: 6px;
 			width: 24px;
-			top: 56px;
-			bottom: 28px;
-			border-left: 2px dashed var(--ink-3);
-			border-top: 2px dashed var(--ink-3);
-			border-bottom: 2px dashed var(--ink-3);
+			top: 32%;
+			bottom: 20%;
+			border: 2px dashed currentColor;
+			border-right: 0;
 		}
-
-		.sfd__fail-tip {
-			position: absolute;
-			right: 0;
-			top: 51px;
-		}
-
-		.sfd__fail-label {
-			position: absolute;
-			right: 36px;
-			top: 50%;
-			transform: translateY(-50%);
-		}
-
-		/* Row 5: Step 5 */
-		.sfd__r5-center {
-			grid-column: 3;
-			grid-row: 11;
-		}
-
-		/* Gap 5->6 */
-		.sfd__g56-center {
-			grid-column: 3;
-			grid-row: 12;
-		}
-
-		/* Row 6: Step 6 (Pattern engine rises to sit between 5 and 6 while logs arrow stays on 6) */
-		.sfd__r6-left {
-			grid-column: 1;
-			grid-row: 11 / 14;
-			align-self: end;
-			margin-bottom: 4px;
-		}
-
-		.sfd__r6-cl {
-			grid-column: 2;
-			grid-row: 13;
-			display: flex;
-			align-items: center;
-		}
-
-		.sfd__r6-center {
-			grid-column: 3;
-			grid-row: 13;
-			align-self: center;
-		}
-
-		.sfd__r6-cr {
-			grid-column: 4;
-			grid-row: 13;
-			display: flex;
-			align-items: center;
-		}
-
-		.sfd__r6-right {
-			grid-column: 5;
-			grid-row: 13;
-			align-self: center;
-			min-height: 60px;
-		}
-
-		/* Spine vertical connectors (uniform 36px) */
-		.sfd__spine-gap {
-			position: relative;
-			display: flex;
-			align-items: center;
-			justify-content: center;
-			height: 36px;
-		}
-
-		.sfd__spine-gap .sfd__label {
-			position: absolute;
-			left: calc(50% + 12px);
-		}
+		.sfd__fail-loop::after { right: 1px; top: calc(32% - 3px); }
+		.sfd__fail-label { position: absolute; right: var(--gap-row); top: 50%; transform: translateY(-50%); }
 
 		/* Horizontal connectors */
 		.sfd__conn-h {
 			position: relative;
 			width: 100%;
-			height: 32px;
+			height: var(--sp-heading);
+			padding-bottom: 10px;
 			display: flex;
 			flex-direction: column;
 			justify-content: flex-end;
 			align-items: center;
+			color: var(--ink-3);
 		}
-
-		.sfd__conn-h .sfd__label {
-			margin-bottom: 2px;
-		}
-
-		.sfd__arrow-h {
-			display: block;
-			width: 100%;
-			height: 12px;
-		}
-
-		.sfd__head-l {
+		.sfd__conn-h--human { color: var(--human-accent); }
+		.sfd__conn-h .sfd__label { margin-bottom: 2px; }
+		.sfd__conn-h::before { content: ''; position: absolute; bottom: 5px; height: 0; border-top: 2px solid currentColor; }
+		.sfd__conn-h--dashed::before { border-top-style: dashed; }
+		.sfd__conn-h--left::before { left: 7px; right: 0; }
+		.sfd__conn-h--left::after {
+			content: '';
 			position: absolute;
-			left: 0;
-			bottom: 1px;
+			bottom: 2px;
+			left: 1px;
+			width: 7px;
+			height: 8px;
+			background-color: currentColor;
+			clip-path: polygon(100% 0, 0 50%, 100% 100%);
 		}
-
-		.sfd__head-r {
-			position: absolute;
-			right: 0;
-			bottom: 1px;
-		}
+		.sfd__conn-h--right::before { left: 0; right: 7px; }
+		.sfd__conn-h--right::after { bottom: 2px; right: 1px; }
 
 		/* Summary strip horizontal at >= 660px */
-		.sfd__summary {
-			padding: 12px 16px;
-		}
-
-		.sfd__summary-row {
-			flex-direction: row;
-			align-items: center;
-			gap: 16px;
-		}
-
-		.sfd__summary-key {
-			min-width: 116px;
-		}
-
-		.sfd__summary-vals--strike {
-			flex-direction: row;
-			flex: 1 1 auto;
-			justify-content: flex-start;
-			gap: 8px 12px;
-		}
-
-		.sfd__summary-vals--with {
-			flex: 1 1 auto;
-			justify-content: flex-start;
-			gap: 4px 8px;
-		}
+		.sfd__summary { padding: 12px var(--sp-row); }
+		.sfd__summary-row { flex-direction: row; align-items: center; gap: var(--sp-row); }
+		.sfd__summary-key { min-width: 116px; }
+		.sfd__summary-vals--strike { flex-direction: row; flex: 1 1 auto; justify-content: flex-start; gap: var(--sp-atom) 12px; }
+		.sfd__summary-vals--with { flex: 1 1 auto; justify-content: flex-start; gap: var(--sp-micro) var(--sp-atom); }
 	}
 
 	@container ship-flow (min-width: 740px) {
 		.sfd__grid {
-			padding-left: 32px;
+			--gutter: var(--sp-heading);
+			--rail: 24px;
+			--card-pad-x: 12px;
 			grid-template-columns: minmax(204px, 1.04fr) 52px minmax(200px, 1fr) 52px minmax(200px, 1fr);
-		}
-
-		.sfd__pull-bracket-wrap {
-			margin-left: -32px;
-		}
-
-		.sfd__rail-prunes,
-		.sfd__rail-signals {
-			margin-left: -24px;
-			width: 24px;
-		}
-
-		.sfd__g12-left,
-		.sfd__g45-left {
-			margin-left: -16px;
-		}
-
-		.sfd__grid .sfd__card {
-			padding: 12px;
 		}
 	}
 </style>
