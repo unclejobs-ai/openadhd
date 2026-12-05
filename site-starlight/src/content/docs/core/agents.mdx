@@ -1,0 +1,77 @@
+---
+title: Role Agents & Workflows
+description: Isolated read-only role agents (sharpener, verifier, coach) and Python workflow templates that separate planning, building, and grading.
+---
+
+import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import SourceLinks from '../../../components/SourceLinks.astro';
+import { withBase } from '../../../lib/url';
+
+<p class="page-lead">Separate planning, building, and grading into isolated read-only roles so a coding agent never grades its own work.</p>
+
+<SourceLinks placement="top" items={[{ path: 'agents/sharpener.md' }]} />
+
+Layer 2 of OpenAdhd ships three role agent prompts in `agents/` and two reference `/run-workflow` Python templates in `workflows/`. The skills ask for these roles; nothing forces the hand-off automatically unless you wire a workflow or invoke them.
+
+## Three role agents
+
+All three agents run read-only and load workspace truth through `openadhd_state` or `openadhd_codemode` rather than guessing from chat history.
+
+| Agent & file | Tier | Input & protocol | Output contract |
+|---|---|---|---|
+| `open-adhd-sharpener`<br/>`agents/sharpener.md` | `reasoning` | Calls `openadhd_state`; reframes problem, asks up to 4 questions, names primary source + external oracle, splits Experiment vs Taste. | ≤ 12 lines: `NOW`, mode, bet paths, primary source, oracle, kill criteria, out of scope. |
+| `open-adhd-verifier`<br/>`agents/verifier.md` | `reasoning` | Stateless Goldfish; one `openadhd_codemode` preflight auditing `git diff` vs bet paths and `open-adhd check`, then executes the exact oracle command. | `PASS` or `FAIL`, oracle evidence, scope audit, `file:line` defects, optional lesson candidate. |
+| `open-adhd-coach`<br/>`agents/coach.md` | `fast` | One `openadhd_codemode` call gathering patterns, demos, triage, decisions, lessons, and `notnow.md`. | < 25 lines: active signals, bet verdict, `NOT NOW` prune list, lesson-to-guard promotions, one next `NOW`. |
+
+## Code-Mode workflow templates
+
+Two reference Python scripts in `workflows/` orchestrate the roles using `call_tool` and `agent` calls (designed for Antigravity `/run-workflow` and adaptable to other Python orchestrators):
+
+### Tracer cycle workflow
+
+`workflows/tracer-cycle.py` runs a four-stage **Sharpen → Build → Independent Verify** pipeline for a single thin tracer slice:
+
+1. Calls `openadhd_state(includePatterns=True)` to load ground truth.
+2. Invokes `open-adhd-sharpener` (read-only) to produce the ≤ 12-line Bet/NOW contract.
+3. Invokes `tracer-builder` to implement only the thinnest slice inside the listed paths.
+4. Invokes `open-adhd-verifier` in a fresh context to audit scope via `openadhd_codemode` and run the exact `oracle` command.
+
+```python title="workflows/tracer-cycle.py (args)"
+# args.task   — short description of the tracer slice to build
+# args.oracle — objective command to verify completion (default: "npm test")
+```
+
+### Weekly sweep workflow
+
+`workflows/weekly-sweep.py` runs one `openadhd_codemode` call to collect 7–14 days of local telemetry (`patterns`, `demos`, `triage`, `decisions`, `lessons`, `notnow`) and hands the snapshot to `open-adhd-coach` to produce the under-25-line weekly sweep report.
+
+## Running without plugin wiring
+
+Claude Code and Antigravity register `agents/sharpener.md`, `agents/verifier.md`, and `agents/coach.md` through their plugins. On Codex, OpenCode, and Pi / Oh My Pi, role agents are not auto-wired: open a fresh session and pass the corresponding `agents/*.md` file as its prompt.
+
+<Aside type="note" title="Read-only boundary">
+  `open-adhd-verifier` never edits product files. When it returns `FAIL`, it reports numbered `file:line` defects back to the builder for fixing.
+</Aside>
+
+<CardGrid>
+  <LinkCard
+    title="Coding Agents & Solo Workflow"
+    description="See how the three roles fit into a day-to-day solo workflow."
+    href={withBase('/use-cases/coding-agents/')}
+  />
+  <LinkCard
+    title="Skill & Agent Frontmatter"
+    description="Check the 3-key frontmatter contract enforced on agents/*.md."
+    href={withBase('/reference/frontmatter/')}
+  />
+</CardGrid>
+
+<SourceLinks
+	items={[
+		{ path: 'agents/sharpener.md' },
+		{ path: 'agents/verifier.md' },
+		{ path: 'agents/coach.md' },
+		{ path: 'workflows/tracer-cycle.py' },
+		{ path: 'workflows/weekly-sweep.py' },
+	]}
+/>

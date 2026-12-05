@@ -1,10 +1,11 @@
 ---
-title: The seven skills
+title: The Seven Skills
 description: Five steps in order, two you can use at any time.
 ---
 
-import PaperSvgDefs from '../../components/PaperSvgDefs.astro';
-import SkillRow from '../../components/SkillRow.astro';
+import PaperSvgDefs from '../../../components/PaperSvgDefs.astro';
+import SkillRow from '../../../components/SkillRow.astro';
+import SourceLinks from '../../../components/SourceLinks.astro';
 
 export const orderedSkills = [
 	{
@@ -71,24 +72,51 @@ export const anytimeSkills = [
 	},
 ];
 
+<p class="page-lead">Five steps in order, two you can use at any time. OpenAdhd caps skills at seven and grows capabilities through role agents, MCP tools, and progressive reference files.</p>
+
+<SourceLinks placement="top" items={[{ path: 'skills', kind: 'tree', label: 'skills/' }]} />
+
+<PaperSvgDefs />
+
+## In order
+
 <div class="not-content skills-page">
-	<PaperSvgDefs />
-
-	<p class="page-lead">Five steps in order, two you can use at any time.</p>
-
-	<section class="skills-section" aria-labelledby="heading-in-order">
-		<h2 class="section-h2" id="heading-in-order">In order</h2>
-		<ol class="skills-flow">
-			{orderedSkills.map((skill) => <SkillRow {...skill} totalSteps={orderedSkills.length} />)}
-		</ol>
-	</section>
-
-	<section class="skills-section" aria-labelledby="heading-any-time">
-		<h2 class="section-h2" id="heading-any-time">Any time</h2>
-		<ul class="skills-anytime">
-			{anytimeSkills.map((skill) => <SkillRow {...skill} />)}
-		</ul>
-	</section>
-
-	<p class="page-facts">Node 20 or newer · zero npm runtime dependencies · offline, no telemetry</p>
+	<ol class="skills-flow">
+		{orderedSkills.map((skill) => <SkillRow {...skill} totalSteps={orderedSkills.length} />)}
+	</ol>
 </div>
+
+## Any time
+
+<div class="not-content skills-page">
+	<ul class="skills-anytime">
+		{anytimeSkills.map((skill) => <SkillRow {...skill} />)}
+	</ul>
+</div>
+
+## Companion agents & references
+
+Each skill ships as a concise `SKILL.md` (under 120 lines, `agentskills.io` 6-key frontmatter) with optional progressive `references/` files and a paired Layer 2 role agent:
+
+| Skill | Stage metadata | Companion agent (agents/) | Progressive references |
+|---|---|---|---|
+| `/open-adhd:aim` | `frame` | `sharpener.md` | — |
+| `/open-adhd:probe` | `frame` *(prove gates)* | `sharpener.md` | — |
+| `/open-adhd:stack` | `prove` | `sharpener.md` | `FOUNDATIONS.md`, `STACKS.md`, `DESIGN-SYSTEM.md`, `UIUX.md`, `BACKEND-INFRA.md` |
+| `/open-adhd:trace` | `prove` | `sharpener.md`, `verifier.md` | `sharpen-and-verify.md` |
+| `/open-adhd:deliver` | `ship` | `verifier.md` | — |
+| `/open-adhd:triage` | `any` | `coach.md` | `pattern-playbook.md` |
+| `/open-adhd:learn` | `any` | `verifier.md` | `LIBRARY.md` |
+
+<SourceLinks
+	items={[
+		{ path: 'skills', kind: 'tree', label: 'skills/' },
+		{ path: 'skills/aim/SKILL.md' },
+		{ path: 'skills/probe/SKILL.md' },
+		{ path: 'skills/stack/SKILL.md' },
+		{ path: 'skills/trace/SKILL.md' },
+		{ path: 'skills/deliver/SKILL.md' },
+		{ path: 'skills/triage/SKILL.md' },
+		{ path: 'skills/learn/SKILL.md' },
+	]}
+/>

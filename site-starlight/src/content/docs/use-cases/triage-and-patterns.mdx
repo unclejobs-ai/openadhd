@@ -1,0 +1,87 @@
+---
+title: Triage & Pattern Recovery
+description: Turn mid-task pulls into 30-second verdicts and recover from seven local behavioral signals.
+---
+
+import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import TriageDiagram from '../../../components/TriageDiagram.astro';
+import SourceLinks from '../../../components/SourceLinks.astro';
+import { withBase } from '../../../lib/url';
+
+<p class="page-lead">Make a 30-second NOW, NOT NOW, or NEVER call when pulled mid-task, and recover when local logs show friction.</p>
+
+<SourceLinks placement="top" items={[{ path: 'skills/triage/SKILL.md' }]} />
+
+Pulls are normal for a fast-moving builder. Instead of debating a shiny tool for an hour or silently switching tracks, `/open-adhd:triage` forces a short verdict and records every call locally so recurring patterns surface automatically.
+
+## Architecture
+
+Every pull runs through the five-step filter and lands in one of three outcomes. Local logs in `.openadhd/` feed seven deterministic pattern detectors and a 30-minute weekly sweep with `agents/coach.md`.
+
+<TriageDiagram />
+
+## The 30-second triage filter
+
+Start by stating your active `NOW` (`open-adhd now`). Answer five short questions in order — no research and no sales pitch:
+
+| Step | Question |
+|---|---|
+| 1 · Doubt | Who asked for this? Name a person plus one piece of evidence; none means stop. |
+| 2 · Delete | Does something you already have cover it? What would doing this force you to pause? |
+| 3 · Simplify | What is the smallest possible version? |
+| 4 · Speed | Does it finish today? |
+| 5 · Automate | Only automate after doing it manually three times. |
+
+The human — never the agent — records the verdict (`now`, `notnow`, or `never`) and immediately returns to `NOW`.
+
+## Bets and decision receipts
+
+Keep at most one active bet and two queued bets, each scoped with `--paths` and a 1–2 week due date. Overdue bets are narrowed or dropped rather than silently extended.
+
+For direction, stack, pricing, or gate-override calls, compare two to three options across cost, risk, and reversibility, then record a receipt in `.openadhd/decisions.jsonl` with `open-adhd decide`.
+
+## Seven behavioral signals
+
+`core/patterns.mjs` computes seven local signals from `.openadhd/` logs and git status, picks a priority mode (`recover`, `narrow`, `verify`, `focus`, `sweep`), and tracks 14-day rhythm metrics (`nowCompletionRate`, `pullToNowRatio`, `daysSinceDemo`).
+
+| Signal | Trigger | Recommended response |
+|---|---|---|
+| `pull_storm` | 3+ pulls or tool installs in 24h | Park incoming pulls straight to `NOT NOW` and hold `NOW` for 25 minutes. |
+| `scope_drift` | 3+ out-of-bet paths edited | Revert the detour, or run `open-adhd decide` and update the bet paths. |
+| `unclosed_now` | `NOW` open >24h or overwritten 2+ times | Run `open-adhd now not`, then cut the next `NOW` to a 30-minute slice. |
+| `failure_loop` | 3+ consecutive failures on same command | Stop guessing; read primary docs, isolate a minimal repro, or run `sharpener`. |
+| `marathon_rot` | 20+ dirty files or 40+ tool calls since commit | Commit a checkpoint, run `verifier`, and rotate to a fresh session. |
+| `demo_drought` | >7 days without `open-adhd demo` in `prove`/`ship` | Ship and log one small visible slice today. |
+| `notnow_graveyard` | >15 parked items in `notnow.md` | Run `coach` for a 15-minute prune: promote at most 1, delete stale entries. |
+
+<Aside type="note" title="Graduate repeated friction into code">
+  When the same mistake or pull appears twice, log `open-adhd lesson "<mistake>" --rule "<guard>"` (synced to the latest 15 lines in `AGENTS.md`). Whenever a script, test, or hook can enforce it deterministically, move it out of prose into code.
+</Aside>
+
+## Weekly sweep
+
+Once a week (30 minutes), run `agents/coach.md` or `workflows/weekly-sweep.py`. In a single `openadhd_codemode` call it gathers patterns, demos, triage rows, decisions, lessons, and `notnow.md`, then returns an under-25-line report covering a bet verdict (`continue | narrow | pivot | stop`), a `NOT NOW` prune list, lesson-to-guard promotions, and one recommended next `NOW`.
+
+## Getting started
+
+```sh title="Terminal"
+open-adhd patterns
+open-adhd triage "Try new CSS framework" --verdict notnow --why "Delete: current styles work"
+open-adhd decide "Keep SQLite for v1?" --options "SQLite|Postgres" --chose SQLite --why "Zero ops" --undo "Migrate schema later"
+open-adhd lesson "Ran two heavy builds at once" --rule "Wrap builds in open-adhd heavy run -- <cmd>"
+```
+
+<CardGrid>
+  <LinkCard
+    title="Role Agents & Workflows"
+    description="See how coach.md and workflows/weekly-sweep.py assemble telemetry."
+    href={withBase('/core/agents/')}
+  />
+  <LinkCard
+    title="Stages & Gates"
+    description="See how continue, narrow, pivot, and stop verdicts interact with stages."
+    href={withBase('/core/stages-and-gates/')}
+  />
+</CardGrid>
+
+<SourceLinks items={[{ path: 'skills/triage/SKILL.md' }, { path: 'skills/triage/references/pattern-playbook.md' }, { path: 'core/patterns.mjs' }, { path: 'workflows/weekly-sweep.py' }]} />

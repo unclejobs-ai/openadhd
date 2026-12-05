@@ -1,0 +1,67 @@
+---
+title: Guards & Limits
+description: Hard blocks, how to turn guards off, and the exact limits of text-based command matching.
+---
+
+import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import SourceLinks from '../../../components/SourceLinks.astro';
+import { withBase } from '../../../lib/url';
+
+<p class="page-lead">Only five rules are hard blocks. Everything else is a one-line note, and every guard fails open.</p>
+
+<SourceLinks placement="top" items={[{ path: 'core/policy.mjs' }]} />
+
+<Aside type="caution" title="Speed bump, not a security boundary">
+  The guards are a speed bump against accidents, not a security boundary. For real protection, rely on your agent's permission system and sandbox.
+</Aside>
+
+## Hard blocks
+
+`core/policy.mjs` enforces three core guard axes plus two protective rules (five rule codes in total). All other checks (pulls, scope drift, failure loops, stop reminders) emit soft notes without blocking execution.
+
+| Rule code | What it blocks | How to proceed |
+|---|---|---|
+| `irreversible` | Common forms of `rm -rf`, `find -delete`, `xargs rm`, force push (without `--force-with-lease`), remote branch delete, `git reset --hard`, `git clean -f`, `git branch -D`, DB `DROP`/`TRUNCATE`, `dd of=/dev/`, and `terraform`/`tofu`/`pulumi destroy` or `kubectl delete ns`. | Inspect the target first, then re-run ending with `# open-adhd:confirmed` `<target>`. |
+| `forbidden-delete` | Deletions targeting `/`, `~`, `$HOME`, `*`, `..`, unexpanded shell variables, or any resolved path outside the repository root. | Cannot be confirmed by an agent. Run it yourself in a terminal. |
+| `heavy-block` | Starting a second heavy command (`xcodebuild`, `cargo build --release`, `docker build`, `next`/`vite`/`turbo`/`nx build`, `npm`/`pnpm` `build`/`test:all`/`e2e`/`ci`/`install`, `playwright test` without `--grep`, `swift build -c release`, `ghidra`) while another is running. | Wait for the active job, or queue it:<br/>`open-adhd heavy run -- <cmd>` (uses <code>~/.openadhd/<wbr/>heavy.lock.d</code>). |
+| `ship-freeze` | Creating a new file outside the active bet's `--paths` during the `ship` stage while `freezeInShip` is `true`. | Add the path to the active bet if release-critical, or park it with `open-adhd notnow`. |
+| `killswitch` | Any agent shell command or file write mentioning `.openadhd/off` or `OPENADHD_OFF=1`. | Only a human can toggle the kill switch directly in a terminal. |
+
+## Turning guards off
+
+To disable all OpenAdhd hooks and guards in a project or globally, set `OPENADHD_OFF=1` in your shell or create the marker file directly from your terminal:
+
+```sh title="Terminal"
+# Disable for this repository (gitignored)
+touch .openadhd/off
+
+# Disable for your user account
+touch ~/.openadhd/off
+```
+
+Guards are designed to **fail open**: if OpenAdhd encounters an internal error, it logs `guard-error` to `.openadhd/runtime/events.jsonl` and lets your tool call proceed.
+
+## Known limits
+
+- **They match command text.** Wrapped forms such as `bash -c "rm -rf …"`, a leading `VAR=1`, or a delete done from a script are not caught. Some read-only commands that quote a destructive phrase can be blocked by mistake.
+- **The confirmation is a comment.** An agent can write `# open-adhd:confirmed <target>`. It forces a pause to check the target; it does not prove a human approved.
+- **The ship freeze sees file tools only.** Files created from a shell command bypass it.
+- **`openadhd_act` can change state.** Through the MCP server an agent can change the stage, turn `freeze` off, or tick a gate. Use your agent's own tool-permission prompts for `openadhd_act` if you want a human in the loop.
+- **Nothing here is measured yet.** There is no eval for how often the pull note or the guards are right.
+
+## Next steps
+
+<CardGrid>
+  <LinkCard
+    title="Stages & Gates"
+    description="See how the ship-stage freeze fits into the five project stages."
+    href={withBase('/core/stages-and-gates/')}
+  />
+  <LinkCard
+    title="Agent Adapters & Hooks"
+    description="Check which hook events fire in Claude Code, Antigravity, Codex, OpenCode, and Pi."
+    href={withBase('/reference/adapters/')}
+  />
+</CardGrid>
+
+<SourceLinks items={[{ path: 'core/commands.mjs' }, { path: 'core/policy.mjs' }, { path: 'core/heavy.mjs' }]} />

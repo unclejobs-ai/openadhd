@@ -1,0 +1,86 @@
+---
+title: Stages & Gates
+description: Five project stages, 20 automatic and evidence-based exit gates, and verdicts for narrowing, pivoting, or stopping.
+---
+
+import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import SourceLinks from '../../../components/SourceLinks.astro';
+import { withBase } from '../../../lib/url';
+
+<p class="page-lead">Move through five stages — frame, prove, ship, learn, grow — with concrete exit gates and reversible verdicts.</p>
+
+<SourceLinks placement="top" items={[{ path: 'core/check.mjs' }]} />
+
+Each stage defines what belongs now, what stays out of scope, and which gates must pass before advancing. Automatic gates (`[auto]`) are evaluated by `open-adhd check`; manual gates (`[evidence]`) require a concrete artifact, link, person, and date.
+
+## The five stages
+
+| Stage & skills | Goal | Do now | Not yet |
+|---|---|---|---|
+| `0 · frame`<br/>`/open-adhd:aim`, `sharpener` | Name who, pain, promise, and channel | User interviews, try alternatives first-hand, north star, channel hypothesis | Design system, auth, billing, second feature |
+| `1 · prove`<br/>`/open-adhd:probe`, `/open-adhd:stack`, `/open-adhd:trace`, `sharpener`, `verifier` | Test demand cheaply and demo one thin slice | Pretotype, one-page architecture, end-to-end tracer, 1–2 weekly demos, start external waits | Extra screens, premature optimization, settings UI, team features |
+| `2 · ship`<br/>`/open-adhd:deliver`, `verifier` | Stranger can install, pay, and update | Clean-machine rehearsal, signing/HTTPS, fix CI and leak checks (feature freeze active) | New files outside the active bet |
+| `3 · learn`<br/>`/open-adhd:aim`, `/open-adhd:triage`, `coach` | Bring real users and measure one metric | Run one acquisition channel, measure one weekly core metric, weekly sweep | Unvalidated expansion |
+| `4 · grow`<br/>All skills + `open-adhd decide` | Expand one bet at a time | Re-answer frame questions for each expansion, keep active bet budget | Unbounded parallel bets |
+
+## Exit gates by stage
+
+`core/check.mjs` defines 20 exit gates across the first four stages (`grow` has no exit gate):
+
+| Stage | Gate ID | Kind | Requirement |
+|---|---|---|---|
+| `frame` | `northStar` | `auto` | One-sentence north star is set in <code>.openadhd/<wbr/>state.json</code>. |
+| `frame` | `nonGoals` | `auto` | At least 3 non-goals recorded. |
+| `frame` | `commitment` | `evidence` | Target user committed time, money, or reputation. |
+| `frame` | `alternatives` | `evidence` | Tried current alternatives first-hand and noted gaps. |
+| `frame` | `channel` | `evidence` | One-line acquisition channel hypothesis recorded. |
+| `prove` | `pretotype` | `evidence` | Tested demand with a cheap pretotype before building. |
+| `prove` | `tracer` | `evidence` | One thin end-to-end tracer flow works and was demoed. |
+| `prove` | `oneUser` | `evidence` | At least one person besides you used it. |
+| `prove` | `externalWaits` | `evidence` | Started external waits (signing, payment, store review). |
+| `prove` | `budget` | `auto` | Active bets within budget (≤ 1 by default). |
+| `ship` | `ci` | `auto` | PR CI configuration exists (<code>.github/workflows/<wbr/>*.yml</code>, `.gitlab-ci.yml`, or `.circleci/`). |
+| `ship` | `emptyPayment` | `auto` | No empty payment config values (`product_id`, `price_id`, `checkout_url`, etc.). |
+| `ship` | `secrets` | `auto` | No secret-like tokens in tracked repository files (strict: `warn` also fails). |
+| `ship` | `personalPaths` | `auto` | No personal home paths in shipped code (strict). |
+| `ship` | `privateIPs` | `auto` | No private IP addresses in shipped code (strict). |
+| `ship` | `cleanInstall` | `evidence` | Clean-machine install → pay → update rehearsal completed. |
+| `ship` | `signedOrHttps` | `evidence` | Code signing/notarization or public HTTPS verified. |
+| `learn` | `channelRun` | `evidence` | Ran one acquisition channel and brought real users. |
+| `learn` | `metric` | `evidence` | Tracking one core metric weekly. |
+| `learn` | `retained` | `evidence` | At least one retained or paying user. |
+
+<Aside type="note" title="About /open-adhd:probe and prove gates">
+  `skills/probe/SKILL.md` lists `stage: "frame"` in its frontmatter, while the `pretotype` and `externalWaits` gates it ticks live in the `prove` stage in `core/check.mjs`. Pass `--stage prove` or advance to `prove` before ticking those two items.
+</Aside>
+
+## Advancing and verdicts
+
+Inspect current gates, tick evidence items, and advance with the CLI:
+
+```sh title="Terminal"
+open-adhd gate
+open-adhd gate tick tracer --evidence "Demoed end-to-end flow 2026-12-05"
+open-adhd stage next
+
+# Override an unmet gate (writes a decision receipt automatically)
+open-adhd stage next --force --why "Shipping internal beta first"
+
+# Record a verdict at any stage (pivot -> frame, stop -> stopped)
+open-adhd verdict narrow --why "Cut settings screen to hit 2-week bet"
+```
+
+<CardGrid>
+  <LinkCard
+    title="Guards & Limits"
+    description="See how the ship-stage feature freeze blocks new out-of-bet files."
+    href={withBase('/core/guards-and-limits/')}
+  />
+  <LinkCard
+    title="CLI & MCP Reference"
+    description="Inspect all open-adhd check, gate, stage, and verdict options."
+    href={withBase('/reference/cli-and-mcp/')}
+  />
+</CardGrid>
+
+<SourceLinks items={[{ path: 'ROADMAP.md' }, { path: 'core/check.mjs' }, { path: 'core/work.mjs' }]} />
