@@ -5,7 +5,7 @@ How `/open-adhd:triage` and `agents/coach.md` respond when `open-adhd patterns -
 | Signal | What It Means | Recommended Response |
 |---|---|---|
 | `pull_storm` | >=3 pulls or tool installs in 24h | Stop evaluating tools individually; park all incoming pulls directly to `NOT NOW` and lock onto current `NOW` for 25 minutes. |
-| `scope_drift` | Scope warnings logged for at least 3 distinct paths since the active bet started (last 7 days if its start time is unavailable). | Revert the detour, or record the decision with `open-adhd decide` and add a replacement with `open-adhd bet add "<title>" --paths "<paths>"`. The CLI does not edit existing bet paths in place. |
+| `scope_drift` | Scope warnings logged for at least 3 distinct paths since the active bet started (last 7 days if its start time is unavailable). | Revert the detour, or record it with `open-adhd decide` and replace the bet: `open-adhd bet drop <id>`, then `open-adhd bet add "<title>" --paths "<paths>"` (queued bets start first). |
 | `unclosed_now` | NOW open >=24h or overwritten >=2x in 24h | If a NOW is still open, close it with `open-adhd now not`. Then choose a next NOW that fits in 30 minutes. |
 | `failure_loop` | At least 3 consecutive failures of the same command signature, with the latest in the past 30 minutes. If using the event-log fallback, all counted failures must be in that window. | Break trial-and-error immediately. Read primary docs, isolate a minimal repro, or run `agents/sharpener.md`. |
 | `marathon_rot` | >=20 dirty files or >=40 tool calls without commit | Context rot is building. Commit a checkpoint, run `agents/verifier.md`, and rotate to a fresh session. |
