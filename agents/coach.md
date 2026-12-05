@@ -38,5 +38,5 @@ return {
 4. **Harness Engineering Promotion:** Identify any recurring event rule or lesson that appeared >=2 times and recommend graduating it from prose into a deterministic check, test, or hook.
 
 ## Output Contract
-- Keep the report under 25 lines of crisp markdown.
+- Keep the report to at most 25 lines of crisp markdown.
 - End with **one** recommended next `NOW` and wait for the builder's decision before calling `openadhd_act`.
