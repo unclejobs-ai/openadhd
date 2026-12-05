@@ -6,7 +6,7 @@ description: The 6-key agentskills.io SKILL.md frontmatter contract, 3-key agent
 import { Aside } from '@astrojs/starlight/components';
 import SourceLinks from '../../../components/SourceLinks.astro';
 
-<p class="page-lead">Every skill and role agent uses a strict YAML frontmatter contract verified on every test run by <code>scripts/validate-skills.mjs</code>.</p>
+<p class="page-lead">Every skill and role agent follows a frontmatter key contract checked on every test run by <code>scripts/validate-skills.mjs</code>.</p>
 
 <SourceLinks placement="top" items={[{ path: 'scripts/validate-skills.mjs' }]} />
 
@@ -77,7 +77,7 @@ license: MIT
 | Line budget | Each `SKILL.md` is ≤ 120 lines. |
 | Frontmatter keys | Only the 6 allowed keys on `SKILL.md`; `name`, `description`, and `license` required on both skills and role agents. |
 | Harness portability | Rejects Claude-Code-only `` !`...` `` shell preprocessing syntax in `SKILL.md`. |
-| Relative links | Every non-HTTP markdown link inside `SKILL.md` must resolve to an existing file. |
+| Relative links | Every relative markdown link inside `SKILL.md` must resolve to an existing path. |
 | Public hygiene | Scans `skills/`, `agents/`, `core/`, `adapters/`, `workflows/`, `.claude-plugin/`, `hooks/`, root docs, and tracked `.openadhd/` files for private leak strings. |
 
 <Aside type="tip" title="Run validator standalone">

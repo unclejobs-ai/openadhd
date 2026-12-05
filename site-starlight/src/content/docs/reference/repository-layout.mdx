@@ -6,7 +6,7 @@ description: Directory tree of the OpenAdhd repository, tracked and runtime file
 import { Aside, FileTree } from '@astrojs/starlight/components';
 import SourceLinks from '../../../components/SourceLinks.astro';
 
-<p class="page-lead">OpenAdhd is a zero-dependency Node ESM repository. All project state lives in plain files inside <code>.openadhd/</code>.</p>
+<p class="page-lead">The OpenAdhd core is zero-dependency Node ESM. All project state lives in plain files inside <code>.openadhd/</code>.</p>
 
 <SourceLinks placement="top" items={[{ path: '', kind: 'tree', label: 'unclejobs-ai/openadhd' }]} />
 
@@ -32,10 +32,10 @@ import SourceLinks from '../../../components/SourceLinks.astro';
   - verifier.md Stateless read-only Goldfish verifier
 - assets/ Dark and light SVG diagrams for README plus icon.svg
 - core/
-  - check.mjs 13-item repo check and 20 stage gates
+  - check.mjs Repo check (up to 14 items) and 20 stage gates
   - cli.mjs Command parser and help output
   - commands.mjs Destructive, pull, and write-target matchers
-  - compass.mjs 3-line compass + hash for KV-cache stability
+  - compass.mjs 3–4 line compass + hash for KV-cache stability
   - heavy.mjs One-heavy-job-per-machine detector and queue
   - hooks.mjs Claude/Codex and Antigravity hook formatters
   - i18n.mjs English and Korean strings (OPENADHD_LANG / LANG)
@@ -114,7 +114,7 @@ Heavy builds and full test suites coordinate across repositories using a single 
 | `off` | Human (`touch`) | User-wide kill switch disabling guards across all repositories. |
 
 <Aside type="note" title="Zero network I/O">
-  OpenAdhd never makes network requests and writes only to `.openadhd/` inside the project and `~/.openadhd/heavy.lock.d/` on the host machine.
+  OpenAdhd never makes network requests. At run time it writes to `.openadhd/` inside the project, the managed lessons block in `AGENTS.md` (`open-adhd lesson`), and `~/.openadhd/heavy.lock.d/` on the host machine.
 </Aside>
 
 <SourceLinks

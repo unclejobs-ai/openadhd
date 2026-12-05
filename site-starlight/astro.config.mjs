@@ -1,14 +1,69 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
+import { satteri } from '@astrojs/markdown-satteri';
 import starlight from '@astrojs/starlight';
 import starlightLlmsTxt from 'starlight-llms-txt';
 
 const base = '/openadhd';
 
+const PUNCT_RE = /^([,.;:!?)\]]+)/;
+
+/**
+ * Keep trailing punctuation glued to inline <code> chips across narrow viewports.
+ * Wraps pre-outside <code> + leading punctuation in <span class="code-glue">.
+ */
+function createGlueCodePunctuationPlugin() {
+	/** @param {any} node @param {any} ctx */
+	function visitCode(node, ctx) {
+		let cur = ctx.parent(node);
+		while (cur) {
+			if (
+				(cur.type === 'element' && cur.tagName === 'pre') ||
+				((cur.type === 'mdxJsxFlowElement' || cur.type === 'mdxJsxTextElement') &&
+					cur.name === 'pre')
+			) {
+				return;
+			}
+			cur = ctx.parent(cur);
+		}
+		const parent = ctx.parent(node);
+		const idx = ctx.indexOf(node);
+		if (!parent || idx === undefined || !Array.isArray(parent.children)) return;
+		const next = parent.children[idx + 1];
+		if (!next || next.type !== 'text' || typeof next.value !== 'string') return;
+		const m = next.value.match(PUNCT_RE);
+		if (!m) return;
+		const punct = m[1];
+		const rest = next.value.slice(punct.length);
+		ctx.wrapNode(node, {
+			type: 'element',
+			tagName: 'span',
+			properties: { className: ['code-glue'] },
+			children: [{ type: 'text', value: punct }],
+		});
+		if (rest.length > 0) {
+			ctx.replaceNode(next, { type: 'text', value: rest });
+		} else {
+			ctx.removeNode(next);
+		}
+	}
+
+	return {
+		name: 'glue-code-punctuation',
+		element: { filter: ['code'], visit: visitCode },
+		mdxJsxTextElement: { filter: ['code'], visit: visitCode },
+	};
+}
+
 // https://astro.build/config
 export default defineConfig({
 	site: 'https://unclejobs-ai.github.io',
 	base,
+	markdown: {
+		processor: satteri({
+			hastPlugins: [createGlueCodePunctuationPlugin()],
+		}),
+	},
 	redirects: {
 		'/skills': `${base}/core/skills/`,
 		'/limits': `${base}/core/guards-and-limits/`,
