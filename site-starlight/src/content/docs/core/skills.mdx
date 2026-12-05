@@ -98,15 +98,15 @@ export const anytimeSkills = [
 
 Each skill ships as a concise `SKILL.md` (under 120 lines, `agentskills.io` 6-key frontmatter) with optional progressive `references/` files and a paired Layer 2 role agent:
 
-| Skill | Stage metadata | Companion agent | Progressive references |
+| Skill | Stage metadata | Companion agent (agents/) | Progressive references |
 |---|---|---|---|
-| `/open-adhd:aim` | `frame` | <code>agents/<wbr/>sharpener.md</code> | — |
-| `/open-adhd:probe` | `frame` *(prove gates)* | <code>agents/<wbr/>sharpener.md</code> | — |
-| `/open-adhd:stack` | `prove` | <code>agents/<wbr/>sharpener.md</code> | `FOUNDATIONS.md`, `STACKS.md`, `DESIGN-SYSTEM.md`, `UIUX.md`, `BACKEND-INFRA.md` |
+| `/open-adhd:aim` | `frame` | `sharpener.md` | — |
+| `/open-adhd:probe` | `frame` *(prove gates)* | `sharpener.md` | — |
+| `/open-adhd:stack` | `prove` | `sharpener.md` | `FOUNDATIONS.md`, `STACKS.md`, `DESIGN-SYSTEM.md`, `UIUX.md`, `BACKEND-INFRA.md` |
 | `/open-adhd:trace` | `prove` | `sharpener.md`, `verifier.md` | `sharpen-and-verify.md` |
-| `/open-adhd:deliver` | `ship` | <code>agents/<wbr/>verifier.md</code> | — |
-| `/open-adhd:triage` | `any` | <code>agents/<wbr/>coach.md</code> | `pattern-playbook.md` |
-| `/open-adhd:learn` | `any` | <code>agents/<wbr/>verifier.md</code> | `LIBRARY.md` |
+| `/open-adhd:deliver` | `ship` | `verifier.md` | — |
+| `/open-adhd:triage` | `any` | `coach.md` | `pattern-playbook.md` |
+| `/open-adhd:learn` | `any` | `verifier.md` | `LIBRARY.md` |
 
 <SourceLinks
 	items={[
