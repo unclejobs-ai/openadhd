@@ -402,7 +402,13 @@ footer .meta a:hover {
 	text-wrap: pretty;
 }
 
-/* Inline code unified radius token (4px), tight padding so punctuation sits cleanly, keep intact in prose on desktop */
+/* Inline code unified radius token (4px), tight padding so punctuation sits cleanly, move whole chip to next line if it fits on one line */
+.sl-markdown-content code,
+.sl-markdown-content pre,
+starlight-file-tree {
+	font-variant-ligatures: none;
+}
+
 .sl-markdown-content code:not(:where(.not-content *, .expressive-code *, pre *, table *)) {
 	border-radius: var(--r-sm);
 	margin-inline: 0;
@@ -412,6 +418,18 @@ footer .meta a:hover {
 @media (min-width: 761px) {
 	.sl-markdown-content code:not(:where(.not-content *, .expressive-code *, pre *, table *)) {
 		white-space: nowrap;
+	}
+}
+
+@media (max-width: 760px) {
+	.sl-markdown-content code:not(:where(.not-content *, .expressive-code *, pre *, table *)) {
+		display: inline-block;
+		max-width: 100%;
+		vertical-align: baseline;
+		line-height: 1.4;
+		white-space: normal;
+		overflow-wrap: break-word;
+		word-break: normal;
 	}
 }
 
@@ -1029,6 +1047,11 @@ site-search button[data-close-modal] {
 		margin-top: var(--sp-row);
 	}
 
+	.source-links:not(.source-links--top) {
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--sp-atom);
+	}
+
 	.skills-anytime {
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--sp-heading);
@@ -1221,6 +1244,11 @@ mobile-starlight-toc .toggle {
 	padding-inline-end: 0;
 }
 
+.nowrap,
+.sl-markdown-content td code.nowrap {
+	white-space: nowrap;
+}
+
 .sl-markdown-content td code,
 .sl-markdown-content th code {
 	font-size: var(--fs-meta);
@@ -1231,6 +1259,16 @@ mobile-starlight-toc .toggle {
 	white-space: normal;
 	overflow-wrap: normal;
 	word-break: normal;
+}
+
+.sl-markdown-content th code {
+	white-space: nowrap;
+}
+
+@media (min-width: 761px) {
+	.sl-markdown-content td:first-child code {
+		white-space: nowrap;
+	}
 }
 
 @media (max-width: 760px) {
@@ -1281,21 +1319,36 @@ starlight-file-tree .comment {
 	font-size: var(--fs-meta);
 }
 
+starlight-file-tree .comment code {
+	white-space: nowrap;
+}
+
 starlight-file-tree .directory > details > summary {
 	min-height: 32px;
 }
 
-/* Starlight Tabs: >=16px tab labels, 44px touch height, paper tokens */
+/* Starlight Tabs: wrap tablist on narrow screens, keep each tab label single-line, >=16px, 44px touch height */
+starlight-tabs .tablist-wrapper {
+	overflow-x: visible;
+}
+
 starlight-tabs [role='tablist'] {
+	display: flex;
+	flex-wrap: wrap;
 	border-bottom: 1px solid var(--rule);
-	gap: var(--sp-atom);
+	gap: var(--sp-micro) var(--sp-atom);
 }
 
 starlight-tabs [role='tab'] {
+	display: inline-flex;
+	align-items: center;
 	min-height: 44px;
+	white-space: nowrap;
 	font-size: var(--fs-row);
+	line-height: 1.25;
 	color: var(--ink-3);
 	border-bottom: 2px solid transparent;
+	margin-bottom: -1px;
 }
 
 starlight-tabs [role='tab'][aria-selected='true'] {
@@ -1316,10 +1369,10 @@ starlight-tabs [role='tab'][aria-selected='true'] {
 	line-height: 1.5;
 }
 
-/* Page SourceLinks (top single-line primary source + bottom full list) */
+/* Page SourceLinks (top single-line primary source + bottom unified 2-col grid) */
 .source-links {
-	display: flex;
-	flex-wrap: wrap;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
 	align-items: baseline;
 	gap: var(--sp-atom) var(--sp-row);
 	margin-top: var(--sp-section);
@@ -1337,14 +1390,9 @@ starlight-tabs [role='tab'][aria-selected='true'] {
 	gap: var(--sp-atom);
 }
 
-.source-links--top .source-links__list a {
-	min-height: 28px;
-}
-
 .source-links__label {
 	font-weight: 600;
 	color: var(--ink-3);
-	flex-shrink: 0;
 }
 
 .source-links__list {
@@ -1354,19 +1402,28 @@ starlight-tabs [role='tab'][aria-selected='true'] {
 	list-style: none;
 	margin: 0;
 	padding: 0;
+	min-width: 0;
+}
+
+.source-links__list li {
+	min-width: 0;
+	padding-block: var(--sp-micro);
+}
+
+.source-links--top .source-links__list li {
+	padding-block: 0;
 }
 
 .source-links__list a {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--sp-micro);
-	min-height: 36px;
+	display: inline;
 	font-family: var(--sl-font-mono);
 	font-size: var(--fs-meta);
+	line-height: 1.55;
 	color: var(--ink-2);
 	text-decoration: underline;
 	text-underline-offset: 4px;
 	text-decoration-color: var(--rule-strong);
+	overflow-wrap: break-word;
 	touch-action: manipulation;
 }
 
@@ -1376,7 +1433,10 @@ starlight-tabs [role='tab'][aria-selected='true'] {
 }
 
 .source-links__ext {
+	display: inline-block;
+	margin-inline-start: var(--sp-micro);
 	font-family: var(--sl-font);
 	font-size: var(--fs-meta);
 	color: var(--ink-3);
+	text-decoration: none;
 }

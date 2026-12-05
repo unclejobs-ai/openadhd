@@ -45,13 +45,13 @@ import PaperSvgDefs from './PaperSvgDefs.astro';
 					<rect x="702" y="54" width="136" height="48" rx="6" />
 				</g>
 
-				<!-- Layer 2: Single pastel highlighter swipe (In order 5 steps only) -->
+				<!-- Layer 2: Single pastel highlighter swipe (In order 5 steps only, word width + 4px each side) -->
 				<g fill="var(--marker-blue)">
-					<rect x="34" y="71" width="72" height="18" rx="2" filter="url(#pp-marker)" />
-					<rect x="200" y="71" width="90" height="18" rx="2" filter="url(#pp-marker)" />
-					<rect x="375" y="71" width="90" height="18" rx="2" filter="url(#pp-marker)" />
-					<rect x="550" y="71" width="90" height="18" rx="2" filter="url(#pp-marker)" />
-					<rect x="717" y="71" width="106" height="18" rx="2" filter="url(#pp-marker)" />
+					<rect x="51" y="71" width="38" height="18" rx="2" filter="url(#pp-marker)" />
+					<rect x="216" y="71" width="58" height="18" rx="2" filter="url(#pp-marker)" />
+					<rect x="391" y="71" width="58" height="18" rx="2" filter="url(#pp-marker)" />
+					<rect x="566" y="71" width="58" height="18" rx="2" filter="url(#pp-marker)" />
+					<rect x="731" y="71" width="78" height="18" rx="2" filter="url(#pp-marker)" />
 				</g>
 
 				<!-- Layer 3: Hand-drawn pen box outlines + connectors -->
@@ -154,13 +154,13 @@ import PaperSvgDefs from './PaperSvgDefs.astro';
 					<rect x="32" y="340" width="110" height="40" rx="6" />
 				</g>
 
-				<!-- Single pastel marker highlight swipe behind In order names only -->
+				<!-- Single pastel marker highlight swipe behind In order names only (word width + 4px each side) -->
 				<g fill="var(--marker-blue)">
-					<rect x="57" y="50" width="60" height="16" rx="2" filter="url(#pp-marker)" />
-					<rect x="49" y="126" width="76" height="16" rx="2" filter="url(#pp-marker)" />
-					<rect x="49" y="202" width="76" height="16" rx="2" filter="url(#pp-marker)" />
-					<rect x="49" y="278" width="76" height="16" rx="2" filter="url(#pp-marker)" />
-					<rect x="42" y="354" width="90" height="16" rx="2" filter="url(#pp-marker)" />
+					<rect x="68" y="50" width="38" height="16" rx="2" filter="url(#pp-marker)" />
+					<rect x="58" y="126" width="58" height="16" rx="2" filter="url(#pp-marker)" />
+					<rect x="58" y="202" width="58" height="16" rx="2" filter="url(#pp-marker)" />
+					<rect x="58" y="278" width="58" height="16" rx="2" filter="url(#pp-marker)" />
+					<rect x="48" y="354" width="78" height="16" rx="2" filter="url(#pp-marker)" />
 				</g>
 
 				<!-- Hand-drawn pen outlines + downward arrows (>= 10px clearance top & bottom) -->
@@ -228,6 +228,5 @@ import PaperSvgDefs from './PaperSvgDefs.astro';
 				<text x="152" y="541" class="svg-node-desc">Predict first, then try</text>
 			</svg>
 		</div>
-		<figcaption class="flow-caption">Five steps in order, two you can use at any time.</figcaption>
 	</figure>
 </section>

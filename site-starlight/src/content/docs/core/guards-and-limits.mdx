@@ -23,7 +23,7 @@ import { withBase } from '../../../lib/url';
 |---|---|---|
 | `irreversible` | Common forms of `rm -rf`, `find -delete`, `xargs rm`, force push (without `--force-with-lease`), remote branch delete, `git reset --hard`, `git clean -f`, `git branch -D`, DB `DROP`/`TRUNCATE`, `dd of=/dev/`, and `terraform`/`tofu`/`pulumi destroy` or `kubectl delete ns`. | Inspect the target first, then re-run ending with `# open-adhd:confirmed` `<target>`. |
 | `forbidden-delete` | Deletions targeting `/`, `~`, `$HOME`, `*`, `..`, unexpanded shell variables, or any resolved path outside the repository root. | Cannot be confirmed by an agent. Run it yourself in a terminal. |
-| `heavy-block` | Starting a second heavy command (`xcodebuild`, `cargo build --release`, `docker build`, `next`/`vite`/`turbo`/`nx build`, `npm`/`pnpm` `build`/`test:all`/`e2e`/`ci`/`install`, `playwright test` without `--grep`, `swift build -c release`, `ghidra`) while another is running. | Wait for the active job, or queue with `open-adhd heavy run -- <cmd>` (uses <code>~/.openadhd/<wbr/>heavy.lock.d</code>). |
+| `heavy-block` | Starting a second heavy command (`xcodebuild`, `cargo build --release`, `docker build`, `next`/`vite`/`turbo`/`nx build`, `npm`/`pnpm` `build`/`test:all`/`e2e`/`ci`/`install`, `playwright test` without `--grep`, `swift build -c release`, `ghidra`) while another is running. | Wait for the active job, or queue it:<br/>`open-adhd heavy run -- <cmd>` (uses <code>~/.openadhd/<wbr/>heavy.lock.d</code>). |
 | `ship-freeze` | Creating a new file outside the active bet's `--paths` during the `ship` stage while `freezeInShip` is `true`. | Add the path to the active bet if release-critical, or park it with `open-adhd notnow`. |
 | `killswitch` | Any agent shell command or file write mentioning `.openadhd/off` or `OPENADHD_OFF=1`. | Only a human can toggle the kill switch directly in a terminal. |
 
@@ -32,9 +32,11 @@ import { withBase } from '../../../lib/url';
 To disable all OpenAdhd hooks and guards in a project or globally, set `OPENADHD_OFF=1` in your shell or create the marker file directly from your terminal:
 
 ```sh title="Terminal"
-touch .openadhd/off      # disable for this repository (gitignored)
-# or
-touch ~/.openadhd/off    # disable for your user account
+# Disable for this repository (gitignored)
+touch .openadhd/off
+
+# Disable for your user account
+touch ~/.openadhd/off
 ```
 
 Guards are designed to **fail open**: if OpenAdhd encounters an internal error, it logs `guard-error` to `.openadhd/runtime/events.jsonl` and lets your tool call proceed.

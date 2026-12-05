@@ -25,10 +25,7 @@ const cls = placement === 'top' ? 'source-links source-links--top not-content' :
 				const text = item.label ?? (item.path === '' ? 'unclejobs-ai/openadhd' : item.path);
 				return (
 					<li>
-						<a href={href} target="_blank" rel="noopener noreferrer" translate="no">
-							{text}
-							<span class="source-links__ext" aria-hidden="true">↗</span>
-						</a>
+						<a href={href} target="_blank" rel="noopener noreferrer" translate="no">{text}<span class="source-links__ext" aria-hidden="true">↗</span></a>
 					</li>
 				);
 			})

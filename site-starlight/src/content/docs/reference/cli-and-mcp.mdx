@@ -19,8 +19,8 @@ import SourceLinks from '../../../components/SourceLinks.astro';
     | Command | Usage | What it does |
     |---|---|---|
     | `init` | `open-adhd init` `[--name "..."]` | Creates `.openadhd/` state files at the repo root (`--json`). |
-    | `status` | `open-adhd status [--json]` *(alias: `compass`)* | Prints the 3–4 line compass (or full state + patterns JSON). |
-    | `patterns` | `open-adhd patterns [--json]` | Shows active mode (`focus/recover/narrow/verify/sweep`), signals, and 14-day rhythm. |
+    | `status` | `open-adhd status` <code class="nowrap">{'[--json]'}</code> *(alias: `compass`)* | Prints the 3–4 line compass (or full state + patterns JSON). |
+    | `patterns` | `open-adhd patterns` <code class="nowrap">{'[--json]'}</code> | Shows active mode (`focus/recover/narrow/verify/sweep`), signals, and 14-day rhythm. |
     | `now` | `open-adhd now "<one thing>"`<br/>`open-adhd now done\|not` `[--output "..."]` | Shows, sets, or closes the active `NOW` entry (`--json`). |
     | `notnow` | `open-adhd notnow "<parked idea>"` | Appends a parked idea to `.openadhd/notnow.md` and echoes `NOW`. |
     | `triage` | `open-adhd triage "<pull>"`<br/>`--verdict now\|notnow\|never` `--why "..."` | Logs a 30-second verdict; parks `notnow` or replaces `NOW`. |
@@ -77,9 +77,14 @@ import SourceLinks from '../../../components/SourceLinks.astro';
 `core/i18n.mjs` resolves output language in order: explicit `lang` argument → `OPENADHD_LANG` → `LC_ALL` / `LC_MESSAGES` / `LANG` → `"en"`. Any value starting with `ko` switches compass lines, warnings, and gate labels to Korean.
 
 ```sh title="Environment variables"
-OPENADHD_LANG=ko           # force Korean output (or "en" for English)
-OPENADHD_OFF=1             # disable all hooks and guards (human-only)
-OPENADHD_LEARN_HOME=~/notes # optional notes directory for /open-adhd:learn
+# Force Korean output (or "en" for English)
+OPENADHD_LANG=ko
+
+# Disable all hooks and guards (human-only)
+OPENADHD_OFF=1
+
+# Optional notes directory for /open-adhd:learn
+OPENADHD_LEARN_HOME=~/notes
 ```
 
 <SourceLinks items={[{ path: 'core/cli.mjs' }, { path: 'core/openadhd-mcp.mjs' }, { path: 'core/i18n.mjs' }]} />

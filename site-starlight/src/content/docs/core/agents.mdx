@@ -19,9 +19,9 @@ All three agents run read-only and load workspace truth through `openadhd_state`
 
 | Agent & file | Tier | Input & protocol | Output contract |
 |---|---|---|---|
-| `open-adhd-sharpener`<br/><code>agents/<wbr/>sharpener.md</code> | `reasoning` | Calls `openadhd_state`; reframes problem, asks up to 4 questions, names primary source + external oracle, splits Experiment vs Taste. | `<= 12` lines: `NOW`, mode, bet paths, primary source, oracle, kill criteria, out of scope. |
-| `open-adhd-verifier`<br/><code>agents/<wbr/>verifier.md</code> | `reasoning` | Stateless Goldfish; one `openadhd_codemode` preflight auditing `git diff` vs bet paths and `open-adhd check`, then executes the exact oracle command. | `PASS` or `FAIL`, oracle evidence, scope audit, `file:line` defects, optional lesson candidate. |
-| `open-adhd-coach`<br/><code>agents/<wbr/>coach.md</code> | `fast` | One `openadhd_codemode` call gathering patterns, demos, triage, decisions, lessons, and `notnow.md`. | `< 25` lines: active signals, bet verdict, `NOT NOW` prune list, lesson-to-guard promotions, one next `NOW`. |
+| `open-adhd-sharpener`<br/>`agents/sharpener.md` | `reasoning` | Calls `openadhd_state`; reframes problem, asks up to 4 questions, names primary source + external oracle, splits Experiment vs Taste. | ≤ 12 lines: `NOW`, mode, bet paths, primary source, oracle, kill criteria, out of scope. |
+| `open-adhd-verifier`<br/>`agents/verifier.md` | `reasoning` | Stateless Goldfish; one `openadhd_codemode` preflight auditing `git diff` vs bet paths and `open-adhd check`, then executes the exact oracle command. | `PASS` or `FAIL`, oracle evidence, scope audit, `file:line` defects, optional lesson candidate. |
+| `open-adhd-coach`<br/>`agents/coach.md` | `fast` | One `openadhd_codemode` call gathering patterns, demos, triage, decisions, lessons, and `notnow.md`. | < 25 lines: active signals, bet verdict, `NOT NOW` prune list, lesson-to-guard promotions, one next `NOW`. |
 
 ## Code-Mode workflow templates
 
@@ -32,7 +32,7 @@ Two reference Python scripts in `workflows/` orchestrate the roles using `call_t
 `workflows/tracer-cycle.py` runs a four-stage **Sharpen → Build → Independent Verify** pipeline for a single thin tracer slice:
 
 1. Calls `openadhd_state(includePatterns=True)` to load ground truth.
-2. Invokes `open-adhd-sharpener` (read-only) to produce the `<= 12`-line Bet/NOW contract.
+2. Invokes `open-adhd-sharpener` (read-only) to produce the ≤ 12-line Bet/NOW contract.
 3. Invokes `tracer-builder` to implement only the thinnest slice inside the listed paths.
 4. Invokes `open-adhd-verifier` in a fresh context to audit scope via `openadhd_codemode` and run the exact `oracle` command.
 

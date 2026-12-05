@@ -19,7 +19,7 @@ import SourceLinks from '../../../components/SourceLinks.astro';
 | `name` | Yes | Matches folder name (`aim`, `probe`, `stack`, `trace`, `deliver`, `triage`, `learn`) | Slash command (`/open-adhd:<name>`) and skill ID. |
 | `description` | Yes | 1–3 English sentences + `Use when …` triggers | Tells the agent when to activate the skill. |
 | `license` | Yes | `MIT` | Declares open-source license. |
-| `compatibility` | Optional | `"Requires Node >= 20"` + `open-adhd` / `open-adhd-mcp` | Runtime requirement notice. |
+| `compatibility` | Optional | "Requires Node >= 20 and open-adhd CLI or open-adhd-mcp" | Runtime requirement notice. |
 | `allowed-tools` | Optional | `openadhd_state`, `openadhd_act`, `openadhd_codemode` | Preferred local MCP tools for the skill. |
 | `metadata` | Optional | `version` (`"0.5.0"`), `stage`, `companion-agent` | Structured release version, stage, and paired Layer 2 agent path. |
 
@@ -73,8 +73,8 @@ license: MIT
 
 | Check | Rule |
 |---|---|
-| Skill cap | `<= 7` skills under `skills/` (and at least 1). |
-| Line budget | Each `SKILL.md` is `<= 120` lines. |
+| Skill cap | ≤ 7 skills under `skills/` (and at least 1). |
+| Line budget | Each `SKILL.md` is ≤ 120 lines. |
 | Frontmatter keys | Only the 6 allowed keys on `SKILL.md`; `name`, `description`, and `license` required on both skills and role agents. |
 | Harness portability | Rejects Claude-Code-only `` !`...` `` shell preprocessing syntax in `SKILL.md`. |
 | Relative links | Every non-HTTP markdown link inside `SKILL.md` must resolve to an existing file. |
