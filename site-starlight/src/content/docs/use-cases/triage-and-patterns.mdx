@@ -47,7 +47,7 @@ For direction, stack, pricing, or gate-override calls, compare two to three opti
 | Signal | Trigger | Recommended response |
 |---|---|---|
 | `pull_storm` | 3+ pulls or tool installs in 24h | Park incoming pulls straight to `NOT NOW` and hold `NOW` for 25 minutes. |
-| `scope_drift` | 3+ out-of-bet paths edited | Revert the detour, or run `open-adhd decide` and update the bet paths. |
+| `scope_drift` | 3+ out-of-bet paths edited | Revert the detour, or record the decision with `open-adhd decide` and add a replacement bet with `open-adhd bet add "<title>" --paths "<paths>"`. Bet paths are not edited in place. |
 | `unclosed_now` | `NOW` open 24h+ or overwritten 2+ times in 24h | Run `open-adhd now not`, then cut the next `NOW` to a 30-minute slice. |
 | `failure_loop` | 3+ consecutive failures of the same command in 30 min | Stop guessing; read primary docs, isolate a minimal repro, or run `sharpener`. |
 | `marathon_rot` | 20+ dirty files or 40+ tool calls since commit | Commit a checkpoint, run `verifier`, and rotate to a fresh session. |

@@ -26,6 +26,9 @@
 	--pen-quiet: #6B6962;
 	--aside-caution-accent: #8A4B08;
 	--aside-caution-border: #DFC8A6;
+	--human-accent: var(--aside-caution-accent);
+	--human-border: var(--aside-caution-border);
+	--human-soft: #F8EEDC;
 
 	/* Paper & Trazo spacing rhythm (4/8px grid) */
 	--sp-micro: 4px;
@@ -150,6 +153,9 @@
 	--pen-quiet: #8B877D;
 	--aside-caution-accent: #E8B26B;
 	--aside-caution-border: #59452B;
+	--human-accent: var(--aside-caution-accent);
+	--human-border: var(--aside-caution-border);
+	--human-soft: #2C2319;
 
 	--sl-color-white: var(--ink-1);
 	--sl-color-gray-1: var(--ink-1);
@@ -1324,6 +1330,11 @@ mobile-starlight-toc .toggle {
 	.sl-markdown-content th:not(:first-child),
 	.sl-markdown-content td:not(:first-child) {
 		min-width: 210px;
+	}
+
+	.sl-markdown-content th:last-child:not(:first-child),
+	.sl-markdown-content td:last-child:not(:first-child) {
+		min-width: 256px;
 	}
 }
 

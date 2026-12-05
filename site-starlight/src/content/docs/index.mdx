@@ -4,7 +4,7 @@ description: Keeps you and your coding agent on one thing until it ships.
 ---
 
 import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
-import ArchLayersDiagram from '../../components/ArchLayersDiagram.astro';
+import ShipFlowDiagram from '../../components/ShipFlowDiagram.astro';
 import FlowDiagram from '../../components/FlowDiagram.astro';
 import SourceLinks from '../../components/SourceLinks.astro';
 import { withBase } from '../../lib/url';
@@ -27,17 +27,17 @@ For a fast, easily pulled brain there are two times: **NOW** and **NOT NOW**. Op
 | When this happens | OpenAdhd does this |
 |---|---|
 | A new tool or idea pulls you mid-task | Shows your current `NOW` and offers a 30-second triage (`NOW`, `NOT NOW`, or `NEVER`). Parked ideas go to `.openadhd/notnow.md`. |
-| Scope creeps | Holds one active bet with file paths and a due date, and warns once when an edit lands outside it. |
+| Scope creeps | Holds one active bet with a due date. If the bet has paths, supported edit hooks warn at most once per path every six hours when an edit lands outside them. |
 | The agent grades its own work | Ships three separate role agents for planning, verification, and weekly review. |
 | A command cannot be undone | Blocks common forms of `rm -rf`, force push, `git reset --hard`, and DB drops until re-run with a target confirmation. |
 | Two heavy builds start at once | Blocks the second one so `open-adhd heavy run -- <cmd>` waits in line instead. |
 | You are about to release | During the `ship` stage, blocks file-tool writes that create new files outside the active bet. |
 
-## Architecture
+## How one thing ships
 
-OpenAdhd wraps your agent in four local layers backed by plain files in `.openadhd/`. A local pattern engine (`core/patterns.mjs`) reads those logs and git state for seven recurring signals and adds one line to the compass when one fires.
+OpenAdhd wraps your agent in local files under `.openadhd/`, and `core/patterns.mjs` reads those logs and git state for seven signals to feed one line back to the compass.
 
-<ArchLayersDiagram />
+<ShipFlowDiagram />
 
 ## The workflow
 
