@@ -361,9 +361,40 @@ h1#_top {
 	max-width: var(--prose-max);
 }
 
-/* Inline code unified radius token (4px) */
+/* Inline code unified radius token (4px), keep intact on desktop (>= 761px) */
 .sl-markdown-content code:not(:where(.not-content *, .expressive-code *)) {
 	border-radius: var(--r-sm);
+}
+
+@media (min-width: 761px) {
+	.sl-markdown-content code:not(:where(.not-content *, .expressive-code *, pre *)) {
+		white-space: nowrap;
+	}
+}
+
+/* Search modal & Pagefind UI: >= 16px floor and --r-md corner tokens (light & dark) */
+site-search dialog,
+#starlight__search {
+	--pagefind-ui-scale: 1;
+	--pagefind-ui-border-radius: var(--r-md);
+	--sl-search-corners: var(--r-md);
+}
+
+site-search button[data-close-modal] {
+	font-size: var(--fs-row);
+}
+
+#starlight__search .pagefind-ui__search-clear,
+#starlight__search .pagefind-ui__result-tag {
+	font-size: var(--fs-row);
+}
+
+#starlight__search .pagefind-ui__result-excerpt {
+	min-width: 0;
+}
+
+#starlight__search .pagefind-ui__result-inner > :only-child {
+	border-radius: var(--r-md);
 }
 
 /* Expressive Code: unified flat full-width header (zero tab protrusion, zero top color stripe), copy button inside header right, 8px frame / 4px button radii */
