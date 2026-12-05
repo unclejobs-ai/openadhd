@@ -75,7 +75,7 @@ const legendItems = [
 	</div>
 
 	{/* Wide 3-column flow (>= 660px container) */}
-	<div class="sfd__wide">
+	<div class="sfd__wide" aria-hidden="true">
 		<div class="sfd__grid">
 			<div class="sfd__pull-bracket-wrap" aria-hidden="true"><div class="sfd__pull-bracket"></div></div>
 			<div class="sfd__col-spine sfd__spine-gap" style="grid-row: 2" aria-hidden="true">
@@ -193,7 +193,7 @@ const legendItems = [
 			<span class="sfd__label sfd__label--accent sfd__stack-entry-label">Surface pull</span>
 		</div>
 
-		<ol class="sfd__tl">
+		<ol class="sfd__tl" role="list">
 			{steps.map((step) => {
 				const stepSides = sides.filter((s) => s.stackStep === step.num);
 				return (
@@ -272,7 +272,7 @@ const legendItems = [
 		</div>
 	</div>
 
-	<figcaption class="sfd__legend" aria-label="Diagram legend">
+	<figcaption class="sfd__legend">
 		{legendItems.map((item) => (
 			<span class:list={['sfd__legend-item', item.wideOnly && 'sfd__legend-item--wide']}>
 				<span class:list={['sfd__swatch', `sfd__swatch--${item.swatch}`]} aria-hidden="true"></span>
@@ -284,6 +284,7 @@ const legendItems = [
 
 <style>
 	.sfd {
+		position: relative;
 		margin: var(--sp-row) 0 var(--sp-heading);
 		font-family: var(--sl-font);
 		font-size: var(--fs-meta);
@@ -428,7 +429,7 @@ const legendItems = [
 	/* =====================================================================
 	   Narrow stacked timeline layout (@container ship-flow < 660px)
 	   ===================================================================== */
-	@container ship-flow (max-width: 659.98px) {
+	@container ship-flow (width < 660px) {
 		.sfd__pulls {
 			grid-template-columns: minmax(0, 1fr);
 			padding: var(--sp-micro) 12px;
@@ -479,7 +480,7 @@ const legendItems = [
 	/* =====================================================================
 	   Wide 3-column layout (@container ship-flow >= 660px)
 	   ===================================================================== */
-	@container ship-flow (min-width: 660px) {
+	@container ship-flow (width >= 660px) {
 		.sfd__pulls { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 		.sfd__pull-card {
 			flex-direction: column;
@@ -491,7 +492,18 @@ const legendItems = [
 			border-radius: var(--r-md);
 		}
 		.sfd__wide { display: block; }
-		.sfd__stack { display: none; }
+		.sfd__stack {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			padding: 0;
+			margin: -1px;
+			overflow: hidden;
+			clip: rect(0, 0, 0, 0);
+			clip-path: inset(50%);
+			white-space: nowrap;
+			border: 0;
+		}
 		.sfd__legend-item--wide { display: inline-flex; }
 
 		.sfd__grid {
@@ -630,7 +642,7 @@ const legendItems = [
 		.sfd__summary-vals--with { flex: 1 1 auto; justify-content: flex-start; gap: var(--sp-micro) var(--sp-atom); }
 	}
 
-	@container ship-flow (min-width: 740px) {
+	@container ship-flow (width >= 740px) {
 		.sfd__grid {
 			--gutter: var(--sp-heading);
 			--rail: 24px;
