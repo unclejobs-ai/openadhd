@@ -649,17 +649,34 @@ site-search button[data-close-modal] {
 
 .flow-canvas {
 	width: 100%;
+	container-type: inline-size;
+	container-name: flow-canvas;
 }
 
 .flow-svg {
 	display: block;
-	width: 100%;
+	width: auto;
+	max-width: 100%;
 	height: auto;
 	overflow: visible;
 }
 
-.flow-svg--mobile {
+.flow-svg--desktop {
 	display: none;
+}
+
+.flow-svg--mobile {
+	display: block;
+}
+
+@container flow-canvas (min-width: 840px) {
+	.flow-svg--desktop {
+		display: block;
+	}
+
+	.flow-svg--mobile {
+		display: none;
+	}
 }
 
 .flow-svg .svg-lane {
@@ -928,14 +945,6 @@ site-search button[data-close-modal] {
 }
 
 @media (max-width: 760px) {
-	.flow-svg--desktop {
-		display: none;
-	}
-
-	.flow-svg--mobile {
-		display: block;
-	}
-
 	.intro-actions {
 		flex-direction: column;
 		align-items: stretch;
