@@ -1291,13 +1291,12 @@ mobile-starlight-toc .toggle {
 	}
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (min-width: 50rem) and (max-width: 880px) {
 	.sl-markdown-content table {
 		display: block;
 		width: 100%;
 		overflow-x: auto;
 		-webkit-overflow-scrolling: touch;
-		font-size: var(--fs-meta);
 		background:
 			linear-gradient(to right, var(--paper) 20%, transparent),
 			linear-gradient(to left, var(--paper) 20%, transparent),
@@ -1307,6 +1306,12 @@ mobile-starlight-toc .toggle {
 		background-repeat: no-repeat;
 		background-size: 24px 100%, 24px 100%, 16px 100%, 16px 100%;
 		background-attachment: local, local, scroll, scroll;
+	}
+}
+
+@media (max-width: 760px) {
+	.sl-markdown-content table {
+		font-size: var(--fs-meta);
 	}
 
 	.sl-markdown-content th,
