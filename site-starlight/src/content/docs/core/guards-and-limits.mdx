@@ -24,8 +24,8 @@ import { withBase } from '../../../lib/url';
 | `irreversible` | Common forms of `rm -rf`, `find -delete`, `xargs rm`, force push (without `--force-with-lease`), remote branch delete, `git reset --hard`, `git clean -f`, `git branch -D`, DB `DROP`/`TRUNCATE`, `dd of=/dev/`, and `terraform`/`tofu`/`pulumi destroy` or `kubectl delete ns`. | Inspect the target first, then re-run ending with `# open-adhd:confirmed` `<target>`. |
 | `forbidden-delete` | Deletions targeting `/`, `~`, `$HOME`, `*`, `..`, unexpanded shell variables, or any resolved path outside the repository root. | Cannot be confirmed by an agent. Run it yourself in a terminal. |
 | `heavy-block` | Starting a second heavy command (`xcodebuild`, `cargo build --release`, `docker build`, `next`/`vite`/`turbo`/`nx build`, `npm`/`pnpm` `build`/`test:all`/`e2e`/`ci`/`install`, `playwright test` without `--grep`, `swift build -c release`, `ghidra`) while another is running. | Wait for the active job, or queue it:<br/>`open-adhd heavy run -- <cmd>` (uses <code>~/.openadhd/<wbr/>heavy.lock.d</code>). |
-| `ship-freeze` | Creating a new file outside the active bet's `--paths` during the `ship` stage while `freezeInShip` is `true`. | Add the path to the active bet if release-critical, or park it with `open-adhd notnow`. |
-| `killswitch` | Any agent shell command or file write mentioning `.openadhd/off` or `OPENADHD_OFF=1`. | Only a human can toggle the kill switch directly in a terminal. |
+| `ship-freeze` | Creating a new file outside the active bet's `--paths` during the `ship` stage while `freezeInShip` is `true`. | Add it via `open-adhd bet add` if release-critical, or park it with `open-adhd notnow`. |
+| `killswitch` | Any agent shell command mentioning `.openadhd/off` or `OPENADHD_OFF=1`, or a file write targeting `.openadhd/off`. | Only a human can toggle the kill switch directly in a terminal. |
 
 ## Turning guards off
 

@@ -11,7 +11,7 @@ import { withBase } from '../../../lib/url';
 
 <SourceLinks placement="top" items={[{ path: 'core/check.mjs' }]} />
 
-Each stage defines what belongs now, what stays out of scope, and which gates must pass before advancing. Automatic gates (`[auto]`) are evaluated by `open-adhd check`; manual gates (`[evidence]`) require a concrete artifact, link, person, and date.
+Each stage defines what belongs now, what stays out of scope, and which gates must pass before advancing. Automatic gates (`[auto]`) are evaluated by `open-adhd check`; manual gates (`[evidence]`) need an evidence note such as a file, link, who, or when.
 
 ## The five stages
 
@@ -30,7 +30,7 @@ Each stage defines what belongs now, what stays out of scope, and which gates mu
 | Stage | Gate ID | Kind | Requirement |
 |---|---|---|---|
 | `frame` | `northStar` | `auto` | One-sentence north star is set in <code>.openadhd/<wbr/>state.json</code>. |
-| `frame` | `nonGoals` | `auto` | At least 3 non-goals recorded. |
+| `frame` | `nonGoals` | `auto` | At least 3 non-goals recommended (fewer warns, still passes). |
 | `frame` | `commitment` | `evidence` | Target user committed time, money, or reputation. |
 | `frame` | `alternatives` | `evidence` | Tried current alternatives first-hand and noted gaps. |
 | `frame` | `channel` | `evidence` | One-line acquisition channel hypothesis recorded. |
@@ -39,7 +39,7 @@ Each stage defines what belongs now, what stays out of scope, and which gates mu
 | `prove` | `oneUser` | `evidence` | At least one person besides you used it. |
 | `prove` | `externalWaits` | `evidence` | Started external waits (signing, payment, store review). |
 | `prove` | `budget` | `auto` | Active bets within budget (≤ 1 by default). |
-| `ship` | `ci` | `auto` | PR CI configuration exists (<code>.github/workflows/<wbr/>*.yml</code>, `.gitlab-ci.yml`, or `.circleci/`). |
+| `ship` | `ci` | `auto` | A tracked CI configuration exists (<code>.github/workflows/<wbr/>*.yml</code> or `*.yaml`, `.gitlab-ci.yml`, or `.circleci/`). |
 | `ship` | `emptyPayment` | `auto` | No empty payment config values (`product_id`, `price_id`, `checkout_url`, etc.). |
 | `ship` | `secrets` | `auto` | No secret-like tokens in tracked repository files (strict: `warn` also fails). |
 | `ship` | `personalPaths` | `auto` | No personal home paths in shipped code (strict). |
@@ -51,7 +51,7 @@ Each stage defines what belongs now, what stays out of scope, and which gates mu
 | `learn` | `retained` | `evidence` | At least one retained or paying user. |
 
 <Aside type="note" title="About /open-adhd:probe and prove gates">
-  `skills/probe/SKILL.md` lists `stage: "frame"` in its frontmatter, while the `pretotype` and `externalWaits` gates it ticks live in the `prove` stage in `core/check.mjs`. Pass `--stage prove` or advance to `prove` before ticking those two items.
+  `skills/probe/SKILL.md` lists `stage: "frame"` in its frontmatter, while the `pretotype` and `externalWaits` gates it ticks live in the `prove` stage in `core/check.mjs`. From the CLI, advance to `prove` before ticking those two items (`open-adhd gate tick` records against the current stage); the MCP `gate_tick` action also accepts a `stage` parameter.
 </Aside>
 
 ## Advancing and verdicts

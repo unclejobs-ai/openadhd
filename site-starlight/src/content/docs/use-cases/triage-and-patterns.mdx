@@ -48,8 +48,8 @@ For direction, stack, pricing, or gate-override calls, compare two to three opti
 |---|---|---|
 | `pull_storm` | 3+ pulls or tool installs in 24h | Park incoming pulls straight to `NOT NOW` and hold `NOW` for 25 minutes. |
 | `scope_drift` | 3+ out-of-bet paths edited | Revert the detour, or run `open-adhd decide` and update the bet paths. |
-| `unclosed_now` | `NOW` open >24h or overwritten 2+ times | Run `open-adhd now not`, then cut the next `NOW` to a 30-minute slice. |
-| `failure_loop` | 3+ consecutive failures on same command | Stop guessing; read primary docs, isolate a minimal repro, or run `sharpener`. |
+| `unclosed_now` | `NOW` open 24h+ or overwritten 2+ times in 24h | Run `open-adhd now not`, then cut the next `NOW` to a 30-minute slice. |
+| `failure_loop` | 3+ consecutive failures of the same command in 30 min | Stop guessing; read primary docs, isolate a minimal repro, or run `sharpener`. |
 | `marathon_rot` | 20+ dirty files or 40+ tool calls since commit | Commit a checkpoint, run `verifier`, and rotate to a fresh session. |
 | `demo_drought` | >7 days without `open-adhd demo` in `prove`/`ship` | Ship and log one small visible slice today. |
 | `notnow_graveyard` | >15 parked items in `notnow.md` | Run `coach` for a 15-minute prune: promote at most 1, delete stale entries. |

@@ -421,6 +421,10 @@ starlight-file-tree {
 	}
 }
 
+.sl-markdown-content .code-glue {
+	white-space: nowrap;
+}
+
 @media (max-width: 760px) {
 	.sl-markdown-content code:not(:where(.not-content *, .expressive-code *, pre *, table *)) {
 		display: inline-block;
@@ -430,6 +434,10 @@ starlight-file-tree {
 		white-space: normal;
 		overflow-wrap: break-word;
 		word-break: normal;
+	}
+
+	.sl-markdown-content .code-glue > code:not(:where(.not-content *, .expressive-code *, pre *, table *)) {
+		max-width: calc(100% - 1ch);
 	}
 }
 
