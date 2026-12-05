@@ -7,10 +7,12 @@ import starlightLlmsTxt from 'starlight-llms-txt';
 const base = '/openadhd';
 
 const PUNCT_RE = /^([,.;:!?)\]]+)/;
+const BREAKABLE_TOKEN_RE = /[-/:.=|_]/;
+const CODE_TOK_MAX_LEN = 35;
 
 /**
- * Keep trailing punctuation glued to inline <code> chips across narrow viewports.
- * Wraps pre-outside <code> + leading punctuation in <span class="code-glue">.
+ * Keep trailing punctuation glued to inline <code> chips and prevent mid-token
+ * line breaks inside short inline code tokens across narrow viewports and tables.
  */
 function createGlueCodePunctuationPlugin() {
 	/** @param {any} node @param {any} ctx */
@@ -25,6 +27,35 @@ function createGlueCodePunctuationPlugin() {
 				return;
 			}
 			cur = ctx.parent(cur);
+		}
+		if (Array.isArray(node.children)) {
+			for (const child of node.children) {
+				if (child.type !== 'text' || typeof child.value !== 'string') continue;
+				const parts = child.value.split(/(\s+)/);
+				let changed = false;
+				const replacement = [];
+				for (const part of parts) {
+					if (!part) continue;
+					if (
+						!/^\s+$/.test(part) &&
+						part.length <= CODE_TOK_MAX_LEN &&
+						BREAKABLE_TOKEN_RE.test(part)
+					) {
+						changed = true;
+						replacement.push({
+							type: 'element',
+							tagName: 'span',
+							properties: { className: ['code-tok'] },
+							children: [{ type: 'text', value: part }],
+						});
+					} else {
+						replacement.push({ type: 'text', value: part });
+					}
+				}
+				if (changed) {
+					ctx.replaceNode(child, replacement);
+				}
+			}
 		}
 		const parent = ctx.parent(node);
 		const idx = ctx.indexOf(node);
