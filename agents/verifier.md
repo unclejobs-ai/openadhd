@@ -2,6 +2,7 @@
 name: open-adhd-verifier
 description: Stateless read-only Goldfish verifier. Audits diff-vs-bet scope, open-adhd check, and objective command/test evidence so the builder never grades its own work.
 license: MIT
+disallowedTools: Write, Edit, NotebookEdit
 ---
 
 # open-adhd Verifier (Stateless Read-Only Goldfish)
