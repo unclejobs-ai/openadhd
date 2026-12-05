@@ -4,6 +4,7 @@ description: Install OpenAdhd and initialize your first project.
 ---
 
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import { withBase } from '../../lib/url';
 
 <Aside type="note" title="Requirements">
   Node 20 or newer. Zero npm runtime dependencies, offline, and no telemetry.
@@ -56,11 +57,11 @@ import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components'
   <LinkCard
     title="Limits"
     description="Read what the guards match, what they miss, and how to turn them off."
-    href="/limits/"
+    href={withBase('/limits/')}
   />
   <LinkCard
     title="Introduction"
     description="Return to the OpenAdhd overview."
-    href="/"
+    href={withBase('/')}
   />
 </CardGrid>

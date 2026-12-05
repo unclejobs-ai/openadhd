@@ -4,6 +4,7 @@ description: What OpenAdhd guards do and do not stop.
 ---
 
 import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { withBase } from '../../lib/url';
 
 <Aside type="caution" title="Speed bump, not a security boundary">
   The guards are a speed bump against accidents, not a security boundary. For real protection, rely on your agent's permission system and sandbox.
@@ -27,11 +28,11 @@ To turn everything off, set `OPENADHD_OFF=1` or run `touch .openadhd/off`. This 
   <LinkCard
     title="Quickstart"
     description="Install OpenAdhd and run your first commands."
-    href="/quickstart/"
+    href={withBase('/quickstart/')}
   />
   <LinkCard
     title="Introduction"
     description="Return to the OpenAdhd overview."
-    href="/"
+    href={withBase('/')}
   />
 </CardGrid>

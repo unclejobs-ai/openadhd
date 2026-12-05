@@ -319,6 +319,39 @@ h1#_top {
 	border: 1px solid var(--sl-color-hairline);
 }
 
+/* Header GitHub social link & footer Edit page link (paper tokens, >=15px, >=44px touch on 375) */
+.social-icons a {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--ink-2);
+	border-radius: var(--r-sm);
+	touch-action: manipulation;
+}
+
+.social-icons a:hover {
+	color: var(--ink-1);
+	background-color: color-mix(in srgb, var(--sl-color-white) 6%, transparent);
+	opacity: 1;
+}
+
+.mobile-preferences .social-icons a {
+	min-width: 44px;
+	min-height: 44px;
+}
+
+footer .meta a {
+	min-height: 44px;
+	align-items: center;
+	font-size: var(--fs-meta);
+	color: var(--ink-3);
+	touch-action: manipulation;
+}
+
+footer .meta a:hover {
+	color: var(--ink-1);
+}
+
 /* Quiet full-border callout (light & dark, zero one-sided color stripe) */
 .starlight-aside {
 	background-color: var(--paper-raised);

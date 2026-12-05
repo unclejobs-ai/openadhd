@@ -4,6 +4,7 @@ description: Keeps you and your coding agent on one thing until it ships.
 ---
 
 import FlowDiagram from '../../components/FlowDiagram.astro';
+import { withBase } from '../../lib/url';
 
 <div class="not-content intro-page">
 	<p class="page-lead">Keeps you and your coding agent on one thing until it ships.</p>
@@ -33,8 +34,8 @@ import FlowDiagram from '../../components/FlowDiagram.astro';
 	<FlowDiagram />
 
 	<div class="intro-actions">
-		<a class="btn-primary" href="/quickstart/" id="cta-quickstart">Quickstart</a>
-		<a class="link-secondary" href="/skills/">See the seven skills</a>
+		<a class="btn-primary" href={withBase('/quickstart/')} id="cta-quickstart">Quickstart</a>
+		<a class="link-secondary" href={withBase('/skills/')}>See the seven skills</a>
 	</div>
 
 	<p class="page-facts">Node 20 or newer · zero npm runtime dependencies · offline, no telemetry</p>
