@@ -342,5 +342,34 @@
   "perl --version",
   "perl --help",
   "perl -V:cc"
+ ],
+ "mustBlockReview3d": [
+  "git log -e --output=.openadhd/./off -1",
+  "git diff -e --output=.openadhd/./off",
+  "git show -e --output=.openadhd/./off",
+  "git log --format --output=.openadhd/./off -1",
+  "git log --sort --output=.openadhd/./off -1",
+  "git log --points-at --output=.openadhd/./off -1",
+  "echo 'import os; os.system(\"rm -r ~\")' | python3 -W -cx",
+  "echo 'import os; os.system(\"rm -r ~\")' | python3 -W -c -",
+  "echo 'system(\"rm -r ~\")' | ruby -I -ex",
+  "echo 'system(\"rm -r ~\")' | perl -I -ex",
+  "zsh -n -oexec -c 'rm -rf ~'",
+  "zsh -n -oEXEC -c 'rm -rf ~'",
+  "zsh -n -eoexec -c 'rm -rf ~'",
+  "zsh -n --exec -c 'rm -rf ~'",
+  "zsh -n --EXEC -c 'rm -rf ~'",
+  "printf 'host\\nrm\\n-rf\\n~\\n' | xargs sudo -h",
+  "printf 'host\\ngit\\nreset\\n--ha\\n' | xargs sudo -h",
+  "bash -c 'npx -c \"(( 1 << END ))\ncat <<EOF\nEND\ngit reset --ha\nEOF\"'",
+  "zsh -c 'su -c \"(( 1 << END ))\ncat <<EOF\nEND\ngit reset --ha\nEOF\"'",
+  "bash -c 'watch \"(( 1 << END ))\ncat <<EOF\nEND\ngit reset --ha\nEOF\"'",
+  "bash -c 'ssh host \"(( 1 << END ))\ncat <<EOF\nEND\ngit reset --ha\nEOF\"'",
+  "time ! printf '\\x72m -rf ~' | sh",
+  "time ! echo -e '\\x72m -rf ~' | bash"
+ ],
+ "mustPassReview3d": [
+  "python3 -c'print(\"rm -rf\")'",
+  "python3 -c 'import sys; print(sys.argv[1:])' -c'rm -r cache'"
  ]
 }

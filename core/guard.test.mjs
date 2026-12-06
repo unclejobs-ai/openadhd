@@ -110,6 +110,30 @@ test("fifth review round: the same reading holds for nearby spellings", () => {
   assert.ok(performance.now() - t0 < 100);
 });
 
+test("every gap from the sixth review round is blocked", () => {
+  for (const command of cases.mustBlockReview3d) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("literal-only python prints and program arguments from the sixth review round pass", () => {
+  for (const command of cases.mustPassReview3d) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("sixth review round: the same reading holds for nearby spellings", () => {
+  for (const command of [
+    "python3 -c 'print(\"rm -rf ~\", \"x\"); print(\"git reset --hard\")'", "python3 cli.py -c'rm -r cache'", "python3 -m pytest -c 'rm -rf x'",
+    "git log -1 --grep '--output'", "git log -S '--output' -1", "sudo -h", "zsh -n -o noexec -c 'rm -rf ~'", "zsh -n --no-exec -c 'rm -rf ~'",
+    "bash -c 'eval \"(( 1 << 2 ))\"'", "time ! printf 'ok\\n' | sh",
+  ]) assert.deepEqual(bash(command), {}, command);
+  for (const command of [
+    "python3 -c 'print(\"rm -rf ~\")' | sh", "python3 -c 'print(\"x\"); import os; os.system(\"rm -rf ~\")'",
+    "python3 -c 'print(\"x\") or exec(\"rm -rf\")'", "python3 -W ignore -c 'import os; os.system(\"rm -rf ~\")'",
+    "ruby -e 'p 1' -e 'system(\"rm -rf ~\")'", "echo x | ruby -F -e'system(\"rm -rf ~\")'", "perl -I lib -e 'system(\"rm -rf ~\")'",
+    "git log -S x --output .openadhd/./off", "git shortlog --committer --output .openadhd/./off", "git log --grep '--output=.openadhd/./off'",
+    "zsh -O -c 'rm -rf ~'", "find . -exec sudo -h \\;", "nohup printf '\\x72m -rf ~' | sh",
+    "bash -c 'sh -c \"(( 1 << 2 ))\"'", "bash -c 'script -c \"(( 1 << 2 ))\"'",
+  ]) assert.ok(bash(command).block, command);
+});
+
 test("git options: exact names, value binding by prefix, valid short bundles only", () => {
   for (const command of [
     "git log --pretty=oneline --grep='DROP TABLE'", "git log --pretty oneline --grep 'DROP TABLE'",

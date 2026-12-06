@@ -349,12 +349,21 @@ class Reader {
   }
 }
 
-/** True when the words so far are only `time [-p] [--] [!]` or `coproc [NAME]`, so a compound command may follow. */
+/** Index of the first word after leading `time [-p] [--]`, `!`, `command`, `builtin` and `nohup` (one definition for the lexer and the guard). */
+export function afterLeaders(v) {
+  let k = 0;
+  for (;;) {
+    if (v[k] === "time") { k++; while (v[k] === "-p" || v[k] === "--") k++; continue; }
+    if (/^(!|command|builtin|nohup)$/.test(v[k] || "")) { k++; continue; }
+    return k;
+  }
+}
+
+/** True when the words so far are only leaders (see afterLeaders) or `coproc [NAME]`, so a compound command may follow. */
 function leaderOnly(words) {
   const v = words.map((w) => w.raw);
-  if (!v.length) return true;
-  if (v[0] === "time") return v.slice(1).every((x) => x === "-p" || x === "--" || x === "!");
-  return v[0] === "coproc" && (v.length === 1 || (v.length === 2 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(v[1])));
+  if (v[0] === "coproc") return v.length === 1 || (v.length === 2 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(v[1]));
+  return afterLeaders(v) === v.length;
 }
 
 /**

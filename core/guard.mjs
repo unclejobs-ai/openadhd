@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DESTRUCTIVE, KILL_SWITCH_TOUCH, segments, forbiddenTarget, gitRoot } from "./commands.mjs";
-import { lex, decodeEscapes, ansiC } from "./shell.mjs";
+import { lex, decodeEscapes, ansiC, afterLeaders } from "./shell.mjs";
 
 /** The original (text-based) shell check. Returns null or { rule, what, target }. */
 export function legacyCheck(cmd, cwd, root) {
@@ -304,15 +304,8 @@ function moveTo(w, cwd) {
   return cwd === null ? null : readings(cwd, v);
 }
 
-/** The words after leading `time [-p|--]`, `command`, `builtin` and `nohup`. */
-function stripLeaders(words) {
-  let k = 0;
-  for (;;) {
-    if (words[k] === "time") { k++; while (words[k] === "-p" || words[k] === "--") k++; continue; }
-    if (/^(command|builtin|nohup)$/.test(words[k] || "")) { k++; continue; }
-    return words.slice(k);
-  }
-}
+/** The words after the leaders the lexer also knows (`time [-p|--]`, `!`, `command`, `builtin`, `nohup`). */
+const stripLeaders = (words) => words.slice(afterLeaders(words));
 const COMPOUND = new Set(["{", "(", "((", "if", "while", "until", "for", "select", "case", "[["]);
 
 const SUDO_LONG = ["user", "group", "close-from", "chdir", "host", "prompt", "chroot", "role", "type", "command-timeout", "other-user"];
@@ -370,7 +363,11 @@ class Detector {
     return [words.join(" "), ...p.words.flatMap((w) => w.subs), this.stdin(p, depth)].join("\n");
   }
 
-  payload(text, env, depth) { scanCode(text); this.walk(text, { ...env, nested: true }, depth + 1); }
+  /**
+   * Code another shell runs. Its dialect is unknown ("") unless the caller knows it: `bash -c`/`zsh -c` name their
+   * own, and eval, trap and source run in the current shell.
+   */
+  payload(text, env, depth, dialect = "") { scanCode(text); this.walk(text, { ...env, nested: true, dialect }, depth + 1); }
 
   /** Follow wrappers to the command that really runs, then check it. */
   run(words, c, env, o) {
@@ -403,7 +400,8 @@ class Detector {
             const v = words[k].value;
             if (v.startsWith("--")) { if (!v.includes("=") && SUDO_LONG.includes(v.slice(2))) k++; continue; }
             const sv = shortValue(v, "ugCDprtTURh");
-            if (sv?.ch === "h" && !sv.rest) { if (k === words.length - 1) return; hit("unknown", "sudo -h (help, or a host in the next word)"); }
+            // Under xargs, parallel or find -exec more words are added when it runs, so -h is never bare there.
+            if (sv?.ch === "h" && !sv.rest) { if (k === words.length - 1 && !o.xargs) return; hit("unknown", "sudo -h (help, or a host in the next word)"); }
             if (sv && !sv.rest) k++;
           }
           i = skip("ugCDprtTURh", SUDO_LONG);
@@ -460,17 +458,17 @@ class Detector {
         case "watch": return this.payload(words.slice(skip("ndgq", ["interval", "differences"])).map((x) => x.value).join(" "), env, o.depth);
         case "parallel": { const k = words.findIndex((x) => /^:::+$/.test(x.value)); return this.run(words.slice(i + 1, k < 0 ? words.length : k), c, env, { ...o, xargs: true }); }
         case "xargs": return this.run(words.slice(xargsCommand(words, i + 1)), c, env, { ...o, xargs: true });
-        case "eval": return this.payload(args.map((x) => x.value).join(" "), env, o.depth);
+        case "eval": return this.payload(args.map((x) => x.value).join(" "), env, o.depth, env.dialect);
         case "trap": {
           let k = 0;
           while (args[k] && /^-[lp]+$/.test(args[k].value)) k++;
           if (args[k]?.value === "--") k++;
-          if (args[k] && args[k].value !== "-") this.payload(args[k].value, env, o.depth);
+          if (args[k] && args[k].value !== "-") this.payload(args[k].value, env, o.depth, env.dialect);
           return;
         }
         case "source": case ".": {
           const f = args[0]?.value === "--" ? args[1] : args[0];
-          if (f && (f.dyn || /^(\/dev\/stdin|-|\/dev\/fd\/\d+)$/.test(f.value))) this.payload([o.stdin(), ...f.subs].join("\n"), env, o.depth);
+          if (f && (f.dyn || /^(\/dev\/stdin|-|\/dev\/fd\/\d+)$/.test(f.value))) this.payload([o.stdin(), ...f.subs].join("\n"), env, o.depth, env.dialect);
           return;
         }
         case "su": {
@@ -581,23 +579,34 @@ class Detector {
   shell(name, args, c, env, o) {
     let i = 0, cmode = false, noexec = false, toggled = false;
     const setNoexec = (on) => { if (!on && noexec) toggled = true; noexec = on; };
+    // An option name set with -o (sign "-") or +o: case, "_" and "-" are ignored as zsh does, and a "no" prefix negates.
+    const option = (raw, sign) => {
+      let opt = raw.toLowerCase().replace(/[_-]/g, ""), neg = false;
+      while (opt.startsWith("no")) { opt = opt.slice(2); neg = !neg; }
+      if (opt === "exec") setNoexec((sign === "-") === neg);
+    };
     while (i < args.length) {
       const v = args[i].value;
       if (v === "--" || v === "-") { i++; break; }
       if (/^[-+][a-zA-Z]+$/.test(v)) {
-        if (v[0] === "-" && v.includes("c")) cmode = true;
-        if (v.includes("n") && name !== "busybox") setNoexec(v[0] === "-"); // +n turns execution back on
-        // Each o/O in the bundle takes the next word as an option name (zsh ignores case and "_"; a "no" prefix negates).
-        const names = (v.match(/[oO]/g) || []).length;
-        for (let j = 1; j <= names; j++) {
-          let opt = (args[i + j]?.value || "").toLowerCase().replace(/_/g, ""), neg = false;
-          while (opt.startsWith("no")) { opt = opt.slice(2); neg = !neg; }
-          if (opt === "exec") setNoexec((v[0] === "-") === neg);
+        let names = 0;
+        for (let j = 1; j < v.length; j++) {
+          const ch = v[j];
+          // zsh: -o takes the rest of the word (`-oexec`) or the next word, and -O is a flag. Other shells: each o/O
+          // takes the next word.
+          if (ch === "o" && name === "zsh" && j < v.length - 1) { option(v.slice(j + 1), v[0]); break; }
+          if (ch === "o" || (ch === "O" && name !== "zsh")) { option(args[i + 1 + names++]?.value || "", v[0]); continue; }
+          if (ch === "c" && v[0] === "-") cmode = true;
+          if (ch === "n" && name !== "busybox") setNoexec(v[0] === "-"); // +n turns execution back on
         }
         i += 1 + names;
         continue;
       }
-      if (v.startsWith("--")) { i += /^--(rcfile|init-file)$/.test(v) ? 2 : 1; continue; }
+      if (v.startsWith("--")) {
+        if (name === "zsh") option(v.slice(2), "-"); // zsh long options are option names: --exec, --no-exec
+        i += /^--(rcfile|init-file)$/.test(v) ? 2 : 1;
+        continue;
+      }
       break;
     }
     if (name === "busybox") return this.run(args, c, env, o);
@@ -613,7 +622,7 @@ class Detector {
     if (noexec && !/\bset\s+(\+[a-zA-Z]*n|\+o\s+noexec)\b/.test(text)) return;
     if (!cmode && this.escapedPipe(c)) hit("unknown", "escaped text piped into " + name);
     // bash and zsh read `<<` inside `(( ))` as a shift; other shells may not.
-    this.payload(text, { ...env, dialect: name === "bash" || name === "zsh" ? name : "" }, o.depth);
+    this.payload(text, env, o.depth, name === "bash" || name === "zsh" ? name : "");
   }
 
   find(args, c, env, o) {
@@ -679,13 +688,17 @@ class Detector {
       return this.git([...(lex(alias, true).cmds[0]?.words || []), ...rest], c, env, { ...o, aliasDepth: (o.aliasDepth || 0) + 1 });
     }
     // A file written by --output (also abbreviated) must name a literal path, and never the kill switch.
+    const searchValue = GIT_SEARCH_SUBS.test(sub || "") ? GIT_SEARCH_VALUE : /$^/;
+    let bound = false;
     for (let k = 0; k < rest.length && rest[k].value !== "--"; k++) {
       const v = rest[k].value;
-      if (GIT_SEARCH_VALUE.test(v)) { k++; continue; } // a search value such as `--grep '--output'` is text
+      // A search value such as `--grep '--output'` is text: it need not name a literal path, but never the kill switch.
+      const value = bound;
+      bound = !value && searchValue.test(v) && !(sub === "shortlog" && v === "--committer");
       if (!longOption(v, "output", 3)) continue;
       const out = v.includes("=") ? { ...rest[k], value: v.slice(v.indexOf("=") + 1) } : rest[k + 1];
-      if (!out || !out.value || out.dyn) hit("unknown", "git --output");
-      if (offPath(out.value)) hit("killswitch");
+      if (!value && (!out || !out.value || out.dyn)) hit("unknown", "git --output");
+      if (out && offPath(out.value)) hit("killswitch");
     }
     const { flags, plain, help, abbreviated } = gitOptions(sub, rest);
     if (help) return;
@@ -754,8 +767,11 @@ class Detector {
   }
 }
 
-// Search and format options whose next word is a value (text), never an option of its own.
-const GIT_SEARCH_VALUE = /^(-[SGe]|--(grep|author|committer|format|sort|points-at))$/;
+// Search options whose next word is a value (text), never an option of its own, on the git subcommands that write
+// --output. Checked against git: -e, --format, --sort and --points-at take no next word there, nor does shortlog's
+// --committer.
+const GIT_SEARCH_SUBS = /^(log|show|diff|diff-tree|diff-index|diff-files|format-patch|whatchanged|rev-list|shortlog)$/;
+const GIT_SEARCH_VALUE = /^(-[SG]|--(grep|author|committer))$/;
 // Options of git subcommands that take a required value: short letters (attached or the next word) and long names.
 const GIT_SUB_VALUE = {
   push: ["o", ["push-option", "repo", "receive-pack", "exec"]],
@@ -799,7 +815,7 @@ const CODE_VALUE = {
   node: ["rC", ["require", "import", "loader", "experimental-loader", "input-type", "env-file", "conditions", "title", "watch-path", "env-file-if-exists",
     "dns-result-order", "redirect-warnings", "test-reporter", "test-reporter-destination", "test-name-pattern", "test-skip-pattern", "test-concurrency", "test-timeout", "test-shard"]],
   bun: ["rc", ["preload", "cwd", "env-file", "config"]],
-  python: ["WXQm", ["check-hash-based-pycs"]], ruby: ["rICEF", []], perl: ["IMm", []], php: ["cdz", []], lua: ["l", []], osascript: ["ls", []],
+  python: ["WXQm", ["check-hash-based-pycs"]], ruby: ["rICE", []], perl: ["IMm", []], php: ["cdz", []], lua: ["l", []], osascript: ["ls", []],
 };
 // Interpreters whose option list the guard reads: options after which nothing is read as a program, and long
 // options known to take no value. Any other long option is read both ways (flag, or taking the next word).
@@ -813,6 +829,10 @@ const CODE_STRICT = {
 // Inline-code letters of python/ruby/perl, and the letters before which a bundle ends because they take the rest
 // of the word (or the next word) as their value: `-c'code'` is code, `-Mmodule` and `-i.bak` are not.
 const INLINE = { python: ["c", "WXQm"], ruby: ["e", "rICEF0xWKTi"], perl: ["eE", "IMm0CidDFxV"] };
+// A python program that only prints string literals (`print("rm -rf")`): it names a command without running one.
+const PY_STRING = String.raw`(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')`;
+const PY_PRINT = String.raw`print\(\s*(?:${PY_STRING}(?:\s*,\s*${PY_STRING})*\s*)?\)`;
+const PRINTS_LITERALS = new RegExp(String.raw`^\s*${PY_PRINT}(?:\s*[;\n]\s*${PY_PRINT})*\s*;?\s*$`);
 
 /**
  * Where each reading of an interpreter command line ends: "done" (nothing is read as a program), "script", or
@@ -856,19 +876,33 @@ function codeReadings(key, values) {
 function codeOf(name, values, o) {
   if (/awk$/.test(name)) return values.join(" ");
   const flag = {
-    node: /^(-e|--eval|-p|--print)$/, bun: /^(-e|--eval|-p|--print)$/, deno: /^(-e|--eval|eval)$/, python: /^-[a-zA-Z]*c$/, python2: /^-[a-zA-Z]*c$/, python3: /^-[a-zA-Z]*c$/,
-    perl: /^-[a-zA-Z]*[eE]$/, ruby: /^-[a-zA-Z]*e$/, php: /^-r$/, osascript: /^-e$/, lua: /^-e$/, Rscript: /^-e$/, expect: /^-c$/,
+    node: /^(-e|--eval|-p|--print)$/, bun: /^(-e|--eval|-p|--print)$/, deno: /^(-e|--eval|eval)$/,
+    php: /^-r$/, osascript: /^-e$/, lua: /^-e$/, Rscript: /^-e$/, expect: /^-c$/,
   }[name];
   const key = /^python/.test(name) ? "python" : name;
+  const [short, long] = CODE_VALUE[key] || ["", []];
   const code = [];
   // Words after "-" or "--" are arguments of the program, not interpreter options.
   for (let k = 0; k < values.length && values[k] !== "-" && values[k] !== "--"; k++) {
-    const sv = INLINE[key] && shortValue(values[k], INLINE[key].join(""));
-    if (sv && INLINE[key][0].includes(sv.ch) && sv.rest) code.push(sv.rest);
-    else if (flag && flag.test(values[k]) && k + 1 < values.length) code.push(values[++k]);
-    else if (/^--(eval|print)=/.test(values[k])) code.push(values[k].replace(/^--(eval|print)=/, ""));
+    const v = values[k];
+    if (INLINE[key]) {
+      // python, ruby and perl read options up to the script path; python also stops at its -c code and at -m.
+      if (!isOpt(v)) break;
+      const sv = shortValue(v, INLINE[key].join(""));
+      if (sv && INLINE[key][0].includes(sv.ch)) {
+        if (sv.rest || k + 1 < values.length) code.push(sv.rest || values[++k]);
+        if (key === "python") break;
+        continue;
+      }
+      if (sv?.ch === "m" && key === "python") break;
+      // A value in the next word is taken even when it starts with "-" (`python3 -W -cx`: -cx is the -W value).
+      if ((sv && !sv.rest && short.includes(sv.ch)) || (v.startsWith("--") && !v.includes("=") && long.includes(v.slice(2)))) k++;
+      continue;
+    }
+    if (flag && flag.test(v) && k + 1 < values.length) code.push(values[++k]);
+    else if (/^--(eval|print)=/.test(v)) code.push(v.replace(/^--(eval|print)=/, ""));
   }
-  if (code.length) return code.join("\n");
+  if (code.length) return key === "python" && PRINTS_LITERALS.test(code[0]) ? "" : code.join("\n");
   if (CODE_STRICT[key]) {
     const ends = codeReadings(key, values);
     if (!ends.has("stdin")) return "";
@@ -876,7 +910,6 @@ function codeOf(name, values, o) {
     // Every reading takes the program from a stdin the guard cannot see (inside a payload, stdin is the outer one).
     return ends.size === 1 && !o.depth ? null : "";
   }
-  const [short, long] = CODE_VALUE[key] || ["", []];
   let k = 0;
   while (k < values.length && isOpt(values[k])) {
     const v = values[k];
