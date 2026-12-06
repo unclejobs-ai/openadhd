@@ -1,0 +1,585 @@
+// Shell guard and heavy lock tests. Nothing here runs a destructive command: inputs are only passed to
+// evaluateToolCall as strings. HOME is a throwaway directory for the whole file, and `ps` is a fake on PATH.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+
+const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-home-")));
+const BIN = path.join(HOME, "bin");
+fs.mkdirSync(BIN);
+// -Ao lists $GUARD_TEST_PS; -p prints $GUARD_TEST_START (or "START-<pid>" when the pid is alive); GUARD_TEST_PS_FAIL makes ps fail.
+fs.writeFileSync(path.join(BIN, "ps"), [
+  "#!/bin/sh",
+  '[ -n "$GUARD_TEST_PS_FAIL" ] && exit 2',
+  'if [ "$1" = "-p" ]; then',
+  '  if [ -n "$GUARD_TEST_START" ]; then printf "%s\\n" "$GUARD_TEST_START"; exit 0; fi',
+  '  kill -0 "$2" 2>/dev/null && { printf "START-%s\\n" "$2"; exit 0; }',
+  "  exit 1",
+  "fi",
+  'printf "%s\\n" "$GUARD_TEST_PS"',
+  "",
+].join("\n"), { mode: 0o700 });
+process.env.HOME = HOME;
+process.env.PATH = BIN + path.delimiter + process.env.PATH;
+process.env.OPENADHD_LANG = "en";
+delete process.env.OPENADHD_OFF;
+
+const k = await import("./openadhd.mjs");
+const { lex } = await import("./shell.mjs");
+const cases = JSON.parse(fs.readFileSync(new URL("./guard-cases.json", import.meta.url), "utf8"));
+
+function repo() {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-")));
+  execFileSync("git", ["init", "-q", d]);
+  k.init(d, { name: "demo" });
+  return d;
+}
+const d = repo();
+const bash = (command, cwd = d) => k.evaluateToolCall({ tool: "Bash", input: { command }, cwd, blocksOnly: true });
+function setEnv(t, key, value) {
+  const prev = process.env[key];
+  if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  t.after(() => { if (prev === undefined) delete process.env[key]; else process.env[key] = prev; });
+}
+const lockDir = () => k.heavyLockDir();
+const clearLock = () => fs.rmSync(lockDir(), { recursive: true, force: true });
+const age = (p, ms = 6000) => { const past = new Date(Date.now() - ms); fs.utimesSync(p, past, past); };
+const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid;
+
+test("HOME is a throwaway directory", () => {
+  assert.equal(os.homedir(), HOME);
+  assert.ok(!HOME.startsWith(path.join(os.userInfo().homedir, ".openadhd")));
+});
+
+test("every bypass found in the hunt is blocked", () => {
+  for (const command of cases.mustBlockHunt) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("every review finding input is blocked", () => {
+  for (const command of cases.mustBlockReview) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("everyday commands and prose pass", () => {
+  for (const command of cases.mustPass) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("every input from the third review round is blocked", () => {
+  for (const command of cases.mustBlockReview3) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("option values and plain text from the third review round pass", () => {
+  for (const command of cases.mustPassReview3) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("every input from the fourth review round is blocked", () => {
+  for (const command of cases.mustBlockReview3b) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("read-only git formats from the fourth review round pass", () => {
+  for (const command of cases.mustPassReview3b) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("every gap from the fifth review round is blocked", () => {
+  for (const command of cases.mustBlockReview3c) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("newline escapes, git search values, bash shifts, backup names, sudo help and inline code from the fifth review round pass", () => {
+  for (const command of cases.mustPassReview3c) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("fifth review round: the same reading holds for nearby spellings", () => {
+  for (const command of [
+    "printf 'x\\n' | sh -n", "echo -e 'ls\\tx' | sh", "git log -S '--output' -1", "git log --author '--output=x' -1",
+    "zsh -c '(( (1 << 2) == 4 )) && echo ok'", "printf '%s' ok > ./.openadhd/./off.bak", "echo x > ~/.openadhd/offline",
+    "perl -le'print 1'", "python3 -Bc'print(1)'", "perl -V", "ruby -e'puts 1' file.rb",
+  ]) assert.deepEqual(bash(command), {}, command);
+  for (const command of [
+    "printf '\\x72m -rf ~' | sh", "printf '\\162m -rf ~' | bash", "echo -e '\\u0072m -rf ~' | sh", "printf 'rm -rf ~\\n' | sh",
+    "git log --grep x --output .openadhd/off", "sh -c '(( 1 << 2 ))'", "(( 1 << 2 ))", "echo x > .openadhd/./off", "echo x > .openadhd/off/",
+    "sudo -h ls", "python3 -c'import os; os.system(\"rm -rf ~\")'", "perl -e'system(\"rm -rf ~\")'",
+    "echo 'system(\"rm -rf ~\")' | perl -MFile::Temp", "echo 'import os; os.system(\"rm -rf ~\")' | python3 - -cx",
+    "zsh -n -o EXEC -c 'rm -rf ~'", "zsh -n +o No_Exec -c 'rm -rf ~'", "bash -n -eo pipefail +o noexec -c 'rm -rf ~'",
+  ]) assert.ok(bash(command).block, command);
+  // Interpreter option readings are linear: many unknown long options neither slow the guard nor hide stdin.
+  const t0 = performance.now();
+  assert.deepEqual(bash("node " + "--x ".repeat(200) + "app.js"), {});
+  assert.ok(bash("echo 'rm -rf ~' | node " + "--x y ".repeat(200)).block);
+  assert.ok(performance.now() - t0 < 100);
+});
+
+test("every gap from the sixth review round is blocked", () => {
+  for (const command of cases.mustBlockReview3d) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("literal-only python prints and program arguments from the sixth review round pass", () => {
+  for (const command of cases.mustPassReview3d) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("sixth review round: the same reading holds for nearby spellings", () => {
+  for (const command of [
+    "python3 -c 'print(\"rm -rf ~\", \"x\"); print(\"git reset --hard\")'", "python3 cli.py -c'rm -r cache'", "python3 -m pytest -c 'rm -rf x'",
+    "git log -1 --grep '--output'", "git log -S '--output' -1", "git log --grep '--output=.openadhd/./off'", "sudo -h", "zsh -n -o noexec -c 'rm -rf ~'", "zsh -n --no-exec -c 'rm -rf ~'",
+    "bash -c 'eval \"(( 1 << 2 ))\"'", "time ! printf 'ok\\n' | sh",
+  ]) assert.deepEqual(bash(command), {}, command);
+  for (const command of [
+    "python3 -c 'print(\"rm -rf ~\")' | sh", "python3 -c 'print(\"x\"); import os; os.system(\"rm -rf ~\")'",
+    "python3 -c 'print(\"x\") or exec(\"rm -rf\")'", "python3 -W ignore -c 'import os; os.system(\"rm -rf ~\")'",
+    "ruby -e 'p 1' -e 'system(\"rm -rf ~\")'", "echo x | ruby -F -e'system(\"rm -rf ~\")'", "perl -I lib -e 'system(\"rm -rf ~\")'",
+    "git log -S x --output .openadhd/./off", "git shortlog --committer --output .openadhd/./off",
+    "zsh -O -c 'rm -rf ~'", "find . -exec sudo -h \\;", "nohup printf '\\x72m -rf ~' | sh",
+    "bash -c 'sh -c \"(( 1 << 2 ))\"'", "bash -c 'script -c \"(( 1 << 2 ))\"'",
+  ]) assert.ok(bash(command).block, command);
+});
+
+test("every gap from the seventh review round is blocked", () => {
+  for (const command of cases.mustBlockReview3e) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("git search and format values from the seventh review round pass", () => {
+  for (const command of cases.mustPassReview3e) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("seventh review round: the same reading holds for nearby spellings", () => {
+  for (const command of [
+    "ruby -W:deprecated -e 'p 1'", "perl -V:cc", "perl -d:NYTProf script.pl", "perl -0777 -ne 'print' f.txt", "ruby -Ku -e 'p 1'",
+    "perl -pi -e 's/a/b/' f.txt", "ruby --encoding UTF-8 script.rb", "zsh -oerr_exit -c 'echo hi'", "zsh -n -o_no_exec -c 'rm -rf ~'",
+    "git commit -m '--output'", "env -S 'sudo -h'", "xargs env -S 'ls -la'",
+  ]) assert.deepEqual(bash(command), {}, command);
+  for (const command of [
+    "ruby --crash-report x -e 'system(\"rm -r ~\")'", "ruby -Kue 'system(\"rm -r ~\")'", "perl -dte 'system(\"rm -r ~\")'",
+    "perl -0x1fpE 'system(\"rm -r ~\")'", "zsh -n --e-x-e-c -c 'rm -rf ~'", "zsh -n -oe-x-e-c -c 'rm -rf ~'",
+    "git revert --output=.openadhd/./off HEAD", "git archive --output=.openadhd/./off HEAD", "git lg --output .openadhd/./off",
+    "git log -S '--output' --output .openadhd/./off", "git log --output", "xargs watch sudo -h", "printf 'a\\n' | xargs ssh host sudo -h",
+  ]) assert.ok(bash(command).block, command);
+});
+
+test("every gap from the eighth review round is blocked", () => {
+  for (const command of cases.mustBlockReview3f) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("xargs -I help calls and literal ruby/perl prints from the eighth review round pass", () => {
+  for (const command of cases.mustPassReview3f) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("eighth review round: the same reading holds for nearby spellings", () => {
+  for (const command of [
+    "printf '%s\\n' 2 | xargs -I{} watch -n {} sudo -h", "printf '%s\\n' C | xargs -0I{} env -S 'LC_ALL={} sudo -h'",
+    "ruby -ne 'print if /rm -rf/' f.txt", "perl -e 'print(\"rm -rf x\"); print \"y\"'", "perl -e 'print \"a\", \"rm -rf x\"'",
+    "git log --oneline --grep '--output'", "git log --oneline --grep '--output' notes.txt", "git blame --output x.txt README.md",
+    "zsh -n -1 -c 'rm -rf ~'", "zsh -n -0onoexec -c 'rm -rf ~'",
+  ]) assert.deepEqual(bash(command), {}, command);
+  for (const command of [
+    "xargs sudo -h", "xargs -I{} sudo -h {}", "xargs -I{} env -S 'sudo -h {}'", "xargs -I{} -n1 sudo -h", "xargs -I{} -L1 sudo -h",
+    "xargs -lI{} sudo -h", "xargs -J% sudo -h",
+    "perl -ne 'print if /(?{ system \"rm -rf ~\" })/'", "perl -e 'print \"@{[ system q(rm -rf ~) ]}\"'",
+    "ruby -e 'puts \"#{system %q(rm -rf ~)}\"'", "perl -e 'print \"rm -rf ~\"' | sh", "ruby -e 'puts \"x\"; system(\"rm -rf ~\")'",
+    "perl -e 'print `rm -rf ~`'", "perl -e 'print qx(rm -rf ~)'", "ruby -e 'puts \"rm -rf\" if system(\"rm -rf ~\")'",
+    "git log --grep -- --output=.openadhd/./off",
+    "git grep --output .openadhd/./off", "git branch --output=.openadhd/./off", "git shortlog --committer --output .openadhd/./off",
+    "zsh -n -9oexec -c 'rm -rf ~'", "zsh -n +9onoexec -c 'rm -rf ~'", "zsh -n -0 -o exec -c 'rm -rf ~'", "zsh -n -1 +n -c 'rm -rf ~'",
+  ]) assert.ok(bash(command).block, command);
+});
+
+test("every gap from the ninth review round is blocked", () => {
+  for (const command of cases.mustBlockReview3g) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("git searches after known flags from the ninth review round pass", () => {
+  for (const command of cases.mustPassReview3g) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("ninth review round: the same reading holds for nearby spellings", () => {
+  for (const command of [
+    "git log --oneline --grep --output .openadhd/./off", "git log --fixed-strings --grep '--output=.openadhd/./off'",
+    "git shortlog -sn --grep '--output='", "git grep -nF -e '--output=.openadhd/./off'",
+    "git tag -l --format '--output=.openadhd/./off'", "git log --oneline --output -- core",
+    "git archive -v --output -- --output out.tar HEAD", "printf C | xargs -I{} env -S 'LC_ALL={} sudo -h'",
+  ]) assert.deepEqual(bash(command), {}, command);
+  for (const command of [
+    "git log -n -S --output=.openadhd/./off", "git log --exclude --grep -- --output=.openadhd/./off",
+    "git log --since --output -- --output=.openadhd/./off", "git log --oneline --output -- --output=.openadhd/./off",
+    "git grep -f --output=.openadhd/./off", "git tag -m --format --output=.openadhd/./off",
+    "echo a | xargs -I{} xargs -I% sudo -h", "parallel watch xargs -I{} sudo -h ::: host",
+    "echo host | xargs env -S 'watch xargs -I{} sudo -h'",
+  ]) assert.ok(bash(command).block, command);
+});
+
+test("git options: exact names, value binding by prefix, valid short bundles only", () => {
+  for (const command of [
+    "git log --pretty=oneline --grep='DROP TABLE'", "git log --pretty oneline --grep 'DROP TABLE'",
+    "git branch --list --format '- %(refname:short) (Date: %(committerdate:short))'",
+    "git branch --list --format='- %(refname:short) (Date: %(committerdate:short))'",
+    "git branch --list --form '- %(refname:short) (Date: x)'", "git branch --sort -committerdate",
+    "git log --output=changes.txt -n 1", "git push --push-option '-f' origin topic",
+  ]) assert.deepEqual(bash(command), {}, command);
+  for (const command of [
+    "git branch -D topic", "git branch -fD topic", "git push --push-o x --forc origin main", "git push --exe x origin main",
+    "git clean --excl x -n", "git log --output ./.openadhd/./off -n 1", "git log --outp=.openadhd/../.openadhd/off",
+    "git diff --output= > out.txt", "git log --output \"$F\"", "echo x > ./.openadhd/./off", "echo x >> .openadhd//off",
+  ]) assert.ok(bash(command).block, command);
+});
+
+test("a path through a symlink and .. is checked where the kernel goes", () => {
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-outside-")));
+  fs.mkdirSync(path.join(outside, "nested"));
+  fs.mkdirSync(path.join(outside, "sentinel"));
+  fs.mkdirSync(path.join(d, "sentinel"), { recursive: true });
+  fs.mkdirSync(path.join(d, "real"), { recursive: true });
+  fs.symlinkSync(path.join(outside, "nested"), path.join(d, "hop"));
+  try {
+    assert.match(bash("rm -rf hop/../sentinel # open-adhd:confirmed hop/../sentinel").block, /forbidden target/);
+    assert.match(bash("cd -P hop/.. && rm -rf sentinel # open-adhd:confirmed sentinel").block, /forbidden target/);
+    assert.match(bash("cd hop && rm -rf ../sentinel # open-adhd:confirmed ../sentinel").block, /forbidden target/);
+    assert.match(bash("git -C hop/.. reset --hard # open-adhd:confirmed x").block, /forbidden target/);
+    assert.deepEqual(bash("rm -rf real/../sentinel # open-adhd:confirmed real/../sentinel"), {});
+    // A cd may fail, so ../sentinel may also be read from the project root.
+    assert.match(bash("cd real && rm -rf ../sentinel # open-adhd:confirmed ../sentinel").block, /forbidden target/);
+  } finally {
+    fs.unlinkSync(path.join(d, "hop"));
+  }
+});
+
+test("an absolute or ~ path through a symlink and .. is checked where the kernel goes", () => {
+  // Everything lives under the throwaway HOME: a repository with hop -> outside/nested, and outside/sentinel.
+  const r = fs.mkdtempSync(path.join(HOME, "proj-"));
+  execFileSync("git", ["init", "-q", r]);
+  const outside = fs.mkdtempSync(path.join(HOME, "outside-"));
+  fs.mkdirSync(path.join(outside, "nested"));
+  fs.mkdirSync(path.join(outside, "sentinel"));
+  fs.mkdirSync(path.join(r, "sentinel"));
+  fs.mkdirSync(path.join(r, "real"));
+  fs.symlinkSync(path.join(outside, "nested"), path.join(r, "hop"));
+  const rel = "~/" + path.basename(r);
+  const run = (command) => bash(command, r);
+  for (const p of [r + "/hop/../sentinel", rel + "/hop/../sentinel"]) {
+    assert.match(run(`rm -rf ${p} # open-adhd:confirmed ${p}`).block, /forbidden target/, p);
+  }
+  assert.match(run(`cd -P ${rel}/hop/.. && rm -rf sentinel # open-adhd:confirmed sentinel`).block, /forbidden target/);
+  assert.match(run(`cd ${r}/hop/.. && rm -rf sentinel # open-adhd:confirmed sentinel`).block, /forbidden target/);
+  assert.match(run(`git -C ${rel}/hop/.. reset --hard # open-adhd:confirmed x`).block, /forbidden target/);
+  for (const p of [r + "/real/../sentinel", rel + "/real/../sentinel"]) {
+    assert.deepEqual(run(`rm -rf ${p} # open-adhd:confirmed ${p}`), {}, p);
+  }
+});
+
+test("unclear wrapper, interpreter, find and shell options block instead of guessing", () => {
+  for (const command of [
+    "sudo -hhost git -C . reset --hard", "sudo -h host ls", "sudo -Ah ls", "find -f . -print", "find -Q -delete # open-adhd:confirmed .",
+    "echo \"require('child_process').execSync('rm -rf ~')\" | node --some-new-flag app.js", "node", "python3 -", "bash -n -c 'set +n; rm -rf ~'", "bash -n +n -c 'echo hi'",
+    "(( 1 << 2 ))", "time printf '\\x72m -rf ~' | bash", "coproc job { rm -rf ~; }",
+    "command echo -e '\\x72m -rf ~' | sh",
+  ]) assert.ok(bash(command).block, command);
+  for (const command of [
+    "sudo -u root ls", "ssh host 'python3 -' < job.py", "sudo -hhost ls", "sudo -uhoward ls", "node --no-warnings app.js", "node --some-new-flag app.js",
+    "find -name '*.log' -delete # open-adhd:confirmed .", "node --test", "node --experimental-strip-types x.ts", "node --version",
+    "python3 -V", "python3 -m pytest -q", "python3 script.py", "python3 < script.py", "echo 'print(1)' | python3",
+    "node --test-reporter spec --test", "bash -n script.sh", "bash -n -c 'rm -rf ~'", "(( n += 1 ))", "time (( n += 1 ))",
+    "echo ls | sh", "printf '%s\\n' ls | sh", "sudo -h", "true; : ok", "[ -f x ] && echo yes", "find . -name '*.log' -delete # open-adhd:confirmed .",
+  ]) assert.deepEqual(bash(command), {}, command);
+});
+
+test("a lift needs every command to be eligible and nothing written or run", () => {
+  for (const command of [
+    "git clean -fdn", "git clean -f --dry-run", "git push --dry-run --force origin main", "git push -n -f origin main",
+    "dd if=/dev/zero of=/dev/null bs=1m count=1", "dd if=disk.img of=/dev/stdout bs=1m count=1",
+    'echo "DROP TABLE x" > q.sql', 'echo "DROP TABLE x" >> notes.sql', "printf 'DROP TABLE x' > a.sql && cat a.sql",
+    'rg "DROP TABLE" . | tee out.txt', 'rg "DROP TABLE" . | sort -o out.txt', 'echo "DROP TABLE x" | uniq - out.txt',
+    'git log --grep="DROP TABLE" --output q.sql', 'git log --grep="DROP TABLE" --output=q.sql', 'rg --pager less "DROP TABLE" .',
+    'echo "DROP TABLE x" 2> q.sql', 'echo "DROP TABLE x" &> q.sql', 'echo "DROP TABLE x" <> q.sql',
+    'find . -name "*.sql" -exec grep -l "DROP TABLE" {} + -fprint out', 'git stash list | grep "drop table"',
+    "gh release download v1 --output .openadhd/" + "off",
+  ]) assert.ok(bash(command).block, command);
+  for (const command of ['echo "DROP TABLE x" > /dev/null', 'rg "DROP TABLE" . 2>&1 | wc -l', "echo 'DROP TABLE x' |\n  jq -Rs ."]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+});
+
+test("a pipe stays a pipe across a newline or a comment", () => {
+  for (const command of ["echo 'rm -rf ~' |\n  sh", "echo 'rm -rf ~' | # run it\n  sh", "echo 'DROP TABLE x' |\n\n psql"]) {
+    assert.ok(bash(command).block, command);
+  }
+});
+
+test("the commit-body form is known only where bash accepts it", () => {
+  const forms = [
+    "echo \"$(cat <<'EOF'\nhello (world)\nEOF\n)\"",
+    "echo \"$(cat <<'EOF'\nDon't stop (yet)\nEOF\n)\"",
+    "echo \"$(cat <<'EOF'\nsay \"hi\"\nEOF\n)\"",
+    "echo \"$(cat <<'EOF'\nopen (paren\nEOF\n)\"",
+  ];
+  assert.equal(lex(forms[0]).unknown, false);
+  for (const form of forms.slice(1)) assert.equal(lex(form).unknown, true, form);
+  // bash -n only parses; nothing runs.
+  for (const form of forms) if (!lex(form).unknown) assert.equal(spawnSync("bash", ["-n", "-c", form]).status, 0, form);
+});
+
+test("a glob command word is matched in linear time", () => {
+  for (const command of ["*".repeat(30) + "z", "?*".repeat(30) + "z", "/bin/" + "*".repeat(200) + "x -rf build"]) {
+    const t0 = performance.now();
+    bash(command);
+    assert.ok(performance.now() - t0 < 50, command);
+  }
+  assert.ok(bash("/bin/r* -rf build").block);
+});
+
+test("allowlist lifts blocks only for prose in plain commands", () => {
+  for (const command of [
+    'git commit -m "guard against DROP TABLE"', 'rg -n "rm -rf ~" core', "grep -rn .openadhd/off README.md",
+    'echo "DROP TABLE x" | wc -c', "git log --grep='drop table'", "git clean -n -fd", "ls # DROP TABLE",
+    "git commit -m \"$(cat <<'EOF'\nguard: block DROP TABLE (psql)\nEOF\n)\"",
+  ]) assert.deepEqual(bash(command), {}, command);
+  for (const command of [
+    'echo "DROP TABLE x" | psql', 'echo "rm -rf build" | sh', 'rg --pre cat "DROP TABLE" x', 'timeout 5 git commit -m "DROP TABLE"',
+    'git commit -m "$(echo DROP TABLE)"', "git commit -m \"$(cat <<EOF\nDROP TABLE x\nEOF\n)\"",
+    "git commit -m \"$(cat <<'EOF'\nDROP TABLE (x\nEOF\n)\"", "git commit -m \"$(cat <<'EOF'\nx\nEOF\nrm -rf build\nEOF\n)\"",
+    'echo "x" > .openadhd/off', "sed -n '1p;w out' x DROP TABLE",
+    'echo "DROP TABLE x" > q.sql && psql -f q.sql', 'rg "DROP TABLE" db | node run-sql.js',
+    'git log --grep="DROP TABLE" --output=q.sql && psql -f q.sql',
+    "git commit -m \"$(cat <<'EOF'\n'('\n)\" ; rm -rf build ; echo \"\nEOF\n)\"",
+  ]) assert.ok(bash(command).block, command);
+});
+
+test("confirmation markers apply to their own line and their own command", () => {
+  const pass = (c) => assert.deepEqual(bash(c), {}, c);
+  const block = (c, re) => { const v = bash(c).block; assert.ok(v, c); if (re) assert.match(v, re, c); };
+  pass("rm -rf build # open-adhd:confirmed build");
+  pass("ls\nrm -rf build # open-adhd:confirmed build");
+  pass("rm -rf dist # open-adhd:confirmed dist\nrm -rf build # open-adhd:confirmed build");
+  pass("git reset --hard HEAD~1 # open-adhd:confirmed HEAD~1");
+  block("# open-adhd:confirmed build\nrm -rf build");
+  block("rm -rf build # open-adhd:confirmed build\nrm -rf dist");
+  block("rm -rf build # open-adhd:confirmed build\ngit reset --hard");
+  for (const op of [";", "&&", "||", "|"]) block(`rm -rf build ${op} ls # open-adhd:confirmed build`);
+  block("rm -rf dist && rm -rf build # open-adhd:confirmed dist build");
+  block('echo "# open-adhd:confirmed build"; rm -rf build');
+  block("rm -rf build 'x # open-adhd:confirmed build'");
+  block("cat <<'EOF'\n# open-adhd:confirmed build\nEOF\nrm -rf build");
+  block("x=$(true # open-adhd:confirmed build\n); rm -rf build");
+  block("bash -c 'rm -rf build # open-adhd:confirmed build'");
+  block("rm -rf build/{a,b} # open-adhd:confirmed build/{a,b}", /cannot be determined/);
+  block("rm -rf build/*.o # open-adhd:confirmed build/*.o", /cannot be determined/);
+  block('rm -rf "$OUT" # open-adhd:confirmed $OUT', /forbidden target/);
+  for (const t of ["~", "/", "../x", "~root", "~+", "~-", os.homedir()]) block(`rm -rf ${t} # open-adhd:confirmed ${t}`, /forbidden target/);
+  block("cd ~ && rm -rf build # open-adhd:confirmed build", /forbidden target/);
+  block('cd "$(mktemp -d)" && rm -rf build # open-adhd:confirmed build', /forbidden target/);
+  pass("cd core 2>/dev/null && rm -rf build # open-adhd:confirmed build");
+  // A cd may fail or be skipped: every directory it could leave the shell in counts.
+  block("cd core 2>/dev/null; cd .. && rm -rf build # open-adhd:confirmed build", /forbidden target/);
+  block("false && cd /; rm -rf build # open-adhd:confirmed build", /forbidden target/);
+  // A symlink inside the repository that leads outside it is resolved.
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-out-")));
+  fs.mkdirSync(path.join(outside, "sub"));
+  fs.symlinkSync(outside, path.join(d, "out-link"));
+  block("rm -rf out-link/sub # open-adhd:confirmed out-link/sub", /forbidden target/);
+  block("cd out-link && rm -rf sub # open-adhd:confirmed sub", /forbidden target/);
+});
+
+test("wrappers, interpreters and quoting cannot hide a destructive command", () => {
+  for (const command of [
+    "timeout 5 rm -rf build", "nice -n 5 git reset --hard", "sudo -Eu root rm -rf build", "env -S 'git clean -fdx'",
+    "bash -c 'git push --force origin main'", "echo 'git reset --hard' | sh", "sh <<< 'rm -rf build'",
+    "eval \"$(printf 'rm -rf build')\"", "find . -name '*.o' -exec rm {} +", "printf . | xargs -I{} git -C {} reset --hard",
+    "git -c alias.x='!rm -rf build' x", "git $'reset' --hard", "git branch -d -f main", "git push --force-with-lease --force origin main",
+    "psql -c 'TRUNCATE users'", "touch .openadhd/'off'", "export OPENADHD_OFF='1'",
+    "/bin/r? -rf build", "X=rm; $X -rf ~", "echo " + "$(".repeat(300) + "rm -rf build" + ")".repeat(300),
+  ]) assert.ok(bash(command).block, command);
+  for (const command of ["bash -n -c 'rm -rf ~'", "echo 'rm -rf ~' | bash -n", "node script.mjs 'rm -rf ~'", "git push --force-with-lease origin main"]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+});
+
+test("heavy commands behind launcher flags and wrappers are detected", () => {
+  const heavy = (command) => k.isHeavyCommand(command.split(" ").map((value) => ({ value })));
+  for (const command of [
+    "node --max-old-space-size=4096 /app/node_modules/.bin/next build", "node -r dotenv/config /app/node_modules/.bin/next build",
+    "node --env-file=.env ./node_modules/.bin/vite build", "npx -p next next build", "npx --package=next next build", "bunx next build",
+    "pnpm --filter web build", "npm --prefix app run build", "yarn --cwd app build", "/usr/bin/env node /app/playwright test",
+    "node cli.mjs --provider ghidra", "deno run /app/vite build", "/usr/bin/npm run build",
+  ]) assert.ok(heavy(command), command);
+  for (const command of ["editor -p npm run build", "npm run lint; npm run build", "npm test", "npx playwright test --grep x", "next build --help"]) {
+    assert.ok(!heavy(command), command);
+  }
+});
+
+test("a live heavy lock blocks a wrapped build", (t) => {
+  clearLock();
+  t.after(clearLock);
+  fs.mkdirSync(lockDir(), { recursive: true });
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: process.pid, start: "legacy", cmd: "build" }));
+  assert.match(bash("pnpm --filter web build").block, /one heavy job/);
+  assert.match(bash("node --max-old-space-size=4096 ./node_modules/.bin/next build").block, /one heavy job/);
+  assert.deepEqual(bash("npm test"), {});
+});
+
+test("L1: ps runs in a fixed locale and time zone, and a pid is reaped only when it is gone", (t) => {
+  clearLock();
+  t.after(clearLock);
+  setEnv(t, "PATH", process.env.PATH);
+  setEnv(t, "TZ", "Asia/Seoul");
+  setEnv(t, "LC_ALL", "ko_KR.UTF-8");
+  const fake = (name, script) => {
+    const dir = path.join(HOME, name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "ps"), "#!/bin/sh\n" + script + "\n", { mode: 0o700 });
+    process.env.PATH = dir + path.delimiter + BIN + path.delimiter + process.env.PATH;
+  };
+  fake("ps-env", 'printf "%s %s\\n" "$LC_ALL" "$TZ"');
+  assert.equal(k.procStart(process.pid), "C UTC");
+  // ps prints nothing for a pid that kill(0) says is alive: keep the lock.
+  fake("ps-gone", "exit 1");
+  fs.mkdirSync(lockDir(), { recursive: true });
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: process.pid, start: "Mon Jan  1 00:00:00 2026", format: 2, cmd: "x" }));
+  assert.equal(k.liveHeavy()?.pid, process.pid);
+  assert.ok(fs.existsSync(lockDir()));
+  // A pid that no longer exists is reaped.
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: deadPid(), start: "x", format: 2, cmd: "x" }));
+  assert.equal(k.liveHeavy(), null);
+  assert.ok(!fs.existsSync(lockDir()));
+});
+
+test("L2: a lock written in the old start-time format is never reaped while its pid is alive", (t) => {
+  clearLock();
+  t.after(clearLock);
+  fs.mkdirSync(lockDir(), { recursive: true });
+  const owner = path.join(lockDir(), "owner.json");
+  fs.writeFileSync(owner, JSON.stringify({ pid: process.pid, start: "Sat Dec  6 18:00:00 2026", cmd: "old build" }));
+  age(owner, 60000);
+  age(lockDir(), 60000);
+  assert.equal(k.liveHeavy()?.pid, process.pid);
+  assert.ok(fs.existsSync(owner));
+  assert.match(k.runningHeavy().cmd, /old build/);
+});
+
+test("L3: when ps cannot run, a recorded live pid counts as running", (t) => {
+  clearLock();
+  t.after(clearLock);
+  setEnv(t, "GUARD_TEST_PS_FAIL", "1");
+  fs.mkdirSync(lockDir(), { recursive: true });
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: process.pid, start: "whatever", format: 2, cmd: "x" }));
+  assert.equal(k.procStart(process.pid), null);
+  assert.equal(k.liveHeavy()?.pid, process.pid);
+  assert.ok(fs.existsSync(lockDir()));
+});
+
+test("L4: a stray file in the lock directory is recovered after the grace period", async (t) => {
+  clearLock();
+  t.after(clearLock);
+  fs.mkdirSync(lockDir(), { recursive: true });
+  fs.writeFileSync(path.join(lockDir(), ".DS_Store"), "");
+  assert.equal(k.liveHeavy(), null);
+  assert.ok(fs.existsSync(lockDir()), "a fresh lock keeps its grace period");
+  age(lockDir());
+  assert.equal(await k.heavyRun([process.execPath, "-e", ""], 0), 0);
+  assert.ok(!fs.existsSync(lockDir()));
+});
+
+test("heavy lock detects stale owners and retains a live child", (t) => {
+  clearLock();
+  t.after(clearLock);
+  const owner = path.join(lockDir(), "owner.json");
+  fs.mkdirSync(lockDir(), { recursive: true });
+  fs.writeFileSync(owner, JSON.stringify({ pid: deadPid(), start: "never", childPid: process.pid, childStart: k.procStart(process.pid), format: 2 }));
+  assert.equal(k.liveHeavy()?.pid, process.pid);
+  fs.writeFileSync(owner, JSON.stringify({ pid: deadPid(), start: "never" }));
+  assert.equal(k.liveHeavy(), null, "dead owner is cleared");
+  assert.ok(!fs.existsSync(lockDir()));
+});
+
+test("a record whose start time could not be read is never reaped while its pid lives", (t) => {
+  clearLock();
+  t.after(clearLock);
+  setEnv(t, "GUARD_TEST_START", "Mon Jan  5 00:00:00 2026");
+  const gen = path.join(lockDir(), "run-11111111-1111-1111-1111-111111111111");
+  fs.mkdirSync(gen, { recursive: true });
+  const owner = path.join(gen, "owner.json");
+  for (const start of [null, ""]) {
+    fs.writeFileSync(owner, JSON.stringify({ pid: process.pid, start, format: 2, cmd: "build" }));
+    age(owner, 60000);
+    age(gen, 60000);
+    assert.equal(k.liveHeavy()?.pid, process.pid, `parent start ${JSON.stringify(start)}`);
+    fs.writeFileSync(owner, JSON.stringify({ pid: deadPid(), start: "x", childPid: process.pid, childStart: start, format: 2, cmd: "build" }));
+    age(gen, 60000);
+    assert.equal(k.liveHeavy()?.pid, process.pid, `child start ${JSON.stringify(start)}`);
+    assert.ok(fs.existsSync(owner));
+  }
+});
+
+test("when ps fails, the original heavy forms stay blocked and new forms wait for the lock only", (t) => {
+  clearLock();
+  t.after(clearLock);
+  setEnv(t, "GUARD_TEST_PS_FAIL", "1");
+  assert.equal(k.runningHeavy()?.unavailable, true);
+  assert.match(bash("npm run build").block, /process list could not be read/);
+  assert.deepEqual(bash("pnpm -r build"), {});
+  assert.deepEqual(bash("open-adhd heavy run -- npm run build"), {});
+});
+
+test("new heavy forms block only on the lock, never on a prompt in the process list", (t) => {
+  clearLock();
+  t.after(clearLock);
+  setEnv(t, "GUARD_TEST_PS", "4242 1 node /opt/agent/cli.js -p please run npm run build, pnpm --filter web build, pnpm -r build and npm --prefix app run build");
+  assert.equal(k.runningHeavy()?.pid, 4242, "the original process scan still reads the prompt");
+  for (const command of ["pnpm --filter web build", "pnpm -r build", "npm --prefix app run build", "yarn --cwd app build"]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+  assert.match(bash("npm run build").block, /one heavy job/, "the original forms keep the original check");
+  fs.mkdirSync(lockDir(), { recursive: true });
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: process.pid, start: "legacy", cmd: "build" }));
+  assert.match(bash("pnpm -r build").block, /one heavy job/);
+});
+
+test("heavy run records its child and leaves a replacement owner's lock alone", async (t) => {
+  clearLock();
+  t.after(clearLock);
+  const running = k.heavyRun([process.execPath, "-e", "setTimeout(() => process.exit(7), 300)"]);
+  const [generation] = fs.readdirSync(lockDir());
+  const owner = path.join(lockDir(), generation, "owner.json");
+  const record = JSON.parse(fs.readFileSync(owner, "utf8"));
+  assert.equal(record.pid, process.pid);
+  assert.ok(record.childPid && record.childPid !== process.pid);
+  assert.ok(record.childStart);
+  fs.writeFileSync(owner, JSON.stringify({ pid: record.childPid, start: record.childStart, format: 2 }));
+  assert.equal(await running, 7);
+  assert.equal(JSON.parse(fs.readFileSync(owner, "utf8")).pid, record.childPid);
+  assert.equal(await k.heavyRun([process.execPath, "-e", ""]), 0);
+  assert.ok(!fs.existsSync(lockDir()));
+});
+
+test("heavy run recovers empty and corrupt locks after the grace period", async (t) => {
+  clearLock();
+  t.after(clearLock);
+  for (const corrupt of [false, true]) {
+    fs.mkdirSync(lockDir(), { recursive: true });
+    if (corrupt) fs.writeFileSync(path.join(lockDir(), "owner.json"), '{"pid":');
+    assert.equal(k.liveHeavy(), null);
+    assert.ok(fs.existsSync(lockDir()), "a fresh lock gets a grace period");
+    age(lockDir());
+    assert.equal(await k.heavyRun([process.execPath, "-e", ""], 0), 0);
+    assert.ok(!fs.existsSync(lockDir()));
+  }
+});
+
+test("concurrent waiters recover a stale generation and never overlap", async (t) => {
+  clearLock();
+  t.after(clearLock);
+  const stale = path.join(lockDir(), "run-00000000-0000-0000-0000-000000000000");
+  fs.mkdirSync(stale, { recursive: true });
+  fs.writeFileSync(path.join(stale, "owner.json"), JSON.stringify({ pid: deadPid(), start: "never" }));
+  const trace = path.join(HOME, "trace");
+  const job = `const fs = require("node:fs");
+    fs.appendFileSync(${JSON.stringify(trace)}, "+");
+    setTimeout(() => fs.appendFileSync(${JSON.stringify(trace)}, "-"), 100);`;
+  const run = () => new Promise((resolve, reject) => {
+    const program = `import { heavyRun } from ${JSON.stringify(new URL("./heavy.mjs", import.meta.url).href)};
+      process.exitCode = await heavyRun([process.execPath, "-e", ${JSON.stringify(job)}], 10);`;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", program], { stdio: "ignore" });
+    child.once("error", reject);
+    child.once("exit", resolve);
+  });
+  assert.deepEqual(await Promise.all([run(), run()]), [0, 0]);
+  assert.equal(fs.readFileSync(trace, "utf8"), "+-+-");
+  assert.ok(!fs.existsSync(lockDir()));
+});

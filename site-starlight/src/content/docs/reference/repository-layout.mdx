@@ -36,6 +36,9 @@ import SourceLinks from '../../../components/SourceLinks.astro';
   - cli.mjs Command parser and help output
   - commands.mjs Destructive, pull, and write-target matchers
   - compass.mjs 3–4 line compass + hash for KV-cache stability
+  - guard.mjs Shell command guard: original text check, prose allowlist, new detections
+  - guard.test.mjs Shell guard and heavy lock tests
+  - guard-cases.json Must-block and must-pass guard inputs for the tests
   - heavy.mjs One-heavy-job-per-machine detector and queue
   - hooks.mjs Claude/Codex and Antigravity hook formatters
   - i18n.mjs English and Korean strings (OPENADHD_LANG / LANG)
@@ -47,6 +50,7 @@ import SourceLinks from '../../../components/SourceLinks.astro';
   - patterns.test.mjs Pattern detector tests
   - policy.mjs Tool-call guard policy and stop reminders
   - scope.mjs Glob matching against active bet paths
+  - shell.mjs Shell reader (quotes, comments, substitutions, heredocs) for the guard
   - state.mjs .openadhd/ file I/O and session helpers
   - work.mjs Bets, NOW, triage, decisions, demos, lessons
 - hooks/
@@ -110,7 +114,7 @@ Heavy builds and full test suites coordinate across repositories using a single 
 
 | Path (under `~/.openadhd/`) | Writer | Purpose |
 |---|---|---|
-| `heavy.lock.d/owner.json` | `open-adhd heavy run` | Atomic `mkdir` lock storing `{ pid, start, cmd, at }`; stale locks are cleared automatically via `ps` liveness check. |
+| `heavy.lock.d/run-<id>/owner.json` | `open-adhd heavy run` | Lock published by an atomic rename, storing `{ pid, start, format, cmd, at }` and the child pid. It is normally released when the command exits. A record whose process is certainly gone (a missing pid, or two readable start times that differ) is recovered, and corrupt or stray entries are recovered after a 5-second grace period; a live pid whose start time cannot be compared is kept. |
 | `off` | Human (`touch`) | User-wide kill switch disabling guards across all repositories. |
 
 <Aside type="note" title="Zero network I/O">

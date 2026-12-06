@@ -81,29 +81,26 @@ export function demo(root, what) {
 export function setNow(root, thing) {
   const d = ts().slice(0, 10);
   const existing = readJsonl(kpath(root, "now.jsonl"));
-  const prev = existing.find((x) => x.date === d);
-  if (prev && prev.did === undefined && prev.thing && prev.thing !== thing) {
-    logEvent(root, { rule: "now-overwrite", from: prev.thing, to: thing });
-  }
-  const all = existing.filter((x) => x.date !== d);
-  all.push({ ...(prev || {}), date: d, thing, at: ts(), did: undefined, closedAt: undefined });
-  fs.writeFileSync(kpath(root, "now.jsonl"), all.map((x) => JSON.stringify(x)).join("\n") + "\n");
+  const prev = existing.findLast((x) => x.date === d && x.did === undefined);
+  const row = { date: d, thing, at: ts() };
+  if (!prev) { appendJsonl(kpath(root, "now.jsonl"), row); return; }
+  if (prev.thing && prev.thing !== thing) logEvent(root, { rule: "now-overwrite", from: prev.thing, to: thing });
+  Object.assign(prev, row);
+  fs.writeFileSync(kpath(root, "now.jsonl"), existing.map((x) => JSON.stringify(x)).join("\n") + "\n");
+}
+export function activeNow(rows, date) {
+  const today = rows.findLast((row) => row.date === date);
+  return today ? (today.did === undefined ? today : undefined) : rows.findLast((row) => row.did === undefined);
 }
 export function closeNow(root, did, output = "") {
-  const d = ts().slice(0, 10);
   const rows = readJsonl(kpath(root, "now.jsonl"));
-  const row = rows.find((x) => x.date === d) || [...rows].reverse().find((x) => x.did === undefined);
+  const row = activeNow(rows, ts().slice(0, 10));
   if (!row) throw new Error(t("nowMissing"));
   row.did = did; row.output = output; row.closedAt = ts();
   fs.writeFileSync(kpath(root, "now.jsonl"), rows.map((x) => JSON.stringify(x)).join("\n") + "\n");
 }
 export function nowThing(root) {
-  const rows = readJsonl(kpath(root, "now.jsonl"));
-  const d = ts().slice(0, 10);
-  const today = rows.find((x) => x.date === d);
-  if (today) return today.did === undefined ? today.thing : "";
-  const open = [...rows].reverse().find((x) => x.did === undefined);
-  return open ? open.thing : "";
+  return activeNow(readJsonl(kpath(root, "now.jsonl")), ts().slice(0, 10))?.thing || "";
 }
 export function triage(root, what, v, why = "") {
   if (!["now", "notnow", "never"].includes(v)) throw new Error(t("triageInvalid"));

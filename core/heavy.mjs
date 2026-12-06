@@ -2,13 +2,22 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { t } from "./i18n.mjs";
 import { ts } from "./state.mjs";
 
+// The patterns of the original check; a running process that matches them still counts, so no block is lost.
+export const LEGACY_HEAVY = [
+  /\bghidra\b|analyzeHeadless|--provider\s+ghidra/i, /\bxcodebuild\b(?!.*-list)/, /\bcargo\s+build\b.*--release/,
+  /\bdocker\s+(build|buildx\s+build|compose\s+up\s+--build)\b/, /\b(next|vite|turbo|nx)\s+build\b/,
+  /\b(pnpm|npm|yarn|bun)\s+(run\s+)?(build|test:all|e2e)\b/, /\bplaywright\s+test\b(?!.*--grep)/,
+  /\b(npm|pnpm)\s+(ci|install)\b/, /\bswift\s+build\b.*-c\s+release/,
+];
 export const HEAVY = [
-  /\bghidra\b|analyzeHeadless|--provider\s+ghidra/i,
-  /\bxcodebuild\b(?!.*-list)/,
+  /\b(?:ghidra(?:Run)?|analyzeHeadless)(?=\s|$)/i,
+  /\bxcodebuild(?=\s|$)(?!.*-list)/,
   /\bcargo\s+build\b.*--release/,
   /\bdocker\s+(build|buildx\s+build|compose\s+up\s+--build)\b/,
   /\b(next|vite|turbo|nx)\s+build\b/,
@@ -18,54 +27,212 @@ export const HEAVY = [
   /\bswift\s+build\b.*-c\s+release/,
 ];
 
+// Options that take a separate value, per launcher, so `node -r x next build` or `pnpm --filter web build` are seen.
+const VALUE_FLAGS = {
+  node: /^(-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--title|--input-type|--env-file|--watch-path)$/,
+  bun: /^(-r|--preload|--cwd|--env-file|--config|-c)$/,
+  deno: /^(--config|-c|--import-map|--lock|--cert|--env-file)$/,
+  npx: /^(-p|--package|-w|--workspace)$/,
+  bunx: /^(-p|--package)$/,
+  npm: /^(--prefix|-C|-w|--workspace|--userconfig|--cache)$/,
+  pnpm: /^(--filter|-F|-C|--dir|--workspace|--reporter|--loglevel)$/,
+  yarn: /^(--cwd|--mutex|--cache-folder|--modules-folder)$/,
+};
+const WRAP = /^(env|nohup|nice|time|exec|command)$/;
+
+/** True when a command (words with a `value`) is a heavy build or test run, also behind node/npx/package-manager flags. */
+export function isHeavyCommand(args) {
+  const words = args.map((a) => a.value);
+  const names = words.map((w) => path.posix.basename(w));
+  if (words.includes("--help")) return false;
+  const heavyAt = (i, rest = words.slice(i + 1)) => HEAVY.some((re) => re.exec([names[i], ...rest].join(" "))?.index === 0);
+  const skipFlags = (j, launcher) => {
+    while (j < words.length && words[j].startsWith("-")) {
+      if (words[j] === "--") return j + 1;
+      j += VALUE_FLAGS[launcher]?.test(words[j]) ? 2 : 1;
+    }
+    return j;
+  };
+  for (let i = 0; i < names.length; i++) {
+    const launcher = names[i];
+    if (i === 0 && WRAP.test(launcher)) {
+      let j = i + 1;
+      while (j < words.length && (words[j].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[j]))) j += words[j] === "-n" ? 2 : 1;
+      i = j - 1;
+      continue;
+    }
+    if (heavyAt(i)) return true;
+    if (!(launcher in VALUE_FLAGS)) return false;
+    let j = skipFlags(i + 1, launcher);
+    if (/^(npm|pnpm|yarn|bun)$/.test(launcher)) {
+      if (heavyAt(i, words.slice(j))) return true;
+      if (launcher === "bun" && words[j] === "run" && words[j + 1] && /[/.]/.test(words[j + 1])) j = skipFlags(j + 1, launcher);
+      else if (!/^(exec|dlx|x)$/.test(words[j])) return false;
+      else j = skipFlags(j + 1, launcher === "npm" ? "npx" : launcher);
+    } else if (launcher === "deno" && words[j] === "run") j = skipFlags(j + 1, launcher);
+    if (!words[j]) return false;
+    if (/^(node|bun|deno)$/.test(launcher) && words.slice(j + 1).some((w, k) =>
+      /^--provider=ghidra$/i.test(w) || w === "--provider" && /^ghidra$/i.test(words[j + 2 + k]))) return true;
+    i = j - 1;
+  }
+  return false;
+}
+
 export function heavyLockDir() { return path.join(os.homedir(), ".openadhd", "heavy.lock.d"); }
+const FORMAT = 2; // owner records written with a fixed ps locale and time zone
+/** Start time of a pid as printed by ps in a fixed locale and time zone. "" when ps says it is gone, null when ps cannot run. */
 export function procStart(pid) {
-  try { return execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; }
+  try {
+    return execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
+  } catch (e) {
+    return e && e.status === 1 && !String(e.stdout || "").trim() ? "" : null;
+  }
+}
+/** false only when the kernel says the pid does not exist. */
+function pidAlive(pid) {
+  if (!Number.isInteger(Number(pid)) || Number(pid) <= 0) return false;
+  try { process.kill(Number(pid), 0); return true; } catch (e) { return e.code !== "ESRCH"; }
+}
+/**
+ * A recorded process is live unless it is certainly gone: no such pid, or (new records only) two valid start times
+ * that differ. A record whose start could not be read when it was written never loses a live pid.
+ */
+function recordLive(pid, start, format) {
+  if (!pid || !pidAlive(pid)) return false;
+  if (format !== FORMAT) return true; // older record: its start string used another locale/time zone; never reap a live pid
+  if (typeof start !== "string" || !start) return true;
+  const now = procStart(pid);
+  if (now === null || now === "") return true; // cannot check, or ps disagrees with kill(0): treat as live
+  return now === start;
+}
+
+const LOCK_GRACE_MS = 5000;
+const OWNER = "owner.json";
+const OWNER_TMP = ".owner.tmp";
+const attempt = (fn) => { try { return fn(); } catch { return undefined; } };
+function writeOwner(dir, info) {
+  const tmp = path.join(dir, OWNER_TMP);
+  fs.writeFileSync(tmp, JSON.stringify(info));
+  fs.renameSync(tmp, path.join(dir, OWNER));
+}
+function readOwner(dir) {
+  return attempt(() => JSON.parse(fs.readFileSync(path.join(dir, OWNER), "utf8")));
+}
+function removeEmpty(dir) { attempt(() => fs.rmdirSync(dir)); }
+function cleanGeneration(dir) {
+  for (const file of [OWNER, OWNER_TMP]) attempt(() => fs.unlinkSync(path.join(dir, file)));
+  removeEmpty(dir);
+}
+function releaseHeavy(dir, generation) {
+  // Never rename the reusable lock path. A delayed stale reaper can only move
+  // the unique generation it observed, and rmdir cannot remove a new, nonempty lock.
+  const stale = `${dir}.stale-${randomUUID()}`;
+  const source = path.join(dir, generation || OWNER);
+  if (!attempt(() => { fs.renameSync(source, stale); return true; })) return;
+  removeEmpty(dir);
+  if (generation) cleanGeneration(stale);
+  else attempt(() => fs.unlinkSync(stale)); // Legacy metadata uses a different path from every new generation.
+}
+/** Stray entries (.DS_Store, an interrupted .owner.tmp) in a lock without a generation or owner. */
+function clearStray(dir, entries) {
+  for (const name of entries) {
+    if (/^run-[a-f0-9-]{36}$/.test(name) || name === OWNER) continue;
+    const stale = `${dir}.stale-${randomUUID()}`;
+    if (attempt(() => { fs.renameSync(path.join(dir, name), stale); return true; })) attempt(() => fs.rmSync(stale, { recursive: true, force: true }));
+  }
+  removeEmpty(dir);
 }
 export function liveHeavy() {
-  try {
-    const info = JSON.parse(fs.readFileSync(path.join(heavyLockDir(), "owner.json"), "utf8"));
-    if (info.start && procStart(info.pid) === info.start) return info;
-    fs.rmSync(heavyLockDir(), { recursive: true, force: true });
-  } catch {}
+  const dir = heavyLockDir();
+  const entries = attempt(() => fs.readdirSync(dir));
+  if (!entries) return null;
+  const generation = entries.find((name) => /^run-[a-f0-9-]{36}$/.test(name));
+  const location = generation ? path.join(dir, generation) : dir;
+  const info = readOwner(location);
+  if (info?.pid && recordLive(info.pid, info.start, info.format)) return info;
+  if (info?.childPid && recordLive(info.childPid, info.childStart, info.format)) return { ...info, pid: info.childPid };
+  const age = Date.now() - (attempt(() => fs.statSync(location).mtimeMs) ?? Date.now());
+  if (info?.pid || age >= LOCK_GRACE_MS) {
+    if (generation || entries.includes(OWNER)) releaseHeavy(dir, generation);
+    else if (age >= LOCK_GRACE_MS) clearStray(dir, entries);
+  }
   return null;
 }
-export function runningHeavy(selfPid = process.pid) {
+/** The live owner of the heavy lock, or null. */
+export function lockedHeavy() {
   const lock = liveHeavy();
-  if (lock) return { pid: lock.pid, cmd: lock.cmd, at: lock.at };
+  return lock ? { pid: lock.pid, cmd: lock.cmd, at: lock.at } : null;
+}
+/**
+ * The lock owner, or else a process whose command line matches the original heavy patterns. The process scan reads
+ * argv text, so an agent whose prompt mentions a build also matches; it is kept only for the original patterns.
+ * When ps fails or times out, a running job cannot be ruled out: { unavailable: true }.
+ */
+export function runningHeavy(selfPid = process.pid) {
+  const lock = lockedHeavy();
+  if (lock) return lock;
+  let ps;
   try {
-    const ps = execFileSync("ps", ["-Ao", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 << 20 });
-    for (const l of ps.split("\n")) {
-      const m = l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
-      if (!m || Number(m[1]) === selfPid || Number(m[2]) === selfPid) continue;
-      if (/openadhd(\.mjs)?\s+(hook|check)/.test(m[3])) continue;
-      if (HEAVY.some((re) => re.test(m[3]))) return { pid: Number(m[1]), cmd: m[3].slice(0, 120), at: "running" };
-    }
-  } catch {}
+    ps = execFileSync("ps", ["-Ao", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 << 20, timeout: 5000 });
+  } catch {
+    return { pid: 0, cmd: "", at: "unavailable", unavailable: true };
+  }
+  for (const l of ps.split("\n")) {
+    const m = l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
+    if (!m || Number(m[1]) === selfPid || Number(m[2]) === selfPid) continue;
+    if (/openadhd(\.mjs)?\s+(hook|check)/.test(m[3])) continue;
+    if (LEGACY_HEAVY.some((re) => re.test(m[3]))) return { pid: Number(m[1]), cmd: m[3].slice(0, 120), at: "running" };
+  }
   return null;
 }
 
-/** Record PostToolUse execution outcome for adaptive failure-loop & marathon-rot tracking. Never throws. */
-function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
-export function heavyRun(argv, waitSec = 3600) {
+export async function heavyRun(argv, waitSec = 3600) {
   const dir = heavyLockDir();
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   const deadline = Date.now() + waitSec * 1000;
   let told = false;
+  const generation = `run-${randomUUID()}`;
+  const location = path.join(dir, generation);
+  const info = { pid: process.pid, start: procStart(process.pid), format: FORMAT, cmd: argv.join(" "), at: ts() };
   for (;;) {
-    liveHeavy();
-    try { fs.mkdirSync(dir); break; } catch {}
-    if (Date.now() > deadline) { console.error(t("heavyTimeout")); return 75; }
-    if (!told) { const l = liveHeavy(); console.error(t("heavyQueued", { owner: l ? `pid ${l.pid} ${l.cmd}` : "other job" })); told = true; }
-    sleep(3000);
+    const live = liveHeavy();
+    if (!fs.existsSync(dir)) {
+      const staging = fs.mkdtempSync(`${dir}.new-`);
+      const staged = path.join(staging, generation);
+      try {
+        fs.mkdirSync(staged);
+        writeOwner(staged, info);
+        fs.renameSync(staging, dir); // A nonempty destination fails; ownership is published together with metadata.
+        break;
+      } catch (e) {
+        if (e.code !== "ENOTEMPTY" && e.code !== "EEXIST") throw e;
+      } finally {
+        cleanGeneration(staged);
+        removeEmpty(staging);
+      }
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) { console.error(t("heavyTimeout")); return 75; }
+    if (!told) { console.error(t("heavyQueued", { owner: live ? `pid ${live.pid} ${live.cmd}` : "other job" })); told = true; }
+    await sleep(Math.min(remaining, 1000));
   }
-  fs.writeFileSync(path.join(dir, "owner.json"), JSON.stringify({ pid: process.pid, start: procStart(process.pid), cmd: argv.join(" "), at: ts() }));
   try {
-    execFileSync(argv[0], argv.slice(1), { stdio: "inherit" });
-    return 0;
-  } catch (e) {
-    return typeof e.status === "number" ? e.status : 1;
+    const child = spawn(argv[0], argv.slice(1), { stdio: "inherit" });
+    const finished = new Promise((resolve) => {
+      child.once("error", () => resolve(1));
+      child.once("exit", (code) => resolve(code ?? 1));
+    });
+    let status;
+    try {
+      if (child.pid) {
+        writeOwner(location, { ...info, childPid: child.pid, childStart: procStart(child.pid) });
+      }
+    } finally { status = await finished; }
+    return status;
+  } catch {
+    return 1;
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    const current = readOwner(location);
+    if (current?.pid === info.pid && current.start === info.start) releaseHeavy(dir, generation);
   }
 }

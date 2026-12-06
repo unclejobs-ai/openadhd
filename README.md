@@ -111,7 +111,7 @@ Only these are hard blocks. Everything else is a one-line note.
 
 - **Irreversible commands.** Show the target first, then re-run the command ending with `# open-adhd:confirmed <target>`.
 - **Root, home, and paths outside the project.** An agent cannot confirm these. Run them yourself.
-- **A second heavy job.** Wait, or queue it with `open-adhd heavy run -- <cmd>`.
+- **A second heavy job** (or, for the original heavy forms, a process list that could not be read). Wait, or queue it with `open-adhd heavy run -- <cmd>`.
 - **New files outside the active bet during `ship`.**
 
 To turn everything off, set `OPENADHD_OFF=1` or `touch .openadhd/off`. This is meant for a human: agent commands and writes that touch the switch are blocked. Guards fail open: if OpenAdhd itself breaks, your tools keep working.
@@ -120,11 +120,13 @@ To turn everything off, set `OPENADHD_OFF=1` or `touch .openadhd/off`. This is m
 
 The guards are a speed bump against accidents, not a security boundary.
 
-- **They match command text.** Wrapped forms such as `bash -c "rm -rf …"`, a leading `VAR=1`, or a delete done from a script are not caught. Some read-only commands that quote a destructive phrase are blocked by mistake.
+- **They read command text.** Common wrappers (`sudo`, `timeout`, `env`, `xargs`, `find -exec`), `sh -c` and `eval` strings, and text piped into a shell are followed, but only through the options and forms the guard knows. A delete done by a script file or by a program (`shutil.rmtree`, `fs.rmSync`) is not caught. Targets are checked against the repository as written and as the kernel resolves them through the symlinks that exist when the command is read (each `..` applies to the resolved path before it); a path that changes before it runs is not covered, so the repository bound is best effort.
+- **Unclear shell code never loosens a block.** Code outside a plain subset (substitutions, heredocs, variables, wrappers) can never lift a block of the original check, but it is not blocked for being unclear alone. A few forms whose meaning the guard cannot settle are blocked with a message saying so: `sudo -h` followed by another word or run by `xargs` (unless a single `xargs` in a recognized `-I` replacement-only form replaces a string elsewhere)/`parallel`/`find -exec` (help, or a host), BSD `find -f`, an abbreviated value option on `git push`/`git clean`, `sh -n` switched back on, `echo`/`printf` text with character-code escapes (`\x`, `\u`, octal, `\c`) piped into a shell that can run it, a top-level `node`/`python`/`ruby`/`perl` command with no code, script, or provided input (it would read its program from the terminal's stdin; the guard does not read files or inherited stdin), and `<<` inside `(( ))` unless the guard knows the shell is bash or zsh (sh reads a heredoc there). A command that only mentions a destructive phrase can still be blocked.
+- **A marker confirms one command.** `# open-adhd:confirmed <target>` covers only the command it ends, on its own line, and names its targets as words. Globs, brace lists, variables, and deletes behind `xargs`, in `find -exec` operands other than `{}`, or inside `sh -c` or interpreter code ("the target cannot be determined") cannot be confirmed.
 - **The confirmation is a comment.** An agent can write it. It makes the agent stop and look; it does not prove a human approved.
 - **The ship freeze sees file tools only.** A file created from the shell is not blocked.
 - **`openadhd_act` can change state.** Through the MCP server an agent can change the stage, turn the freeze off, or tick a gate. Use your agent's own permission prompts for that tool if you need a human in the loop.
-- **Nothing here is measured yet.** There is no eval for how often the pull note or the guards are right.
+- **Accuracy is not measured.** The guards are tested against fixed lists of commands that must be blocked or must pass, and replayed over recorded agent calls; there is no measured rate of how often the pull note or the guards are right on new input.
 
 For real protection, rely on your agent's permission system and sandbox.
 
