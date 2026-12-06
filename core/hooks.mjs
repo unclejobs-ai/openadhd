@@ -7,7 +7,7 @@ import { findRoot, kpath, isOff, logEvent, updateSession, queueNudge, drainNudge
 import { nowThing } from "./work.mjs";
 import { compass, compassHash } from "./compass.mjs";
 import { looksLikePull } from "./commands.mjs";
-import { recordToolResult, evaluateToolCall, stopReminders, textVerdict } from "./policy.mjs";
+import { recordToolResult, evaluateToolCall, stopReminders, shellCommand } from "./policy.mjs";
 
 // The pre-tool hook answers by this time after the process started (the hook allows 5 s), whatever the check is doing.
 const HOOK_MS = 4000;
@@ -22,6 +22,12 @@ export function readStdin() {
 }
 export function hookResponse(event, payload = {}) {
   const cwd = payload.cwd || process.cwd();
+  // The check looks up the project and the kill switch itself, once.
+  if (event === "PreToolUse") {
+    const v = evaluateToolCall({ tool: payload.tool_name, input: payload.tool_input, cwd, blocksOnly: true });
+    if (v.block) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: v.block } };
+    return null;
+  }
   const root = findRoot(cwd);
   if (isOff(root)) return null;
   if (event === "SessionStart" || event === "UserPromptSubmit") {
@@ -36,11 +42,6 @@ export function hookResponse(event, payload = {}) {
     if (event === "UserPromptSubmit" && seen === h) return pullNote ? { hookSpecificOutput: { hookEventName: event, additionalContext: pullNote } } : null;
     try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, h); } catch {}
     return { hookSpecificOutput: { hookEventName: event, additionalContext: compass(root) + (pullNote ? "\n" + pullNote : "") } };
-  }
-  if (event === "PreToolUse") {
-    const v = evaluateToolCall({ tool: payload.tool_name, input: payload.tool_input, cwd, blocksOnly: true });
-    if (v.block) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: v.block } };
-    return null;
   }
   if (event === "PostToolUse") {
     const v = evaluateToolCall({ tool: payload.tool_name, input: payload.tool_input, cwd });
@@ -58,28 +59,34 @@ export function hookResponse(event, payload = {}) {
   return null;
 }
 
+/** True when a PreToolUse payload carries a shell command; read from the payload alone. */
+const isShellCall = (agy, payload) => !!shellCommand(String((agy ? payload.toolCall?.name : payload.tool_name) ?? ""), (agy ? payload.toolCall?.args : payload.tool_input) || {});
+
+/** The PreToolUse answer when the check fails or throws: a shell call is denied, any other call is allowed. */
+export function preToolFallback(format, payload = {}) {
+  const agy = format === "agy";
+  try { if (!isShellCall(agy, payload)) return agy ? { decision: "allow" } : null; } catch {}
+  const reason = t("guardTimeoutBlock");
+  return agy ? { decision: "deny", reason } : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
+}
+
 /**
- * PreToolUse for the hook command, answered within HOOK_MS. The original text verdict is read first, as before; a
- * shell command it passes is checked (lexing, detection, lock and ps) in a child process, which is killed and not
- * waited for when the time runs out: the call is then denied.
+ * PreToolUse for the hook command, answered within HOOK_MS of the process start. The whole check of a shell call
+ * (project and kill-switch lookup, the original text check, lexing, lock, ps, logging) runs once in a child process,
+ * which is killed and not waited for when the time runs out: the call is then denied, as on any error. Other calls
+ * are answered here.
  */
 export async function boundedPreToolUse(format, payload = {}) {
   const agy = format === "agy";
-  const respond = () => (agy ? hookResponseAgy : hookResponse)("PreToolUse", payload);
-  const tc = agy ? payload.toolCall || {} : { name: payload.tool_name, args: payload.tool_input };
-  const cwd = payload.cwd || (agy && Array.isArray(payload.workspacePaths) && payload.workspacePaths[0]) || process.cwd();
-  if (!textVerdict({ tool: tc.name, input: tc.args || {}, cwd }).shell) return respond();
-  const deny = () => {
-    const reason = t("guardTimeoutBlock");
-    return agy ? { decision: "deny", reason } : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
-  };
+  if (!isShellCall(agy, payload)) return (agy ? hookResponseAgy : hookResponse)("PreToolUse", payload);
+  const deny = () => preToolFallback(format, payload);
   return new Promise((resolve) => {
-    let out = "", done = false;
-    const child = spawn(process.execPath, ["--input-type=module", "-e", CHECK, agy ? "agy" : "claude"], { stdio: ["pipe", "pipe", "ignore"] });
+    let out = "", done = false, child = null;
     const finish = (v) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      if (!child) return resolve(v);
       child.kill("SIGKILL");
       child.unref();
       child.stdin.destroy();
@@ -87,6 +94,11 @@ export async function boundedPreToolUse(format, payload = {}) {
       resolve(v);
     };
     const timer = setTimeout(() => finish(deny()), Math.max(0, HOOK_MS - performance.now()));
+    try {
+      child = spawn(process.execPath, ["--input-type=module", "-e", CHECK, agy ? "agy" : "claude"], { stdio: ["pipe", "pipe", "ignore"] });
+    } catch {
+      return finish(deny());
+    }
     child.once("error", () => finish(deny()));
     child.stdout.on("data", (d) => { out += d; });
     child.once("close", (code) => { try { finish(code === 0 ? JSON.parse(out) : deny()); } catch { finish(deny()); } });
@@ -98,8 +110,14 @@ export async function boundedPreToolUse(format, payload = {}) {
 // ---------- hook protocol: Antigravity (camelCase protojson) ----------
 export function hookResponseAgy(event, payload = {}) {
   const cwd = payload.cwd || (Array.isArray(payload.workspacePaths) && payload.workspacePaths[0]) || process.cwd();
+  if (event === "PreToolUse") {
+    const tc = payload.toolCall || {};
+    const v = evaluateToolCall({ tool: tc.name, input: tc.args || {}, cwd, blocksOnly: true });
+    if (v.block) return { decision: "deny", reason: v.block };
+    return { decision: "allow" };
+  }
   const root = findRoot(cwd);
-  if (isOff(root)) return event === "PreToolUse" ? { decision: "allow" } : {};
+  if (isOff(root)) return {};
 
   if (event === "SessionStart") {
     if (!root) return {};
@@ -136,12 +154,6 @@ export function hookResponseAgy(event, payload = {}) {
     for (const n of nudges) msgs.push(n);
     if (!msgs.length) return {};
     return { injectSteps: [{ systemMessage: { systemMessage: msgs.join("\n") } }] };
-  }
-  if (event === "PreToolUse") {
-    const tc = payload.toolCall || {};
-    const v = evaluateToolCall({ tool: tc.name, input: tc.args || {}, cwd, blocksOnly: true });
-    if (v.block) return { decision: "deny", reason: v.block };
-    return { decision: "allow" };
   }
   if (event === "PostToolUse") {
     // AGY PostToolUse only supports overwriteResult (replaces stdout), so never overwrite normal output.

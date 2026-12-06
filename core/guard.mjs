@@ -123,21 +123,26 @@ const FIND_ONE = /^-(name|iname|path|ipath|wholename|iwholename|regex|iregex|lna
 /**
  * Where the start paths of `find` begin, after its leading options (and `--`). Returns { at, paths, attached }:
  * paths are the word indexes of start paths named by BSD `-f <path>` (also bundled, `-Lf <path>`); attached is true
- * when a path is written in the option word itself (`-f~`, `-Lf~`), which the guard does not read.
+ * when a path is written in the option word itself (`-f~`, `-Lf~`), which the guard does not read. A GNU primary
+ * that BSD find would read that way (`-false`, `-fstype`, `-files0-from`, `-fprint`, …) starts the expression and
+ * sets `gnu`.
  */
 function findStart(values, i) {
   const paths = [];
-  let attached = false;
+  let attached = false, gnu = false;
   while (i < values.length) {
     const v = values[i];
     if (v === "--") { i++; break; }
     if (/^-[HLPEXsxd]*f$/.test(v)) { paths.push(i + 1); i += 2; continue; }
-    if (/^-[HLPEXsxd]*f/.test(v)) { attached = true; i++; continue; }
+    if (/^-[HLPEXsxd]*f/.test(v)) {
+      if (FIND_PRIMARY.test(v) || FIND_ONE.test(v)) { gnu = true; break; }
+      attached = true; i++; continue;
+    }
     if (/^-[HLPEXsxd]+$/.test(v) || /^-O\d*$/.test(v)) { i++; continue; }
     if (v === "-D") { i += 2; continue; }
     break;
   }
-  return { at: i, paths, attached };
+  return { at: i, paths, attached, gnu };
 }
 // find primaries and operators that take no value.
 const FIND_PRIMARY = /^(-(delete|print|print0|prune|quit|ls|exec|execdir|ok|okdir|empty|depth|d|not|o|a|or|and|true|false|xdev|x|mount|follow|nouser|nogroup|readable|writable|executable|noleaf|daystart|ignore_readdir_race|noignore_readdir_race|maxdepth|mindepth)|\(|!)$/;
@@ -789,6 +794,8 @@ class Detector {
       }
     }
     if (!destructive) return;
+    // BSD find reads `-false`, `-files0-from` … as `-f <path>`, and -files0-from reads its start paths from a file.
+    if (start.gnu) hit("unknown", "find " + values[start.at] + " (a start path BSD find reads, or paths from a file)");
     // No start path: find uses ".", but only when every word before the expression was understood.
     if (!roots.length) {
       if (!FIND_PRIMARY.test(values[ex.at] || "") && !FIND_ONE.test(values[ex.at] || "")) hit("unknown", "find: start path unclear (" + String(values[ex.at]).slice(0, 40) + ")");

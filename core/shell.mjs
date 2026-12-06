@@ -124,7 +124,7 @@ class Reader {
       if (i === at) { i++; continue; }
       if (cases && w.raw === "esac" && !cur.words.length && (pattern || !cur.header)) { cases--; pattern = false; cur.header = ""; continue; }
       // `[[ … ]]` is a conditional expression: its operands are not a command (their substitutions are still read).
-      if (w.raw === "[[" && !cur.words.length && !cur.header) {
+      if (w.raw === "[[" && !cur.header && leaderOnly(cur.words)) {
         const e = this.conditional(i, cur);
         if (e > 0) { this.unknown = true; i = e; continue; }
       }
@@ -149,7 +149,9 @@ class Reader {
     let depth = 0;
     while (i < n) {
       const c = s[i];
-      if (c === " " || c === "\t" || c === "\n") { i++; continue; }
+      if (c === "\n") { i++; continue; }
+      const b = blank(s, i);
+      if (b > i) { i = b; continue; }
       if ((c === "<" || c === ">") && s[i + 1] === "(") {
         const w = word();
         const at = i;
@@ -176,8 +178,7 @@ class Reader {
         words.push(w);
         continue;
       }
-      let j = i;
-      while (s[j] === " " || s[j] === "\t") j++;
+      const j = blank(s, i);
       if (j < n && !"\n;&|)#<>".includes(s[j]) && !REDIRECT.test(s.slice(j, j + 8))) return -1;
       cur.header = "[[";
       cur.words.push(...words);
@@ -382,6 +383,12 @@ export function afterLeaders(v) {
     if (/^(!|command|builtin|nohup)$/.test(v[k] || "")) { k++; continue; }
     return k;
   }
+}
+
+/** Index after the spaces, tabs and line continuations (backslash-newline) the reader skips between words from i. */
+function blank(s, i) {
+  while (s[i] === " " || s[i] === "\t" || (s[i] === "\\" && s[i + 1] === "\n")) i += s[i] === "\\" ? 2 : 1;
+  return i;
 }
 
 /** True when the words so far are only leaders (see afterLeaders) or `coproc [NAME]`, so a compound command may follow. */

@@ -355,6 +355,8 @@ test("unclear wrapper, interpreter, find and shell options block instead of gues
     "echo \"require('child_process').execSync('rm -rf ~')\" | node --some-new-flag app.js", "node", "python3 -", "bash -n -c 'set +n; rm -rf ~'", "bash -n +n -c 'echo hi'",
     "(( 1 << 2 ))", "time printf '\\x72m -rf ~' | bash", "coproc job { rm -rf ~; }",
     "command echo -e '\\x72m -rf ~' | sh",
+    // GNU primaries BSD find reads as `-f <path>`, and start paths read from a file: a delete over them is unclear.
+    "find -false -delete # open-adhd:confirmed .", "find -files0-from paths.nul -delete # open-adhd:confirmed .", "find -fstype x ~ -delete # open-adhd:confirmed .",
   ]) assert.ok(bash(command).block, command);
   for (const command of [
     "sudo -u root ls", "find -f . -print", "ssh host 'python3 -' < job.py", "sudo -hhost ls", "sudo -udeploy ls", "node --no-warnings app.js", "node --some-new-flag app.js",
@@ -362,6 +364,7 @@ test("unclear wrapper, interpreter, find and shell options block instead of gues
     "python3 -V", "python3 -m pytest -q", "python3 script.py", "python3 < script.py", "echo 'print(1)' | python3",
     "node --test-reporter spec --test", "bash -n script.sh", "bash -n -c 'rm -rf ~'", "(( n += 1 ))", "time (( n += 1 ))",
     "echo ls | sh", "printf '%s\\n' ls | sh", "sudo -h", "true; : ok", "[ -f x ] && echo yes", "find . -name '*.log' -delete # open-adhd:confirmed .",
+    "find -files0-from paths.nul -maxdepth 0 -print", "find -false -print", "find -fstype nfs -print", "find -fls out.txt -name x",
   ]) assert.deepEqual(bash(command), {}, command);
 });
 
@@ -799,6 +802,30 @@ test("the hook answers before 5 s when reading the lock stalls, and denies the c
   assert.ok(ms < 2000, `took ${ms} ms`);
 });
 
+test("the hook answers before 5 s when finding the project stalls, and denies a call the original check blocks", (t) => {
+  clearLock();
+  t.after(clearLock);
+  // Every lookup of a project state file stalls, in the hook process and in anything it starts.
+  for (const stall of [1800, 5300]) {
+    const preload = path.join(HOME, `slow-root-${stall}.mjs`);
+    fs.writeFileSync(preload, `import fs from "node:fs";
+      const exists = fs.existsSync;
+      fs.existsSync = function (p, ...rest) {
+        if (String(p).endsWith("state.json")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${stall});
+        return exists.call(this, p, ...rest);
+      };`);
+    const env = { ...process.env, NODE_OPTIONS: `--import=${preload}` };
+    const { out, ms } = hook("git reset --hard", env);
+    assert.match(out, /"permissionDecision":"deny"/, String(stall));
+    assert.ok(ms < 4500, `${stall}: took ${ms} ms`);
+  }
+  // When the check itself fails, a shell call is denied and any other call is allowed.
+  assert.match(JSON.stringify(k.preToolFallback("claude", { tool_name: "Bash", tool_input: { command: "ls" } })), /"permissionDecision":"deny"/);
+  assert.equal(k.preToolFallback("agy", { toolCall: { name: "run_command", args: { CommandLine: "ls" } } }).decision, "deny");
+  assert.equal(k.preToolFallback("claude", { tool_name: "Write", tool_input: { file_path: "a", content: "" } }), null);
+  assert.deepEqual(k.preToolFallback("agy", { toolCall: { name: "write_to_file", args: {} } }), { decision: "allow" });
+});
+
 test("the hook answers ordinary calls as before", () => {
   clearLock();
   assert.equal(hook("git status").out, "");
@@ -821,12 +848,15 @@ test("sh -c reads only the command string as code; the words after it are data",
 
 test("[[ ]] operands are not a command; substitutions in it and commands around it are still checked", () => {
   for (const command of [`[[ "$PWD" == "$HOME" ]]`, `dir=/; [[ "$dir" == / ]] && printf '%s\\n' root`, `if [[ -d src && -n $x ]]; then echo hi; fi`,
-    `[[ $x =~ ^(a|b)$ ]] && echo ok`, `! [[ -e "$HOME/x" ]] || echo found`]) {
+    `[[ $x =~ ^(a|b)$ ]] && echo ok`, `! [[ -e "$HOME/x" ]] || echo found`, `[[ "$PWD" == "$HOME" ]] \\\n&& printf ok`,
+    `if [[ "$PWD" == "$HOME" ]] \\\n&& true; then printf ok; fi`, `[[ -n x \\\n&& "$PWD" == "$HOME" ]]`, `time [[ "$PWD" == "$HOME" ]]`,
+    `time -p [[ "$PWD" == "$HOME" ]] && echo ok`, `command [[ "$PWD" == "$HOME" ]]`]) {
     assert.deepEqual(bash(command), {}, command);
   }
   // Process substitutions run, and so do substitutions in quoted arithmetic operands or -v names (evaluated again).
   for (const command of [`[[ -n x ]] && rm -rf ~`, `[[ -n $(rm -rf ~) ]]`, `[[ -n x ]] || git push --force origin main`, `[[ x ) rm -rf ~ ]]`,
-    `[[ -f a ]] | rm -rf /`, `[[ -e <(git push --rep=origin) ]]`, `[[ 'a[$(git push --rep=origin)]' -eq 0 ]]`, "[[ -v 'a[`git push --rep=origin`]' ]]"]) {
+    `[[ -f a ]] | rm -rf /`, `[[ -e <(git push --rep=origin) ]]`, `[[ -n x ]] \\\n&& rm -rf ~`, `[[ -n x ]] \\\nrm -rf ~`,
+    `time [[ -n $(rm -rf ~) ]]`, `time [[ -n x ]] \\\n|| git push --force origin main`, `[[ 'a[$(git push --rep=origin)]' -eq 0 ]]`, "[[ -v 'a[`git push --rep=origin`]' ]]"]) {
     assert.ok(bash(command).block, command);
   }
 });

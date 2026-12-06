@@ -8,7 +8,7 @@ import { check, gate, gateTick, stageNext } from "./check.mjs";
 import { compass, statusSnapshot } from "./compass.mjs";
 import { gitRoot } from "./commands.mjs";
 import { heavyRun } from "./heavy.mjs";
-import { readStdin, hookResponse, hookResponseAgy, boundedPreToolUse } from "./hooks.mjs";
+import { readStdin, hookResponse, hookResponseAgy, boundedPreToolUse, preToolFallback } from "./hooks.mjs";
 
 function flag(args, name, def = undefined) {
   const i = args.indexOf("--" + name);
@@ -214,7 +214,10 @@ export function main(argv = process.argv.slice(2)) {
         const format = str(flag(args, "format", "claude")).toLowerCase();
         const event = args.shift();
         const write = (out) => { if (out) process.stdout.write(JSON.stringify(out)); return 0; };
-        if (event === "PreToolUse") return boundedPreToolUse(format, readStdin()).then(write, () => write(format === "agy" ? { decision: "allow" } : null));
+        if (event === "PreToolUse") {
+          const payload = readStdin();
+          return boundedPreToolUse(format, payload).then(write, () => write(preToolFallback(format, payload)));
+        }
         let out = null;
         try {
           out = format === "agy" ? hookResponseAgy(event, readStdin()) : hookResponse(event, readStdin());
