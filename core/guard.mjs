@@ -45,9 +45,13 @@ const range = (from, to) => Array.from({ length: Math.max(0, to - from) }, (_, k
  * The first letter of a short-option bundle that takes a value: { ch, rest }, where rest is the value written in the
  * same word ("" when the value is the next word). null when no letter of the bundle takes a value.
  */
-function shortValue(v, letters) {
+function shortValue(v, letters, optional = {}) {
   if (!/^-[^-]/.test(v)) return null;
-  for (let j = 1; j < v.length; j++) if (letters.includes(v[j])) return { ch: v[j], rest: v.slice(j + 1) };
+  for (let j = 1; j < v.length; j++) {
+    if (letters.includes(v[j])) return { ch: v[j], rest: v.slice(j + 1) };
+    // A letter with an optional value (`-0777`, `-W0`) takes only what its pattern matches; the bundle goes on.
+    if (optional[v[j]]) j += optional[v[j]].exec(v.slice(j + 1))[0].length;
+  }
   return null;
 }
 /**
@@ -321,7 +325,7 @@ class Detector {
       // In plainly read input, a command word with a leading "-" or a trailing ":" is pasted text, not a program.
       const w0 = c.words[0];
       if (!lx.unknown && depth === 0 && w0 && !w0.quoted && /^-.|.:$/.test(w0.value)) hit("unknown", "not a command: " + w0.value.slice(0, 40));
-      const nested = { ...env, nested: true };
+      const nested = { ...env, nested: true, xargs: false };
       for (const w of [...c.words, ...c.assigns, ...c.strings, ...c.redirs.map((r) => r.target).filter(Boolean)]) for (const sub of w.subs) this.walk(sub, nested, depth + 1);
       for (const sub of c.subs) this.walk(sub, nested, depth + 1);
       this.simple(c, env, depth);
@@ -334,7 +338,8 @@ class Detector {
     if (c.shift && env.dialect !== "bash" && env.dialect !== "zsh") hit("unknown", "<< inside (( )), which sh reads as a heredoc");
     if (c.header || !c.words.length) return;
     const hasStdin = () => !!(c.pipeIn || c.docs.length || c.strings.length || c.redirs.some((r) => /^<[&>]?$/.test(r.op) && (!r.fd || r.fd === "0")));
-    this.run(c.words, c, env, { marker: c.marker, xargs: false, depth, stdin: () => this.stdin(c, depth), hasStdin });
+    // Words that xargs or parallel add go to the command an `env -S`, watch or ssh payload names.
+    this.run(c.words, c, env, { marker: c.marker, xargs: !!env.xargs, depth, stdin: () => this.stdin(c, depth), hasStdin });
   }
 
   /** stdin text of a command: heredoc bodies, here-strings, and what the command before the pipe prints. */
@@ -367,7 +372,7 @@ class Detector {
    * Code another shell runs. Its dialect is unknown ("") unless the caller knows it: `bash -c`/`zsh -c` name their
    * own, and eval, trap and source run in the current shell.
    */
-  payload(text, env, depth, dialect = "") { scanCode(text); this.walk(text, { ...env, nested: true, dialect }, depth + 1); }
+  payload(text, env, depth, dialect = "", xargs = false) { scanCode(text); this.walk(text, { ...env, nested: true, dialect, xargs }, depth + 1); }
 
   /** Follow wrappers to the command that really runs, then check it. */
   run(words, c, env, o) {
@@ -443,7 +448,7 @@ class Detector {
             if (sv?.ch === "S" || /^--split-string(=|$)/.test(v)) {
               const first = sv ? sv.rest || words[k + 1]?.value || "" : v.includes("=") ? v.slice(v.indexOf("=") + 1) : words[k + 1]?.value || "";
               const from = (sv ? !sv.rest : !v.includes("=")) ? k + 2 : k + 1;
-              return this.payload([first, ...words.slice(from).map((x) => x.value)].join(" "), env, o.depth);
+              return this.payload([first, ...words.slice(from).map((x) => x.value)].join(" "), env, o.depth, "", o.xargs);
             }
             if (sv) { k += sv.rest ? 1 : 2; continue; }
             if (/^--(unset|chdir)$/.test(v)) { k += 2; continue; }
@@ -455,7 +460,7 @@ class Detector {
           i = k;
           continue;
         }
-        case "watch": return this.payload(words.slice(skip("ndgq", ["interval", "differences"])).map((x) => x.value).join(" "), env, o.depth);
+        case "watch": return this.payload(words.slice(skip("ndgq", ["interval", "differences"])).map((x) => x.value).join(" "), env, o.depth, "", o.xargs);
         case "parallel": { const k = words.findIndex((x) => /^:::+$/.test(x.value)); return this.run(words.slice(i + 1, k < 0 ? words.length : k), c, env, { ...o, xargs: true }); }
         case "xargs": return this.run(words.slice(xargsCommand(words, i + 1)), c, env, { ...o, xargs: true });
         case "eval": return this.payload(args.map((x) => x.value).join(" "), env, o.depth, env.dialect);
@@ -488,7 +493,7 @@ class Detector {
           const k = skip("BbcDEeFIiJLlmOopQRSWw");
           const remote = words.slice(k + 1).map((x) => x.value).join(" ");
           // The remote command also reads this command's stdin (for example a local heredoc fed to a remote psql).
-          if (remote) { this.payload(remote, env, o.depth); this.run(lex(remote, true).cmds[0]?.words || [], c, env, { ...o, marker: "" }); }
+          if (remote) { this.payload(remote, env, o.depth, "", o.xargs); this.run(lex(remote, true).cmds[0]?.words || [], c, env, { ...o, marker: "" }); }
           return;
         }
         case "open-adhd": case "openadhd": case "openadhd.mjs": {
@@ -588,7 +593,9 @@ class Detector {
     while (i < args.length) {
       const v = args[i].value;
       if (v === "--" || v === "-") { i++; break; }
-      if (/^[-+][a-zA-Z]+$/.test(v)) {
+      // zsh: a long option name may follow `--` or `+-` (unset), and an attached -o/+o name may hold "_" or "-".
+      if (name === "zsh" && /^[-+]-./.test(v)) { option(v.slice(2), v[0]); i++; continue; }
+      if (/^[-+][a-zA-Z]+$/.test(v) || (name === "zsh" && /^[-+][a-zA-Z]*o[\w-]+$/.test(v))) {
         let names = 0;
         for (let j = 1; j < v.length; j++) {
           const ch = v[j];
@@ -603,7 +610,6 @@ class Detector {
         continue;
       }
       if (v.startsWith("--")) {
-        if (name === "zsh") option(v.slice(2), "-"); // zsh long options are option names: --exec, --no-exec
         i += /^--(rcfile|init-file)$/.test(v) ? 2 : 1;
         continue;
       }
@@ -687,18 +693,17 @@ class Detector {
       if ((o.aliasDepth || 0) > 3) hit("unknown", "git alias");
       return this.git([...(lex(alias, true).cmds[0]?.words || []), ...rest], c, env, { ...o, aliasDepth: (o.aliasDepth || 0) + 1 });
     }
-    // A file written by --output (also abbreviated) must name a literal path, and never the kill switch.
+    // A file written by --output (also abbreviated) must name a literal path, and never the kill switch. Subcommands
+    // known to have no --output are not read; any other (an alias from a config file too) is.
     const searchValue = GIT_SEARCH_SUBS.test(sub || "") ? GIT_SEARCH_VALUE : /$^/;
-    let bound = false;
-    for (let k = 0; k < rest.length && rest[k].value !== "--"; k++) {
+    if (!GIT_NO_OUTPUT.test(sub || "")) for (let k = 0; k < rest.length && rest[k].value !== "--"; k++) {
       const v = rest[k].value;
-      // A search value such as `--grep '--output'` is text: it need not name a literal path, but never the kill switch.
-      const value = bound;
-      bound = !value && searchValue.test(v) && !(sub === "shortlog" && v === "--committer");
+      // A search value such as `--grep '--output'` is text, never an option.
+      if (searchValue.test(v) && !(sub === "shortlog" && v === "--committer")) { k++; continue; }
       if (!longOption(v, "output", 3)) continue;
       const out = v.includes("=") ? { ...rest[k], value: v.slice(v.indexOf("=") + 1) } : rest[k + 1];
-      if (!value && (!out || !out.value || out.dyn)) hit("unknown", "git --output");
-      if (out && offPath(out.value)) hit("killswitch");
+      if (!out || !out.value || out.dyn) hit("unknown", "git --output");
+      if (offPath(out.value)) hit("killswitch");
     }
     const { flags, plain, help, abbreviated } = gitOptions(sub, rest);
     if (help) return;
@@ -772,6 +777,9 @@ class Detector {
 // --committer.
 const GIT_SEARCH_SUBS = /^(log|show|diff|diff-tree|diff-index|diff-files|format-patch|whatchanged|rev-list|shortlog)$/;
 const GIT_SEARCH_VALUE = /^(-[SG]|--(grep|author|committer))$/;
+// Subcommands that reject --output, checked against git (revert, cherry-pick, bundle, archive and the log and diff
+// families accept it).
+const GIT_NO_OUTPUT = /^(grep|branch|tag|for-each-ref|status|ls-files|ls-tree|cat-file|show-ref|rev-parse|describe|blame|cherry|config|notes|remote|worktree|count-objects|commit|merge|add|checkout|switch|restore|apply|am)$/;
 // Options of git subcommands that take a required value: short letters (attached or the next word) and long names.
 const GIT_SUB_VALUE = {
   push: ["o", ["push-option", "repo", "receive-pack", "exec"]],
@@ -815,7 +823,8 @@ const CODE_VALUE = {
   node: ["rC", ["require", "import", "loader", "experimental-loader", "input-type", "env-file", "conditions", "title", "watch-path", "env-file-if-exists",
     "dns-result-order", "redirect-warnings", "test-reporter", "test-reporter-destination", "test-name-pattern", "test-skip-pattern", "test-concurrency", "test-timeout", "test-shard"]],
   bun: ["rc", ["preload", "cwd", "env-file", "config"]],
-  python: ["WXQm", ["check-hash-based-pycs"]], ruby: ["rICE", []], perl: ["IMm", []], php: ["cdz", []], lua: ["l", []], osascript: ["ls", []],
+  python: ["WXQm", ["check-hash-based-pycs"]],
+  ruby: ["rICE", ["encoding", "external-encoding", "internal-encoding", "disable", "enable", "backtrace-limit", "crash-report", "dump", "parser"]], perl: ["IMm", []], php: ["cdz", []], lua: ["l", []], osascript: ["ls", []],
 };
 // Interpreters whose option list the guard reads: options after which nothing is read as a program, and long
 // options known to take no value. Any other long option is read both ways (flag, or taking the next word).
@@ -828,7 +837,13 @@ const CODE_STRICT = {
 };
 // Inline-code letters of python/ruby/perl, and the letters before which a bundle ends because they take the rest
 // of the word (or the next word) as their value: `-c'code'` is code, `-Mmodule` and `-i.bak` are not.
-const INLINE = { python: ["c", "WXQm"], ruby: ["e", "rICEF0xWKTi"], perl: ["eE", "IMm0CidDFxV"] };
+const INLINE = { python: ["c", "WXQm"], ruby: ["e", "rICEFxi"], perl: ["eE", "IMmCDFxi"] };
+// Letters with an optional value that the bundle continues after (checked against ruby and perl): `-W0e`, `-0777e`,
+// `-l012e`, `-Kue`, `-dte` and `-Ve` all run the -e code; `-W:name`, `-d:Mod` and `-V:name` take the rest of the word.
+const OPTIONAL = {
+  ruby: { 0: /^[0-7]*/, W: /^(:.*|[0-7]?)/, T: /^\d*/, K: /^.?/ },
+  perl: { 0: /^(x[0-9a-fA-F]*|[0-7]*)/, l: /^[0-7]*/, d: /^t?([:=].*)?/, V: /^(:.*)?/ },
+};
 // A python program that only prints string literals (`print("rm -rf")`): it names a command without running one.
 const PY_STRING = String.raw`(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')`;
 const PY_PRINT = String.raw`print\(\s*(?:${PY_STRING}(?:\s*,\s*${PY_STRING})*\s*)?\)`;
@@ -888,7 +903,7 @@ function codeOf(name, values, o) {
     if (INLINE[key]) {
       // python, ruby and perl read options up to the script path; python also stops at its -c code and at -m.
       if (!isOpt(v)) break;
-      const sv = shortValue(v, INLINE[key].join(""));
+      const sv = shortValue(v, INLINE[key].join(""), OPTIONAL[key]);
       if (sv && INLINE[key][0].includes(sv.ch)) {
         if (sv.rest || k + 1 < values.length) code.push(sv.rest || values[++k]);
         if (key === "python") break;

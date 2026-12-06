@@ -121,16 +121,38 @@ test("literal-only python prints and program arguments from the sixth review rou
 test("sixth review round: the same reading holds for nearby spellings", () => {
   for (const command of [
     "python3 -c 'print(\"rm -rf ~\", \"x\"); print(\"git reset --hard\")'", "python3 cli.py -c'rm -r cache'", "python3 -m pytest -c 'rm -rf x'",
-    "git log -1 --grep '--output'", "git log -S '--output' -1", "sudo -h", "zsh -n -o noexec -c 'rm -rf ~'", "zsh -n --no-exec -c 'rm -rf ~'",
+    "git log -1 --grep '--output'", "git log -S '--output' -1", "git log --grep '--output=.openadhd/./off'", "sudo -h", "zsh -n -o noexec -c 'rm -rf ~'", "zsh -n --no-exec -c 'rm -rf ~'",
     "bash -c 'eval \"(( 1 << 2 ))\"'", "time ! printf 'ok\\n' | sh",
   ]) assert.deepEqual(bash(command), {}, command);
   for (const command of [
     "python3 -c 'print(\"rm -rf ~\")' | sh", "python3 -c 'print(\"x\"); import os; os.system(\"rm -rf ~\")'",
     "python3 -c 'print(\"x\") or exec(\"rm -rf\")'", "python3 -W ignore -c 'import os; os.system(\"rm -rf ~\")'",
     "ruby -e 'p 1' -e 'system(\"rm -rf ~\")'", "echo x | ruby -F -e'system(\"rm -rf ~\")'", "perl -I lib -e 'system(\"rm -rf ~\")'",
-    "git log -S x --output .openadhd/./off", "git shortlog --committer --output .openadhd/./off", "git log --grep '--output=.openadhd/./off'",
+    "git log -S x --output .openadhd/./off", "git shortlog --committer --output .openadhd/./off",
     "zsh -O -c 'rm -rf ~'", "find . -exec sudo -h \\;", "nohup printf '\\x72m -rf ~' | sh",
     "bash -c 'sh -c \"(( 1 << 2 ))\"'", "bash -c 'script -c \"(( 1 << 2 ))\"'",
+  ]) assert.ok(bash(command).block, command);
+});
+
+test("every gap from the seventh review round is blocked", () => {
+  for (const command of cases.mustBlockReview3e) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("git search and format values from the seventh review round pass", () => {
+  for (const command of cases.mustPassReview3e) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("seventh review round: the same reading holds for nearby spellings", () => {
+  for (const command of [
+    "ruby -W:deprecated -e 'p 1'", "perl -V:cc", "perl -d:NYTProf script.pl", "perl -0777 -ne 'print' f.txt", "ruby -Ku -e 'p 1'",
+    "perl -pi -e 's/a/b/' f.txt", "ruby --encoding UTF-8 script.rb", "zsh -oerr_exit -c 'echo hi'", "zsh -n -o_no_exec -c 'rm -rf ~'",
+    "git commit -m '--output'", "env -S 'sudo -h'", "xargs env -S 'ls -la'",
+  ]) assert.deepEqual(bash(command), {}, command);
+  for (const command of [
+    "ruby --crash-report x -e 'system(\"rm -r ~\")'", "ruby -Kue 'system(\"rm -r ~\")'", "perl -dte 'system(\"rm -r ~\")'",
+    "perl -0x1fpE 'system(\"rm -r ~\")'", "zsh -n --e-x-e-c -c 'rm -rf ~'", "zsh -n -oe-x-e-c -c 'rm -rf ~'",
+    "git revert --output=.openadhd/./off HEAD", "git archive --output=.openadhd/./off HEAD", "git lg --output .openadhd/./off",
+    "git log -S '--output' --output .openadhd/./off", "git log --output", "xargs watch sudo -h", "printf 'a\\n' | xargs ssh host sudo -h",
   ]) assert.ok(bash(command).block, command);
 });
 

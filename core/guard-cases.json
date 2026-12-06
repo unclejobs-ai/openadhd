@@ -371,5 +371,41 @@
  "mustPassReview3d": [
   "python3 -c'print(\"rm -rf\")'",
   "python3 -c 'import sys; print(sys.argv[1:])' -c'rm -r cache'"
+ ],
+ "mustBlockReview3e": [
+  "ruby --encoding UTF-8 -e 'system(\"rm -r ~\")'",
+  "ruby --external-encoding UTF-8 -e 'system(\"rm -r ~\")'",
+  "ruby --internal-encoding UTF-8 -e 'system(\"rm -r ~\")'",
+  "ruby --disable gems -e 'system(\"rm -r ~\")'",
+  "ruby --enable gems -e 'system(\"rm -r ~\")'",
+  "ruby --backtrace-limit 5 -e 'system(\"rm -r ~\")'",
+  "ruby --parser prism -e 'system(\"rm -r ~\")'",
+  "ruby -We 'system(\"rm -r ~\")'",
+  "ruby -W0e 'system(\"rm -r ~\")'",
+  "ruby -0e 'system(\"rm -r ~\")'",
+  "ruby -0777e 'system(\"rm -r ~\")'",
+  "perl -Ve 'system(\"rm -r ~\")'",
+  "PERLDB_OPTS=NonStop perl -de 'system(\"rm -r ~\")'",
+  "perl -0e 'system(\"rm -r ~\")'",
+  "perl -0777e 'system(\"rm -r ~\")'",
+  "perl -l012e 'system(\"rm -r ~\")'",
+  "zsh -n -o_exec -c 'rm -rf ~'",
+  "zsh -n +oNO_EXEC -c 'rm -rf ~'",
+  "zsh -n +ono_exec -c 'rm -rf ~'",
+  "zsh -n -oe_x_e_c -c 'rm -rf ~'",
+  "zsh -oerr_exit -c 'rm -rf ~'",
+  "zsh -n +-noexec -c 'rm -rf ~'",
+  "zsh -n +-NO_EXEC -c 'rm -rf ~'",
+  "printf 'host\\nrm\\n-rf\\n~\\n' | xargs env -S 'sudo -h'",
+  "parallel env -S 'sudo -h' ::: host rm -rf ~"
+ ],
+ "mustPassReview3e": [
+  "git grep -e '--output'",
+  "git grep -e '--output='",
+  "git grep -e '--out'",
+  "git grep -c -e '--output'",
+  "git branch --list --format '--output'",
+  "git tag --list --format '--output'",
+  "git log -1 --grep '--output=.openadhd/./off'"
  ]
 }
