@@ -6,9 +6,33 @@ import { t } from "./i18n.mjs";
 import { normalizeCommandSig } from "./patterns.mjs";
 import { STAGES, findRoot, load, isOff, ts, git, lines, logEvent, updateSession, warnedRecently } from "./state.mjs";
 import { nowThing, daysSinceDemo } from "./work.mjs";
-import { SHELL_TOOLS, WRITE_TOOLS, PATCH_TOOLS, DESTRUCTIVE, INSTALL_CMD, KILL_SWITCH_TOUCH, segments, expandHome, forbiddenTarget, commandOf, writeTargets } from "./commands.mjs";
+import { SHELL_TOOLS, WRITE_TOOLS, PATCH_TOOLS, INSTALL_CMD, segments, expandHome, commandOf, writeTargets } from "./commands.mjs";
 import { insideBets, ALWAYS_OK } from "./scope.mjs";
-import { HEAVY, runningHeavy } from "./heavy.mjs";
+import { LEGACY_HEAVY, isHeavyCommand, runningHeavy } from "./heavy.mjs";
+import { legacyCheck, allowlisted, detect, commandWords } from "./guard.mjs";
+
+const READ_ONLY_HEAD = /^\s*(sudo\s+)?(grep|rg|pgrep|pkill|ps|ls|cat|echo|printf|head|tail|sed|awk|which|man|wc|less|kill)\b/;
+
+/**
+ * Shell guard verdict: the original text check first (only an allowlist rule can lift its block), then the new
+ * detections. Returns null or { rule, what, target }.
+ */
+function shellBlock(cmd, cwd, root) {
+  const legacy = legacyCheck(cmd, cwd, root);
+  try {
+    if (legacy && !allowlisted(cmd, cwd, root)) return legacy;
+    return detect(cmd, cwd, root) || null;
+  } catch (e) {
+    if (legacy) return legacy;
+    throw e;
+  }
+}
+function blockText(v) {
+  if (v.rule === "killswitch") return t("killSwitchBlock");
+  if (v.rule === "forbidden-delete") return t("forbiddenDeleteBlock", { target: v.target });
+  if (v.rule === "unknown") return t("unknownTargetBlock", { what: v.what });
+  return t("irreversibleBlock", { what: v.what, target: v.target || "<target>" });
+}
 
 export function recordToolResult({ tool = "", input = {}, error = "", cwd = process.cwd() } = {}) {
   try {
@@ -54,31 +78,15 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd(), b
     const isPatch = PATCH_TOOLS.test(tName);
     const cmd = !isPatch && (SHELL_TOOLS.test(tName) || !WRITE_TOOLS.test(tName)) ? commandOf(input) : "";
     if (cmd) {
-      if (KILL_SWITCH_TOUCH.test(cmd)) {
-        logEvent(root, { rule: "killswitch", tool: tName });
-        return { block: t("killSwitchBlock") };
+      const verdict = shellBlock(cmd, cwd, root);
+      if (verdict) {
+        const rule = verdict.rule === "unknown" ? "irreversible" : verdict.rule;
+        logEvent(root, rule === "killswitch" ? { rule, tool: tName } : rule === "forbidden-delete" ? { rule, target: verdict.target } : { rule, what: verdict.what });
+        return { block: blockText(verdict) };
       }
-      const { confirmed, parts } = segments(cmd);
-      for (const seg of parts) {
-        const hit = DESTRUCTIVE.map((d) => ({ d, m: seg.match(d.re) })).find((x) => x.m);
-        if (!hit) continue;
-        const target = (hit.d.target(hit.m) || "").trim();
-        if (/^rm|find/.test(hit.d.what) || hit.d.what === "xargs rm") {
-          const bad = target ? forbiddenTarget(target, cwd, root, hit.d.what === "find -delete") : "";
-          if (bad) {
-            logEvent(root, { rule: "forbidden-delete", target: bad });
-            return { block: t("forbiddenDeleteBlock", { target: bad }) };
-          }
-        }
-        const ok = confirmed && (target ? target.split(/\s+/).filter((x) => x && !x.startsWith("-")).every((x) => confirmed.includes(x.replace(/^["']|["']$/g, ""))) : confirmed.length >= 3);
-        if (!ok) {
-          logEvent(root, { rule: "irreversible", what: hit.d.what });
-          return { block: t("irreversibleBlock", { what: hit.d.what, target: target || "<target>" }) };
-        }
-      }
-      const READ_ONLY_HEAD = /^\s*(sudo\s+)?(grep|rg|pgrep|pkill|ps|ls|cat|echo|printf|head|tail|sed|awk|which|man|wc|less|kill)\b/;
-      const heavySeg = segments(cmd).parts.some((seg) => !READ_ONLY_HEAD.test(seg) && HEAVY.some((re) => re.test(seg)));
-      if (heavySeg && !/\bopen-?adhd(\.mjs)?["']?\s+heavy\s+run\b/.test(cmd)) {
+      const legacyHeavy = segments(cmd).parts.some((seg) => !READ_ONLY_HEAD.test(seg) && LEGACY_HEAVY.some((re) => re.test(seg))) && !/\bopen-?adhd(\.mjs)?["']?\s+heavy\s+run\b/.test(cmd);
+      const heavySeg = legacyHeavy || commandWords(cmd).some((words) => isHeavyCommand(words));
+      if (heavySeg) {
         const live = runningHeavy();
         if (live) {
           logEvent(root, { rule: "heavy-block" });

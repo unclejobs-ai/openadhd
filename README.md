@@ -120,7 +120,8 @@ To turn everything off, set `OPENADHD_OFF=1` or `touch .openadhd/off`. This is m
 
 The guards are a speed bump against accidents, not a security boundary.
 
-- **They match command text.** Wrapped forms such as `bash -c "rm -rf …"`, a leading `VAR=1`, or a delete done from a script are not caught. Some read-only commands that quote a destructive phrase are blocked by mistake.
+- **They read command text.** Wrappers (`sudo`, `timeout`, `env`, `xargs`, `find -exec`), `sh -c` and `eval` strings, and text piped into a shell are checked. A delete done by a script file or by a program (`shutil.rmtree`, `fs.rmSync`) is not caught. Shell code the guard cannot follow counts as unsafe, so a command that only mentions a destructive phrase can still be blocked.
+- **A marker confirms one command.** `# open-adhd:confirmed <target>` covers only the command it ends, on its own line. Globs, brace lists, variables, and `xargs` targets cannot be confirmed.
 - **The confirmation is a comment.** An agent can write it. It makes the agent stop and look; it does not prove a human approved.
 - **The ship freeze sees file tools only.** A file created from the shell is not blocked.
 - **`openadhd_act` can change state.** Through the MCP server an agent can change the stage, turn the freeze off, or tick a gate. Use your agent's own permission prompts for that tool if you need a human in the loop.

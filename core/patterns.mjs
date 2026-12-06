@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { resolveLang } from "./i18n.mjs";
+import { activeNow } from "./work.mjs";
 
 const HOUR = 3600000;
 const DAY = 86400000;
@@ -232,8 +233,7 @@ export function analyzePatterns(root, opts = {}) {
 
     // 4. unclosed_now: active open NOW >24h OR >=2 unclosed overwrites in 24h
     const todayIso = new Date(nowMs).toISOString().slice(0, 10);
-    const todayRow = nowRows.find((r) => r.date === todayIso);
-    const openNow = todayRow ? (todayRow.did === undefined ? todayRow : null) : [...nowRows].reverse().find((r) => r.did === undefined);
+    const openNow = activeNow(nowRows, todayIso);
     const openAgeHours = openNow?.at ? Math.floor((nowMs - (parseMs(openNow.at) ?? nowMs)) / HOUR) : 0;
     const overwrites24h = events.filter((e) => e.rule === "now-overwrite" && (() => { const m = parseMs(e.at); return m !== null && nowMs - m <= DAY; })()).length;
     if ((openNow && openAgeHours >= 24) || overwrites24h >= 2) {

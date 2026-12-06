@@ -1,0 +1,273 @@
+// Shell guard and heavy lock tests. Nothing here runs a destructive command: inputs are only passed to
+// evaluateToolCall as strings. HOME is a throwaway directory for the whole file, and `ps` is a fake on PATH.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+
+const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-home-")));
+const BIN = path.join(HOME, "bin");
+fs.mkdirSync(BIN);
+// -Ao lists $GUARD_TEST_PS; -p prints $GUARD_TEST_START (or "START-<pid>" when the pid is alive); GUARD_TEST_PS_FAIL makes ps fail.
+fs.writeFileSync(path.join(BIN, "ps"), [
+  "#!/bin/sh",
+  '[ -n "$GUARD_TEST_PS_FAIL" ] && exit 2',
+  'if [ "$1" = "-p" ]; then',
+  '  if [ -n "$GUARD_TEST_START" ]; then printf "%s\\n" "$GUARD_TEST_START"; exit 0; fi',
+  '  kill -0 "$2" 2>/dev/null && { printf "START-%s\\n" "$2"; exit 0; }',
+  "  exit 1",
+  "fi",
+  'printf "%s\\n" "$GUARD_TEST_PS"',
+  "",
+].join("\n"), { mode: 0o700 });
+process.env.HOME = HOME;
+process.env.PATH = BIN + path.delimiter + process.env.PATH;
+process.env.OPENADHD_LANG = "en";
+delete process.env.OPENADHD_OFF;
+
+const k = await import("./openadhd.mjs");
+const cases = JSON.parse(fs.readFileSync(new URL("./guard-cases.json", import.meta.url), "utf8"));
+
+function repo() {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-")));
+  execFileSync("git", ["init", "-q", d]);
+  k.init(d, { name: "demo" });
+  return d;
+}
+const d = repo();
+const bash = (command, cwd = d) => k.evaluateToolCall({ tool: "Bash", input: { command }, cwd, blocksOnly: true });
+function setEnv(t, key, value) {
+  const prev = process.env[key];
+  if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  t.after(() => { if (prev === undefined) delete process.env[key]; else process.env[key] = prev; });
+}
+const lockDir = () => k.heavyLockDir();
+const clearLock = () => fs.rmSync(lockDir(), { recursive: true, force: true });
+const age = (p, ms = 6000) => { const past = new Date(Date.now() - ms); fs.utimesSync(p, past, past); };
+const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid;
+
+test("HOME is a throwaway directory", () => {
+  assert.equal(os.homedir(), HOME);
+  assert.ok(!HOME.startsWith(path.join(os.userInfo().homedir, ".openadhd")));
+});
+
+test("every bypass found in the hunt is blocked", () => {
+  for (const command of cases.mustBlockHunt) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("every review finding input is blocked", () => {
+  for (const command of cases.mustBlockReview) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("everyday commands and prose pass", () => {
+  for (const command of cases.mustPass) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("allowlist lifts blocks only for prose in plain commands", () => {
+  for (const command of [
+    'git commit -m "guard against DROP TABLE"', 'rg -n "rm -rf ~" core', "grep -rn .openadhd/off README.md",
+    'echo "DROP TABLE x" | wc -c', "git log --grep='drop table'", "git clean -n -fd", "ls # DROP TABLE",
+    "git commit -m \"$(cat <<'EOF'\nguard: block DROP TABLE (psql)\nEOF\n)\"",
+  ]) assert.deepEqual(bash(command), {}, command);
+  for (const command of [
+    'echo "DROP TABLE x" | psql', 'echo "rm -rf build" | sh', 'rg --pre cat "DROP TABLE" x', 'timeout 5 git commit -m "DROP TABLE"',
+    'git commit -m "$(echo DROP TABLE)"', "git commit -m \"$(cat <<EOF\nDROP TABLE x\nEOF\n)\"",
+    "git commit -m \"$(cat <<'EOF'\nDROP TABLE (x\nEOF\n)\"", "git commit -m \"$(cat <<'EOF'\nx\nEOF\nrm -rf build\nEOF\n)\"",
+    'echo "x" > .openadhd/off', "sed -n '1p;w out' x DROP TABLE",
+    'echo "DROP TABLE x" > q.sql && psql -f q.sql', 'rg "DROP TABLE" db | node run-sql.js',
+    'git log --grep="DROP TABLE" --output=q.sql && psql -f q.sql',
+    "git commit -m \"$(cat <<'EOF'\n'('\n)\" ; rm -rf build ; echo \"\nEOF\n)\"",
+  ]) assert.ok(bash(command).block, command);
+});
+
+test("confirmation markers apply to their own line and their own command", () => {
+  const pass = (c) => assert.deepEqual(bash(c), {}, c);
+  const block = (c, re) => { const v = bash(c).block; assert.ok(v, c); if (re) assert.match(v, re, c); };
+  pass("rm -rf build # open-adhd:confirmed build");
+  pass("ls\nrm -rf build # open-adhd:confirmed build");
+  pass("rm -rf dist # open-adhd:confirmed dist\nrm -rf build # open-adhd:confirmed build");
+  pass("git reset --hard HEAD~1 # open-adhd:confirmed HEAD~1");
+  block("# open-adhd:confirmed build\nrm -rf build");
+  block("rm -rf build # open-adhd:confirmed build\nrm -rf dist");
+  block("rm -rf build # open-adhd:confirmed build\ngit reset --hard");
+  for (const op of [";", "&&", "||", "|"]) block(`rm -rf build ${op} ls # open-adhd:confirmed build`);
+  block("rm -rf dist && rm -rf build # open-adhd:confirmed dist build");
+  block('echo "# open-adhd:confirmed build"; rm -rf build');
+  block("rm -rf build 'x # open-adhd:confirmed build'");
+  block("cat <<'EOF'\n# open-adhd:confirmed build\nEOF\nrm -rf build");
+  block("x=$(true # open-adhd:confirmed build\n); rm -rf build");
+  block("bash -c 'rm -rf build # open-adhd:confirmed build'");
+  block("rm -rf build/{a,b} # open-adhd:confirmed build/{a,b}", /cannot be determined/);
+  block("rm -rf build/*.o # open-adhd:confirmed build/*.o", /cannot be determined/);
+  block('rm -rf "$OUT" # open-adhd:confirmed $OUT', /forbidden target/);
+  for (const t of ["~", "/", "../x", "~root", "~+", "~-", os.homedir()]) block(`rm -rf ${t} # open-adhd:confirmed ${t}`, /forbidden target/);
+  block("cd ~ && rm -rf build # open-adhd:confirmed build", /forbidden target/);
+  block('cd "$(mktemp -d)" && rm -rf build # open-adhd:confirmed build', /forbidden target/);
+  pass("cd core 2>/dev/null; cd .. && rm -rf build # open-adhd:confirmed build");
+});
+
+test("wrappers, interpreters and quoting cannot hide a destructive command", () => {
+  for (const command of [
+    "timeout 5 rm -rf build", "nice -n 5 git reset --hard", "sudo -Eu root rm -rf build", "env -S 'git clean -fdx'",
+    "bash -c 'git push --force origin main'", "echo 'git reset --hard' | sh", "sh <<< 'rm -rf build'",
+    "eval \"$(printf 'rm -rf build')\"", "find . -name '*.o' -exec rm {} +", "printf . | xargs -I{} git -C {} reset --hard",
+    "git -c alias.x='!rm -rf build' x", "git $'reset' --hard", "git branch -d -f main", "git push --force-with-lease --force origin main",
+    "psql -c 'TRUNCATE users'", "touch .openadhd/'off'", "export OPENADHD_OFF='1'",
+    "/bin/r? -rf build", "X=rm; $X -rf ~", "echo " + "$(".repeat(300) + "rm -rf build" + ")".repeat(300),
+  ]) assert.ok(bash(command).block, command);
+  for (const command of ["bash -n -c 'rm -rf ~'", "echo 'rm -rf ~' | bash -n", "node script.mjs 'rm -rf ~'", "git push --force-with-lease origin main"]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+});
+
+test("heavy commands behind launcher flags and wrappers are detected", () => {
+  const heavy = (command) => k.isHeavyCommand(command.split(" ").map((value) => ({ value })));
+  for (const command of [
+    "node --max-old-space-size=4096 /app/node_modules/.bin/next build", "node -r dotenv/config /app/node_modules/.bin/next build",
+    "node --env-file=.env ./node_modules/.bin/vite build", "npx -p next next build", "npx --package=next next build", "bunx next build",
+    "pnpm --filter web build", "npm --prefix app run build", "yarn --cwd app build", "/usr/bin/env node /app/playwright test",
+    "node cli.mjs --provider ghidra", "deno run /app/vite build", "/usr/bin/npm run build",
+  ]) assert.ok(heavy(command), command);
+  for (const command of ["editor -p npm run build", "npm run lint; npm run build", "npm test", "npx playwright test --grep x", "next build --help"]) {
+    assert.ok(!heavy(command), command);
+  }
+});
+
+test("a live heavy lock blocks a wrapped build", (t) => {
+  clearLock();
+  t.after(clearLock);
+  fs.mkdirSync(lockDir(), { recursive: true });
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: process.pid, start: "legacy", cmd: "build" }));
+  assert.match(bash("pnpm --filter web build").block, /one heavy job/);
+  assert.match(bash("node --max-old-space-size=4096 ./node_modules/.bin/next build").block, /one heavy job/);
+  assert.deepEqual(bash("npm test"), {});
+});
+
+test("L1: ps runs in a fixed locale and time zone, and a pid is reaped only when it is gone", (t) => {
+  clearLock();
+  t.after(clearLock);
+  setEnv(t, "PATH", process.env.PATH);
+  setEnv(t, "TZ", "Asia/Seoul");
+  setEnv(t, "LC_ALL", "ko_KR.UTF-8");
+  const fake = (name, script) => {
+    const dir = path.join(HOME, name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "ps"), "#!/bin/sh\n" + script + "\n", { mode: 0o700 });
+    process.env.PATH = dir + path.delimiter + BIN + path.delimiter + process.env.PATH;
+  };
+  fake("ps-env", 'printf "%s %s\\n" "$LC_ALL" "$TZ"');
+  assert.equal(k.procStart(process.pid), "C UTC");
+  // ps prints nothing for a pid that kill(0) says is alive: keep the lock.
+  fake("ps-gone", "exit 1");
+  fs.mkdirSync(lockDir(), { recursive: true });
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: process.pid, start: "Mon Jan  1 00:00:00 2026", format: 2, cmd: "x" }));
+  assert.equal(k.liveHeavy()?.pid, process.pid);
+  assert.ok(fs.existsSync(lockDir()));
+  // A pid that no longer exists is reaped.
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: deadPid(), start: "x", format: 2, cmd: "x" }));
+  assert.equal(k.liveHeavy(), null);
+  assert.ok(!fs.existsSync(lockDir()));
+});
+
+test("L2: a lock written in the old start-time format is never reaped while its pid is alive", (t) => {
+  clearLock();
+  t.after(clearLock);
+  fs.mkdirSync(lockDir(), { recursive: true });
+  const owner = path.join(lockDir(), "owner.json");
+  fs.writeFileSync(owner, JSON.stringify({ pid: process.pid, start: "Sat Dec  6 18:00:00 2026", cmd: "old build" }));
+  age(owner, 60000);
+  age(lockDir(), 60000);
+  assert.equal(k.liveHeavy()?.pid, process.pid);
+  assert.ok(fs.existsSync(owner));
+  assert.match(k.runningHeavy().cmd, /old build/);
+});
+
+test("L3: when ps cannot run, a recorded live pid counts as running", (t) => {
+  clearLock();
+  t.after(clearLock);
+  setEnv(t, "GUARD_TEST_PS_FAIL", "1");
+  fs.mkdirSync(lockDir(), { recursive: true });
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: process.pid, start: "whatever", format: 2, cmd: "x" }));
+  assert.equal(k.procStart(process.pid), null);
+  assert.equal(k.liveHeavy()?.pid, process.pid);
+  assert.ok(fs.existsSync(lockDir()));
+});
+
+test("L4: a stray file in the lock directory is recovered after the grace period", async (t) => {
+  clearLock();
+  t.after(clearLock);
+  fs.mkdirSync(lockDir(), { recursive: true });
+  fs.writeFileSync(path.join(lockDir(), ".DS_Store"), "");
+  assert.equal(k.liveHeavy(), null);
+  assert.ok(fs.existsSync(lockDir()), "a fresh lock keeps its grace period");
+  age(lockDir());
+  assert.equal(await k.heavyRun([process.execPath, "-e", ""], 0), 0);
+  assert.ok(!fs.existsSync(lockDir()));
+});
+
+test("heavy lock detects stale owners and retains a live child", (t) => {
+  clearLock();
+  t.after(clearLock);
+  const owner = path.join(lockDir(), "owner.json");
+  fs.mkdirSync(lockDir(), { recursive: true });
+  fs.writeFileSync(owner, JSON.stringify({ pid: deadPid(), start: "never", childPid: process.pid, childStart: k.procStart(process.pid), format: 2 }));
+  assert.equal(k.liveHeavy()?.pid, process.pid);
+  fs.writeFileSync(owner, JSON.stringify({ pid: deadPid(), start: "never" }));
+  assert.equal(k.liveHeavy(), null, "dead owner is cleared");
+  assert.ok(!fs.existsSync(lockDir()));
+});
+
+test("heavy run records its child and leaves a replacement owner's lock alone", async (t) => {
+  clearLock();
+  t.after(clearLock);
+  const running = k.heavyRun([process.execPath, "-e", "setTimeout(() => process.exit(7), 300)"]);
+  const [generation] = fs.readdirSync(lockDir());
+  const owner = path.join(lockDir(), generation, "owner.json");
+  const record = JSON.parse(fs.readFileSync(owner, "utf8"));
+  assert.equal(record.pid, process.pid);
+  assert.ok(record.childPid && record.childPid !== process.pid);
+  assert.ok(record.childStart);
+  fs.writeFileSync(owner, JSON.stringify({ pid: record.childPid, start: record.childStart, format: 2 }));
+  assert.equal(await running, 7);
+  assert.equal(JSON.parse(fs.readFileSync(owner, "utf8")).pid, record.childPid);
+  assert.equal(await k.heavyRun([process.execPath, "-e", ""]), 0);
+  assert.ok(!fs.existsSync(lockDir()));
+});
+
+test("heavy run recovers empty and corrupt locks after the grace period", async (t) => {
+  clearLock();
+  t.after(clearLock);
+  for (const corrupt of [false, true]) {
+    fs.mkdirSync(lockDir(), { recursive: true });
+    if (corrupt) fs.writeFileSync(path.join(lockDir(), "owner.json"), '{"pid":');
+    assert.equal(k.liveHeavy(), null);
+    assert.ok(fs.existsSync(lockDir()), "a fresh lock gets a grace period");
+    age(lockDir());
+    assert.equal(await k.heavyRun([process.execPath, "-e", ""], 0), 0);
+    assert.ok(!fs.existsSync(lockDir()));
+  }
+});
+
+test("concurrent waiters recover a stale generation and never overlap", async (t) => {
+  clearLock();
+  t.after(clearLock);
+  const stale = path.join(lockDir(), "run-00000000-0000-0000-0000-000000000000");
+  fs.mkdirSync(stale, { recursive: true });
+  fs.writeFileSync(path.join(stale, "owner.json"), JSON.stringify({ pid: deadPid(), start: "never" }));
+  const trace = path.join(HOME, "trace");
+  const job = `const fs = require("node:fs");
+    fs.appendFileSync(${JSON.stringify(trace)}, "+");
+    setTimeout(() => fs.appendFileSync(${JSON.stringify(trace)}, "-"), 100);`;
+  const run = () => new Promise((resolve, reject) => {
+    const program = `import { heavyRun } from ${JSON.stringify(new URL("./heavy.mjs", import.meta.url).href)};
+      process.exitCode = await heavyRun([process.execPath, "-e", ${JSON.stringify(job)}], 10);`;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", program], { stdio: "ignore" });
+    child.once("error", reject);
+    child.once("exit", resolve);
+  });
+  assert.deepEqual(await Promise.all([run(), run()]), [0, 0]);
+  assert.equal(fs.readFileSync(trace, "utf8"), "+-+-");
+  assert.ok(!fs.existsSync(lockDir()));
+});

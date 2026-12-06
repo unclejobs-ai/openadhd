@@ -8,6 +8,8 @@ import * as k from "./openadhd.mjs";
 
 // Ensure deterministic Korean assertions for baseline tests regardless of CI runner LANG.
 process.env.OPENADHD_LANG = "ko";
+// Guards read the machine-wide heavy lock under HOME; never touch the real one.
+process.env.HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-home-")));
 
 function repo() {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-")));
@@ -219,15 +221,6 @@ test("hook protocol (Antigravity): SessionStart, PreInvocation, PreToolUse, Post
   assert.deepEqual(k.hookResponseAgy("Stop", { cwd: d, continuationActive: true }), {});
 });
 
-test("heavy lock is atomic and detects stale owners", () => {
-  const dir = path.join(os.homedir(), ".openadhd", "heavy.lock.d");
-  if (fs.existsSync(dir)) return;
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "owner.json"), JSON.stringify({ pid: 999999, start: "never", cmd: "x" }));
-  assert.equal(k.liveHeavy(), null, "dead owner is cleared");
-  assert.ok(!fs.existsSync(dir));
-});
-
 test("kill switch (set by a human) turns everything off", () => {
   const d = repo();
   fs.writeFileSync(path.join(d, ".openadhd", "off"), "");
@@ -249,6 +242,42 @@ test("NOW / NOT NOW / NEVER: one thing held, one verdict per pull, NOT NOW is li
   k.closeNow(d, true, "결제 테스트 1건");
   const row = fs.readFileSync(path.join(d, ".openadhd", "now.jsonl"), "utf8");
   assert.match(row, /"did":true/);
+});
+
+test("NOW keeps closed entries from the same day and only closes open entries", () => {
+  const d = repo();
+  const rows = () => k.readJsonl(k.kpath(d, "now.jsonl"));
+  k.setNow(d, "first");
+  k.closeNow(d, true, "shipped");
+  const [first] = rows();
+  assert.throws(() => k.closeNow(d, false, "overwrite"), /NOW/);
+  assert.deepEqual(rows(), [first]);
+  k.setNow(d, "second");
+  k.setNow(d, "replacement");
+  assert.equal(k.nowThing(d), "replacement");
+  k.closeNow(d, false);
+  assert.deepEqual(rows().map(({ thing, did }) => [thing, did]), [["first", true], ["replacement", false]]);
+  assert.deepEqual(rows()[0], first);
+  assert.equal(k.nowThing(d), "");
+  assert.throws(() => k.closeNow(d, true), /NOW/);
+});
+
+test("patterns and closing NOW use the same last active row", () => {
+  const d = repo();
+  const file = k.kpath(d, "now.jsonl");
+  k.appendJsonl(file, { date: "2000-01-01", thing: "older", at: "2000-01-01T00:00:00Z" });
+  assert.equal(k.nowThing(d), "older");
+  k.setNow(d, "first");
+  k.closeNow(d, true, "done");
+  assert.equal(k.nowThing(d), "");
+  assert.throws(() => k.closeNow(d, false), /NOW/);
+  assert.equal(k.readJsonl(file)[0].did, undefined);
+  k.setNow(d, "second");
+  k.setNow(d, "third");
+  k.setNow(d, "fourth");
+  assert.equal(k.nowThing(d), "fourth");
+  const signal = k.analyzePatterns(d, { lang: "en" }).signals.find((x) => x.id === "unclosed_now");
+  assert.equal(signal?.evidence.thing, "fourth");
 });
 
 test("pull detection on prompts and install commands", () => {
