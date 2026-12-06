@@ -148,6 +148,17 @@ function ownedEntries(dir, entries, generations) {
     return (name === OWNER || name === OWNER_TMP) && !!st?.isFile();
   });
 }
+// The fields heavyRun writes in an owner record, with their types; pid (and childPid when present) is a positive integer.
+const OWNER_FIELDS = {
+  pid: ["number"], start: ["string", "null"], format: ["number"], cmd: ["string"], at: ["string"], childPid: ["number"], childStart: ["string", "null"],
+};
+const positive = (v) => Number.isInteger(v) && v > 0;
+/** True for a record of the shape heavyRun writes: no other field, and every field of its type. */
+function validOwner(info) {
+  if (!info || typeof info !== "object" || Array.isArray(info) || !positive(info.pid)) return false;
+  if (info.childPid !== undefined && !positive(info.childPid)) return false;
+  return Object.entries(info).every(([key, v]) => OWNER_FIELDS[key]?.includes(v === null ? "null" : typeof v));
+}
 /** An interrupted .owner.tmp in a lock without a generation or owner: only that file and the empty directory go. */
 function clearStray(dir) {
   attempt(() => fs.unlinkSync(path.join(dir, OWNER_TMP)));
@@ -160,15 +171,18 @@ export function liveHeavy() {
   if (!st.isDirectory()) return UNREADABLE; // a link or a file is never followed or removed
   const entries = attempt(() => fs.readdirSync(dir));
   if (!entries || !ownedEntries(dir, entries, true)) return UNREADABLE;
-  const generation = entries.find((name) => GENERATION.test(name));
+  // Exactly one generation, and never one beside an owner record of the old layout; anything else is held.
+  const generations = entries.filter((name) => GENERATION.test(name));
+  if (generations.length > 1 || (generations.length && entries.includes(OWNER))) return UNREADABLE;
+  const generation = generations[0];
   if (generation) {
     const inner = attempt(() => fs.readdirSync(path.join(dir, generation)));
     if (!inner || !ownedEntries(path.join(dir, generation), inner, false)) return UNREADABLE;
   }
   const location = generation ? path.join(dir, generation) : dir;
   const info = readOwner(location);
-  // An owner record that cannot be read is not guessed at: the lock stays, and stays held.
-  if (!info?.pid && lstat(path.join(location, OWNER))) return UNREADABLE;
+  // An owner record that cannot be read, or that holds a field of another type, is not guessed at: the lock stays held.
+  if (lstat(path.join(location, OWNER)) && !validOwner(info)) return UNREADABLE;
   if (info?.pid && recordLive(info.pid, info.start, info.format)) return info;
   if (info?.childPid && recordLive(info.childPid, info.childStart, info.format)) return { ...info, pid: info.childPid };
   const age = Date.now() - (lstat(location)?.mtimeMs ?? Date.now());

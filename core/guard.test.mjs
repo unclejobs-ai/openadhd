@@ -1,5 +1,6 @@
 // Shell guard and heavy lock tests. Nothing here runs a destructive command: inputs are only passed to
-// evaluateToolCall as strings. HOME is a throwaway directory for the whole file, and `ps` is a fake on PATH.
+// evaluateToolCall as strings. HOME and TMPDIR are throwaway directories (fixture-env), and `ps` is a fake on PATH.
+import { HOME } from "./fixture-env.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -7,7 +8,6 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 
-const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-home-")));
 const BIN = path.join(HOME, "bin");
 fs.mkdirSync(BIN);
 // -Ao lists $GUARD_TEST_PS; -p prints $GUARD_TEST_START (or "START-<pid>" when the pid is alive); GUARD_TEST_PS_FAIL makes ps fail.
@@ -22,18 +22,12 @@ fs.writeFileSync(path.join(BIN, "ps"), [
   'printf "%s\\n" "$GUARD_TEST_PS"',
   "",
 ].join("\n"), { mode: 0o700 });
-// Git and XDG config also come from the throwaway HOME, for this process and every subprocess.
-process.env.HOME = HOME;
-process.env.XDG_CONFIG_HOME = path.join(HOME, ".config");
-process.env.GIT_CONFIG_GLOBAL = path.join(HOME, ".gitconfig");
-process.env.GIT_CONFIG_NOSYSTEM = "1";
-delete process.env.OPENADHD_OFF;
 process.env.PATH = BIN + path.delimiter + process.env.PATH;
 process.env.OPENADHD_LANG = "en";
 
 const k = await import("./openadhd.mjs");
 const { lex } = await import("./shell.mjs");
-const { legacyCheck, LIFT_RULES } = await import("./guard.mjs");
+const { legacyCheck, allowlisted, detect, LIFT_RULES } = await import("./guard.mjs");
 const cases = JSON.parse(fs.readFileSync(new URL("./guard-cases.json", import.meta.url), "utf8"));
 
 function repo() {
@@ -216,6 +210,44 @@ test("every lift rule has paired fixtures: its forms pass although the original 
   }
 });
 
+/**
+ * The command line with one command (the first that `rule` covers) changed by `change(words)`, which returns its new
+ * word texts. Commands are rebuilt from their raw words and separators.
+ */
+function variant(command, rule, change) {
+  const cmds = lex(command).cmds;
+  const at = cmds.findIndex((c) => rule.commands.has(c.words[0]?.value));
+  return cmds.map((c, i) => {
+    const words = c.words.map((w) => w.raw);
+    return (i === at ? change(words) : words).join(" ") + (/^(\||&&|\|\||;)$/.test(c.sep) ? " " + c.sep : "");
+  }).join(" ");
+}
+
+test("lift schemas are positive: an unknown option, a glob or a variable in any pass form loses the lift", () => {
+  for (const rule of LIFT_RULES) {
+    for (const command of cases.liftRules[rule.name].pass) {
+      assert.equal(allowlisted(command, d, d), true, `${rule.name}: ${command}`);
+      // The lift comes from this rule's own schema.
+      assert.ok(rule.data(lex(command).cmds.find((c) => rule.commands.has(c.words[0]?.value)).words), `${rule.name} reads ${command}`);
+      const variants = [
+        // (a) an unknown flag before the first option (after the name when there is none)
+        variant(command, rule, (w) => { const k = w.findIndex((x, j) => j > 0 && x.startsWith("-")); w.splice(k > 0 ? k : 1, 0, "--zz-unknown"); return w; }),
+        // (b) an unquoted glob as one more operand
+        variant(command, rule, (w) => [...w, "*.zz"]),
+        // (c) the last operand replaced by a variable (appended when there is none)
+        variant(command, rule, (w) => {
+          const k = w.findLastIndex((x, j) => j > 0 && !x.startsWith("-") && !["{}", "+", "\\;", "';'"].includes(x));
+          return k > 0 ? w.with(k, "$VAR") : [...w, "$VAR"];
+        }),
+      ];
+      for (const v of variants) {
+        assert.equal(allowlisted(v, d, d), false, `${rule.name}: ${v}`);
+        if (legacyCheck(v, d, d)) assert.ok(bash(v).block, `${rule.name}: ${v}`);
+      }
+    }
+  }
+});
+
 test("a command the shell cannot read is blocked", () => {
   for (const command of ['echo "unfinished', "echo 'open", "echo $(ls", "echo `ls", "echo $'tab"]) {
     assert.match(bash(command).block || "", /unreadable command/, command);
@@ -232,16 +264,28 @@ test("env -C and sudo -D move the directory a delete runs in", () => {
   }
 });
 
-test("chained cd and long argument lists are read in bounded time", () => {
-  const cds = Array.from({ length: 30 }, (_, i) => "cd d" + i).join(" && ") + " && rm -rf build # open-adhd:confirmed build";
-  bash(cds);
-  let t0 = performance.now();
-  // Every cd may fail, so the possible directories double; past 32 they are unknown and a relative delete blocks.
-  assert.match(bash(cds).block, /forbidden target/);
-  assert.ok(performance.now() - t0 < 50, `30 chained cd took ${performance.now() - t0} ms`);
+test("chained cd and long argument lists are read in bounded work", () => {
+  const chain = (n) => Array.from({ length: n }, (_, i) => "cd d" + i).join(" && ") + " && rm -rf build # open-adhd:confirmed build";
+  // Every cd may fail, so the possible directories double: 5 cds give 32, which are read; past 32 they are unknown
+  // and a relative delete blocks.
+  assert.deepEqual(bash(chain(5)), {});
+  assert.match(bash(chain(6)).block, /forbidden target/);
+  const work = (command) => { const stats = {}; detect(command, d, d, undefined, stats); return stats; };
+  // The bounds are counts of work, not times: possible directories, realpath lookups (each path once per call), and
+  // option words read by wrappers (each word once, however many unknown long options branch).
+  let stats = work(chain(30));
+  assert.ok(stats.dirs <= 33 && stats.lookups <= 80, JSON.stringify(stats));
+  stats = work("cd a && ".repeat(20) + "rm -rf build # open-adhd:confirmed build");
+  assert.ok(stats.dirs <= 21 && stats.lookups <= 64, JSON.stringify(stats));
+  stats = work("env " + "--ignore-environment ".repeat(3000) + "printf hi");
+  assert.ok(stats.optionWords <= 3002, JSON.stringify(stats));
+  stats = work("sudo " + "--x y ".repeat(1000) + "ls");
+  assert.ok(stats.optionWords <= 2 * 2002, JSON.stringify(stats));
   assert.deepEqual(bash("cd d0 && cd d1 && rm -rf build # open-adhd:confirmed build"), {});
+  // A loose warmed latency smoke check only.
   const bulk = "git ls-files -- " + Array.from({ length: 35000 }, (_, i) => "core/f" + i + ".mjs").join(" ");
-  t0 = performance.now();
+  bash(bulk);
+  const t0 = performance.now();
   assert.deepEqual(bash(bulk), {});
   assert.ok(performance.now() - t0 < 500, `a 35,000-argument command took ${performance.now() - t0} ms`);
 });
@@ -650,6 +694,34 @@ test("heavy run recovers an empty lock after the grace period and keeps a corrup
   assert.equal(k.liveHeavy()?.unavailable, true);
   assert.equal(await k.heavyRun([process.execPath, "-e", ""], 0), 75);
   assert.ok(fs.existsSync(path.join(lockDir(), "owner.json")));
+});
+
+test("Q5: two generations, an owner beside a generation, or an owner field of another type hold the lock", async (t) => {
+  clearLock();
+  t.after(clearLock);
+  const gen = (id) => path.join(lockDir(), `run-${String(id).repeat(8)}-${String(id).repeat(4)}-${String(id).repeat(4)}-${String(id).repeat(4)}-${String(id).repeat(12)}`);
+  const held = async (why) => {
+    age(lockDir(), 60000);
+    assert.equal(k.liveHeavy()?.unavailable, true, why);
+    assert.equal(await k.heavyRun([process.execPath, "-e", ""], 0), 75, why);
+  };
+  for (const id of [4, 5]) {
+    fs.mkdirSync(gen(id), { recursive: true });
+    fs.writeFileSync(path.join(gen(id), "owner.json"), JSON.stringify({ pid: deadPid(), start: "never" }));
+  }
+  await held("two generations");
+  assert.ok(fs.existsSync(gen(4)) && fs.existsSync(gen(5)));
+  clearLock();
+  fs.mkdirSync(gen(6), { recursive: true });
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: deadPid(), start: "never" }));
+  await held("an old-layout owner beside a generation");
+  for (const record of [{ pid: "1", start: "x" }, { pid: deadPid(), cmd: 5 }, { pid: deadPid(), childPid: -1 }, { pid: deadPid(), extra: true }, [1]]) {
+    clearLock();
+    fs.mkdirSync(gen(7), { recursive: true });
+    fs.writeFileSync(path.join(gen(7), "owner.json"), JSON.stringify(record));
+    await held(JSON.stringify(record));
+    assert.ok(fs.existsSync(path.join(gen(7), "owner.json")));
+  }
 });
 
 test("concurrent waiters recover a stale generation and never overlap", async (t) => {

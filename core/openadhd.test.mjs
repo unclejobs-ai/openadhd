@@ -1,3 +1,4 @@
+import "./fixture-env.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -8,13 +9,6 @@ import * as k from "./openadhd.mjs";
 
 // Ensure deterministic Korean assertions for baseline tests regardless of CI runner LANG.
 process.env.OPENADHD_LANG = "ko";
-// Guards read the machine-wide heavy lock under HOME; never touch the real one. Git and XDG config (also for
-// subprocesses) and the kill switch come from the throwaway HOME too.
-process.env.HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-home-")));
-process.env.XDG_CONFIG_HOME = path.join(process.env.HOME, ".config");
-process.env.GIT_CONFIG_GLOBAL = path.join(process.env.HOME, ".gitconfig");
-process.env.GIT_CONFIG_NOSYSTEM = "1";
-delete process.env.OPENADHD_OFF;
 
 function repo() {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-")));

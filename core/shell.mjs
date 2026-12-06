@@ -44,11 +44,13 @@ class Reader {
   constructor(s, nested, depth = 0) { this.s = s; this.n = s.length; this.nested = nested; this.depth = depth; this.unknown = ODD.test(s); this.incomplete = false; }
   open() { this.unknown = true; this.incomplete = true; }
 
-  /** Read commands from i. With `stop`, end at an unmatched ")" and return its index (-1 when unsure). */
+  /** Read commands from i. With `stop`, end at an unmatched ")" and return its index (-1 when none closes). */
   list(i, stop = false) {
     const { s, n } = this;
     const cmds = [];
-    let depth = 0, pending = [], cur = command(), unsure = false;
+    // Inside `case … in`, patterns are read up to their ")" (never the end of a substitution) and `esac` closes the case.
+    let depth = 0, pending = [], cur = command(), cases = 0, pattern = false;
+    const patterns = () => { pattern = true; cur.header = "case"; };
     const end = (sep) => {
       const prev = cur;
       const pushed = !!(prev.words.length || prev.assigns.length || prev.redirs.length || prev.header);
@@ -63,6 +65,7 @@ class Reader {
       if (c === "\\" && s[i + 1] === "\n") { this.unknown = true; i += 2; continue; }
       if (c === "\n") {
         end("\n");
+        if (pattern) cur.header = "case";
         i = this.bodies(pending, i + 1);
         pending = [];
         continue;
@@ -101,9 +104,12 @@ class Reader {
       const op = /^(;;&|;;|;&|&&|\|\||\|&|[;&|()])/.exec(s.slice(i, i + 3));
       if (op) {
         const o = op[1];
+        if (pattern && (o === "(" || o === "|")) { i++; continue; }
+        if (pattern && o === ")") { end(""); pattern = false; i++; continue; }
+        if (cases && /^(;;&?|;&)$/.test(o)) { end(o); patterns(); i += o.length; continue; }
         if (o === "(") { depth++; this.unknown = true; end("("); i++; continue; }
         if (o === ")") {
-          if (stop && depth === 0) { end(")"); return { cmds, end: unsure ? -1 : i, unknown: this.unknown, incomplete: this.incomplete }; }
+          if (stop && depth === 0) { end(")"); return { cmds, end: i, unknown: this.unknown, incomplete: this.incomplete }; }
           depth = Math.max(0, depth - 1);
           this.unknown = true; end(")"); i++; continue;
         }
@@ -116,10 +122,11 @@ class Reader {
       const w = word();
       i = this.word(i, w);
       if (i === at) { i++; continue; }
+      if (cases && w.raw === "esac" && !cur.words.length && (pattern || !cur.header)) { cases--; pattern = false; cur.header = ""; continue; }
       // `function name` is followed by its body: a new command (`{`, `while …`, `if …`).
       if (cur.header === "function" && cur.words.length) end("");
       this.place(w, cur);
-      if (cur.header === "case" && stop) unsure = true;
+      if (cur.header === "case" && !pattern && cur.words.length === 2 && w.raw === "in") { end(""); cases++; patterns(); }
     }
     end("");
     if (pending.length) this.bodies(pending, n);

@@ -114,7 +114,7 @@ Heavy builds and full test suites coordinate across repositories using a single 
 
 | Path (under `~/.openadhd/`) | Writer | Purpose |
 |---|---|---|
-| `heavy.lock.d/run-<id>/owner.json` | `open-adhd heavy run` | Lock published by an atomic rename, storing `{ pid, start, format, cmd, at }` and the child pid. It is normally released when the command exits. A record whose process is certainly gone (a missing pid, or two readable start times that differ) is recovered, and corrupt or stray entries are recovered after a 5-second grace period; a live pid whose start time cannot be compared is kept. |
+| `heavy.lock.d/run-<id>/owner.json` | `open-adhd heavy run` | Lock published by an atomic rename, storing `{ pid, start, format, cmd, at }` and the child pid. It is normally released when the command exits. A valid record whose process is certainly gone (a pid that no longer exists, or two readable start times that differ) is recovered, and an empty lock or job directory after a 5-second grace period; a live pid whose start time cannot be compared is kept. Anything else holds the lock until you remove it: a link, an entry open-adhd did not write, more than one `run-<id>` directory, an `owner.json` beside one, or a record that cannot be read or holds a field of another type. |
 | `off` | Human (`touch`) | User-wide kill switch disabling guards across all repositories. |
 
 <Aside type="note" title="Zero network I/O">

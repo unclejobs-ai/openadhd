@@ -1,7 +1,7 @@
 // open-adhd core · shell command guard. Three parts:
 // 1. `legacyCheck` is the original text check, unchanged. Whatever it blocks stays blocked unless
-// 2. `allowlisted` proves the block came only from prose in a plainly understood command (commit messages, search
-//    patterns, echo text, comments, a marker on another line), and
+// 2. `allowlisted` proves the block came only from data words of commands that fit a positive lift schema (commit
+//    messages, search patterns, echo text, comments, a marker on another line), and
 // 3. `detect` adds what the text check misses: quoting, wrappers, interpreters, xargs/find -exec, cd, ~user.
 import fs from "node:fs";
 import os from "node:os";
@@ -27,12 +27,8 @@ export function legacyCheck(cmd, cwd, root) {
   return null;
 }
 
-// ---------- allowlist: prose positions of plainly understood commands ----------
+// ---------- option readers shared by lifts and detection ----------
 
-const SEARCH = new Set(["grep", "egrep", "fgrep", "rg", "ag", "ack"]);
-const VIEW = new Set(["cat", "head", "tail", "wc", "ls", "stat", "file", "test"]);
-// Commands prose may be piped into: they only print or copy text, and each one has its own allowlist rule.
-const SINK = new Set(["wc", "pbcopy", "head", "tail", "grep", "egrep", "fgrep", "rg", "cat", "jq"]);
 const XARGS_SHORT = "IJLnPsEdaRS";
 // Long options that take the next word. --replace, --eof and --max-lines take only an attached =value.
 const XARGS_LONG = ["max-args", "max-procs", "delimiter", "arg-file", "max-chars", "process-slot-var"];
@@ -40,7 +36,6 @@ const GIT_VALUE = /^(-C|-c|--git-dir|--work-tree|--namespace|--exec-path|--super
 
 const isOpt = (v) => v.startsWith("-") && v !== "-";
 const before = (words, stop = "--") => { const k = words.findIndex((w) => w.value === stop); return k < 0 ? words : words.slice(0, k); };
-const range = (from, to) => Array.from({ length: Math.max(0, to - from) }, (_, k) => from + k);
 
 /**
  * The first letter of a short-option bundle that takes a value: { ch, rest }, where rest is the value written in the
@@ -59,23 +54,31 @@ function shortValue(v, letters, optional = {}) {
  * Index of the first word after options starting at k. `short` lists the letters that take a value (attached, as in
  * `-uroot`, or the next word) and `long` the long options that take the next word. A long option that is not known
  * and has no "=" is read as a flag; when `alts` is given, the index for reading it as taking a value is added there.
+ * `memo` keeps the end found from each index (for one word list and one option table), so every word is read once.
  */
-function skipOptions(words, k, short = "", long = [], alts = null) {
-  while (k < words.length) {
+function skipOptions(words, k, short = "", long = [], alts = null, memo = new Map()) {
+  const seen = [], later = [];
+  let end;
+  for (;;) {
+    if (memo.has(k)) { end = memo.get(k); break; }
+    if (k >= words.length) { end = k; break; }
+    seen.push(k);
     const v = words[k].value;
-    if (v === "--") return k + 1;
-    if (!isOpt(v)) return k;
+    if (v === "--") { end = k + 1; break; }
+    if (!isOpt(v)) { end = k; break; }
     if (v.startsWith("--")) {
       if (v.includes("=")) { k++; continue; }
       if (long.includes(v.slice(2))) { k += 2; continue; }
-      if (alts) alts.push(skipOptions(words, k + 2, short, long));
+      if (alts) later.push(k + 2);
       k++;
       continue;
     }
     const sv = shortValue(v, short);
     k += sv && !sv.rest ? 2 : 1;
   }
-  return k;
+  for (const s of seen) memo.set(s, end);
+  for (const a of later) alts.push(skipOptions(words, a, short, long, null, memo));
+  return end;
 }
 /**
  * The shell command a wrapper's own option names (`script -c`, `npx --call`), searched only in its leading options
@@ -98,7 +101,7 @@ function wrapperCall(words, k, short, long, call, callLong) {
   return undefined;
 }
 /** Index of the first word after the options of `xargs` (the command it runs). */
-const xargsCommand = (words, i) => skipOptions(words, i, XARGS_SHORT, XARGS_LONG);
+const xargsCommand = (words, i, memo) => skipOptions(words, i, XARGS_SHORT, XARGS_LONG, null, memo);
 /**
  * The replace string when xargs runs in -I mode, where each input line replaces it and nothing is appended; null when
  * words are appended (also when -J, -L, -l, -n or a long option makes the mode unclear).
@@ -116,17 +119,6 @@ function xargsReplace(words, i) {
   }
   return repl;
 }
-/** Index of the git subcommand after global options. */
-function gitSubcommand(words, i = 1) {
-  while (i < words.length) {
-    const v = words[i].value;
-    if (GIT_VALUE.test(v)) { i += 2; continue; }
-    if (isOpt(v)) { i++; continue; }
-    break;
-  }
-  return i;
-}
-const valueAfter = (words, from, re) => range(from, words.length).filter((k) => re.test(words[k - 1]?.value || "") && k > from);
 
 // find primaries that take one value (two for -fprintf); a value is never read as an action.
 const FIND_ONE = /^-(name|iname|path|ipath|wholename|iwholename|regex|iregex|lname|ilname|type|xtype|user|group|uid|gid|perm|size|[acmB](time|min)|newer|anewer|cnewer|Bnewer|newer[aBcmt][aBcmt]t?|maxdepth|mindepth|links|inum|samefile|fstype|used|context|flags|printf|fprint|fprint0|fls|regextype|files0-from)$/;
@@ -173,154 +165,294 @@ function findExpression(values, i) {
   return out;
 }
 
-// git -c keys that only change how output looks or who is named; any other override may point git at a program.
-const GIT_SAFE_CONFIG = /^(color\.[\w.-]+|core\.quotepath|user\.(name|email))$/i;
+/** True when v is the long option `full`, or (min letters or more) an abbreviation of it as git accepts. */
+const longOption = (v, full, min = full.length) => { const m = /^--([a-z][a-z0-9-]*)(=|$)/.exec(v); return !!m && m[1].length >= min && full.startsWith(m[1]); };
+
 /**
- * True when a git invocation can start another program: a -c / --config-env override outside GIT_SAFE_CONFIG,
- * --exec-path, or an external diff or text conversion (--ext-diff, --textconv, also abbreviated).
+ * An option schema, getopt style: `short` letters may share one word (`-rn`), and a letter followed by ":" takes a
+ * value (the rest of the word, or the next word). `alone` letters are read only as a whole word, with a value after
+ * ":" (attached or the next word) or "::" (attached only). `long` names are exact: "name" is a flag, "name=" takes a
+ * value (`--name=v` or `--name v`), "name?" takes one only after "=". `count` reads `-<n>` as a flag, `prefix` also
+ * matches a long name by prefix (git's parse-options), `leading` ends the options at the first operand, `max` caps
+ * the operands, and `tilde` lets a word start with ~.
  */
-function gitHelper(w, s) {
-  for (let k = 1; k < s; k++) {
-    const v = w[k].value;
-    if (/^--exec-path/.test(v)) return true;
-    const kv = v === "-c" ? w[k + 1]?.value : /^--config-env(=|$)/.test(v) ? (v.includes("=") ? v.slice(13) : w[k + 1]?.value) : /^-c./.test(v) ? v.slice(2) : null;
-    if (kv !== null && !GIT_SAFE_CONFIG.test(String(kv).split("=")[0])) return true;
+const S = (short, long = [], more = {}) => ({ short, long, ...more });
+
+/**
+ * Binds the options of words[from..] left to right under schema s, as getopt and git's parse-options do. Returns
+ * `role` per word index: "flag", "opt" (its value is the next word, whose role is "value"), "opt=" (its value is in
+ * the same word), "value", "operand", "end" (`--`) or "unknown"; `maybe` per index, true when an unknown option
+ * before the word may take it as its value (a value bound there is maybe too, and a `--` there does not end the
+ * options); `flags` in order ("-x" per letter, "--name" as written); `abbreviated` when a long name matched by
+ * prefix; `first`, the index of the first operand. With unknown = "flag", unknown options and letters are flags.
+ */
+function bindOptions(words, from, s, unknown = "") {
+  const role = [], maybe = [], flags = [];
+  let abbreviated = false, ended = false, carry = false, first = words.length;
+  for (let k = from; k < words.length; k++) {
+    const v = words[k].value, tentative = carry;
+    maybe[k] = carry;
+    carry = false;
+    const opt = (next) => { role[k] = next ? "opt" : "opt="; if (next && k + 1 < words.length) { role[++k] = "value"; maybe[k] = tentative; } };
+    const odd = () => { role[k] = unknown === "flag" ? "flag" : "unknown"; carry = unknown !== "flag"; };
+    if (ended || !isOpt(v)) { role[k] = "operand"; first = Math.min(first, k); if (s.leading) ended = true; continue; }
+    if (v === "--") { role[k] = "end"; ended = !tentative; continue; }
+    if (s.count && /^-\d+$/.test(v)) { role[k] = "flag"; flags.push(v); continue; }
+    if (v.startsWith("--")) {
+      const eq = v.indexOf("="), name = v.slice(2, eq < 0 ? undefined : eq);
+      flags.push("--" + name);
+      let spec = s.long.find((l) => l.replace(/[=?]$/, "") === name);
+      if (!spec && s.prefix && name) { spec = s.long.find((l) => l.startsWith(name)); abbreviated ||= !!spec; }
+      if (!spec || (eq >= 0 && !/[=?]$/.test(spec))) { odd(); carry &&= eq < 0; continue; }
+      if (spec.endsWith("=")) opt(eq < 0); else role[k] = eq < 0 ? "flag" : "opt=";
+      continue;
+    }
+    const a = s.alone && /[a-zA-Z0-9]/.test(v[1]) ? s.alone.indexOf(v[1]) : -1;
+    if (a >= 0) {
+      flags.push(v.slice(0, 2));
+      const arg = s.alone.slice(a + 1, a + 3);
+      if (arg === "::") role[k] = v.length === 2 ? "flag" : "opt=";
+      else if (arg[0] === ":") opt(v.length === 2);
+      else if (v.length === 2) role[k] = "flag";
+      else odd();
+      continue;
+    }
+    role[k] = "flag";
+    for (let j = 1; j < v.length; j++) {
+      const at = /[a-zA-Z0-9]/.test(v[j]) ? s.short.indexOf(v[j]) : -1;
+      if (at < 0 && unknown === "flag" && !/[a-zA-Z0-9]/.test(v[j])) break;
+      flags.push("-" + v[j]);
+      if (at < 0) { if (unknown === "flag") continue; odd(); break; }
+      if (s.short[at + 1] === ":") { opt(j === v.length - 1); break; }
+    }
   }
-  return w.slice(s + 1).some((x) => longOption(x.value, "ext-diff", 3) || longOption(x.value, "textconv", 5));
+  return { role, maybe, flags, abbreviated, first };
 }
-/** git grep -O / --open-files-in-pager (also abbreviated, or in a bundle such as `-iO`): grep runs a pager program. */
-const pagerOpen = (values) => values.some((v) => longOption(v, "open-files-in-pager", 1) || shortValue(v, "OefABCm")?.ch === "O");
+
+// ---------- lifts: positive invocation schemas ----------
+
+/** A word that is data as written: no variable, substitution, glob, brace, ANSI-C quote or leading ~ (quoted glob characters are data). */
+const literal = (w, tilde = false) => !w.dyn && !w.glob && !w.brace && !w.ansi && (tilde || !w.raw.startsWith("~"));
+
+/**
+ * Indexes of the data words of words[from..] (operands and option values) when every word fits schema s, else null:
+ * an option the schema does not name, a missing value or one written like an option, more operands than s.max, or a
+ * word that is not literal data.
+ */
+function dataWords(words, from, s) {
+  const { role } = bindOptions(words, from, s);
+  const data = [];
+  for (let k = from; k < words.length; k++) {
+    const r = role[k], w = words[k];
+    if (r === "unknown" || !literal(w, s.tilde) || (r === "opt" && role[k + 1] !== "value") || (r === "value" && isOpt(w.value))) return null;
+    if (r === "value" || r === "opt=" || r === "operand") data.push(k);
+  }
+  return data.filter((k) => role[k] === "operand").length <= (s.max ?? Infinity) ? data : null;
+}
+
+// Read-only options of each search and viewer tool. Options that run or write something (rg --pre and -z, ag/ack
+// --pager, ack --output and -x, grep -Z/-z) are not listed, and long names are exact (no prefixes).
+const GREP = S("ivwxclLqsHhnaIrREFoe:A:B:C:m:", ["ignore-case", "invert-match", "word-regexp", "count", "files-with-matches", "quiet",
+  "line-number", "recursive", "extended-regexp", "fixed-strings", "only-matching", "regexp=", "max-count=", "context=", "include=",
+  "exclude=", "exclude-dir=", "color?"]);
+const SCHEMAS = {
+  grep: GREP, egrep: GREP, fgrep: GREP,
+  rg: S("iSsvwxclLnNHhoqFuUe:g:t:T:A:B:C:m:", ["ignore-case", "smart-case", "invert-match", "word-regexp", "count", "files-with-matches",
+    "line-number", "no-heading", "with-filename", "only-matching", "fixed-strings", "hidden", "no-ignore", "follow", "files", "regexp=",
+    "glob=", "type=", "context=", "max-count=", "max-depth=", "color="]),
+  ag: S("ilLcvwQsSuUtaf0A:B:C:G:g:m:", ["ignore-case", "files-with-matches", "count", "invert-match", "word-regexp", "literal",
+    "hidden", "unrestricted", "nocolor", "noheading", "ignore=", "depth="]),
+  ack: S("ilLcvwQhHIsA:B:C:m:", ["ignore-case", "smart-case", "invert-match", "word-regexp", "literal", "count", "files-with-matches",
+    "nocolor", "noheading", "type=", "ignore-dir=", "context="]),
+  cat: S("AbeEnstTuvl", ["number", "number-nonblank", "show-all", "show-ends", "show-tabs", "squeeze-blank", "show-nonprinting"]),
+  head: S("qvn:c:", ["lines=", "bytes=", "quiet", "silent", "verbose"], { count: true }),
+  tail: S("fFqrvn:c:", ["lines=", "bytes=", "follow", "quiet", "silent", "verbose", "retry"], { count: true }),
+  wc: S("lwcmL", ["lines", "words", "bytes", "chars", "max-line-length"]),
+  ls: S("1aAcCdFGhiklLmnoprRsStuUx", ["all", "almost-all", "human-readable", "classify", "recursive", "reverse", "directory", "color?"]),
+  stat: S("LFnqlrsxc:", ["dereference", "terse", "format=", "printf="]),
+  test: S("abcdefghkLnoprsStuwxzGO"),
+  jq: S("rcnesjaSCMR", ["raw-output", "compact-output", "null-input", "exit-status", "slurp", "sort-keys", "raw-input", "tab", "indent="]),
+  echo: S("neE", [], { leading: true }),
+  printf: S("", [], { leading: true }),
+  pbcopy: S("", [], { max: 0 }),
+};
+const SEARCH = new Set(["grep", "egrep", "fgrep", "rg", "ag", "ack"]);
+// Commands prose may be piped into: they only print or copy text, and each one has its own schema.
+const SINK = new Set(["wc", "pbcopy", "head", "tail", "grep", "egrep", "fgrep", "rg", "cat", "jq"]);
+// xargs options that only shape how input lines become arguments (no -o, -p, -E, -a or optional-value long options).
+const XARGS_LIFT = S("0rtI:n:L:P:s:d:", ["null", "no-run-if-empty", "verbose", "max-args=", "max-procs=", "max-chars=", "delimiter="], { leading: true });
+const SED_PRINT = /^(\/[^/\\;]*\/|\d+)(,(\/[^/\\;]*\/|\+?\d+|\$))?p$/;
+const FIND_TEST = /^-(name|iname|path|ipath|type|maxdepth|mindepth)$/;
+
+// gh: title/body/notes text and plain fields; no --web or --editor (they start a program) and no file or stdin input.
+const GH_MESSAGE = S("dfR:t:b:B:H:l:a:r:m:n:", ["title=", "body=", "repo=", "base=", "head=", "label=", "assignee=", "reviewer=",
+  "milestone=", "draft", "fill", "notes=", "prerelease", "add-label=", "remove-label=", "target="], { max: 1 });
 // gh api: only an issue or a comment on one, created by the default POST with literal title/body fields.
+const GH_API = S("f:", ["raw-field="], { max: 0 });
 const GH_API_ENDPOINT = /^\/?repos\/[\w.-]+\/[\w.-]+\/issues(\/\d+\/comments)?$/;
 const GH_API_FIELD = /^(title|body)=(?!@)/;
 
+// git option tables, checked against git: read by the lift schemas, the --output scan and the destructive checks. In
+// the log family only diff letters share a word (`-pS x` gives x to -S); revision letters stand alone (git rejects
+// `-iS`, after it has opened any --output file). Long names are exact there; parse-options commands take prefixes.
+const LOG_FLAGS = ["all", "oneline", "stat", "patch", "numstat", "shortstat", "summary", "name-only", "name-status", "raw",
+  "graph", "decorate", "no-decorate", "merges", "no-merges", "first-parent", "reverse", "full-history", "regexp-ignore-case",
+  "fixed-strings", "extended-regexp", "perl-regexp", "basic-regexp", "all-match", "invert-grep", "pickaxe-all",
+  "pickaxe-regex", "branches", "tags", "remotes", "source", "date-order", "topo-order", "author-date-order", "left-right",
+  "cherry-pick", "boundary", "abbrev-commit", "no-abbrev-commit", "color", "no-color", "no-patch", "quiet",
+  "ignore-all-space", "ignore-space-change", "word-diff", "minimal", "full-index", "binary", "no-renames", "find-renames",
+  "relative", "simplify-by-decoration", "use-mailmap", "mailmap", "show-signature", "parents", "children", "exit-code",
+  "check", "compact-summary", "dirstat", "histogram", "patience", "follow", "no-walk", "cached", "staged", "stdout",
+  "cover-letter", "count", "objects", "pretty?", "format?"];
+const GIT_LOG = S("pwuszRabS:G:", [...LOG_FLAGS, "grep=", "author=", "committer="], { alone: "iEFPmcrtn:U::M::C::B::", count: true });
+const GIT_SHORTLOG = S("nsec", [...LOG_FLAGS, "grep=", "author=", "committer", "numbered", "email"], { alone: "puiEFPmrtzwbRaS:G:", count: true });
+const GIT_GREP = S("nFiEPGwvlLchHIoqzra", ["fixed-strings", "line-number", "ignore-case", "extended-regexp", "perl-regexp",
+  "basic-regexp", "word-regexp", "invert-match", "files-with-matches", "files-without-match", "count", "cached", "untracked",
+  "no-index", "recurse-submodules", "all-match", "and", "or", "not", "full-name", "break", "heading", "show-function",
+  "function-context", "column", "only-matching", "null", "quiet", "text"], { alone: "e:" });
+const GIT_REF = S("lavrinu:", ["list", "all", "remotes", "verbose", "no-color", "color", "column", "no-column", "omit-empty",
+  "ignore-case", "show-current", "shell", "perl", "python", "tcl", "format=", "sort=", "points-at=", "set-upstream-to="], { prefix: true });
+const GIT_TABLES = [
+  [/^shortlog$/, GIT_SHORTLOG],
+  [/^(log|show|diff|diff-tree|diff-index|diff-files|format-patch|whatchanged|rev-list)$/, GIT_LOG],
+  [/^grep$/, GIT_GREP],
+  [/^(branch|tag|for-each-ref)$/, GIT_REF],
+  [/^push$/, S("o:", ["push-option=", "repo=", "receive-pack=", "exec="], { prefix: true })],
+  [/^clean$/, S("e:", ["exclude="], { prefix: true })],
+];
+const gitTable = (sub) => GIT_TABLES.find(([re]) => re.test(sub || ""))?.[1] || S("");
+// Subcommands that reject --output, checked against git (blame, revert, cherry-pick, bundle, archive and the log and
+// diff families accept it).
+const GIT_NO_OUTPUT = /^(grep|branch|tag|for-each-ref|status|ls-files|ls-tree|cat-file|show-ref|rev-parse|describe|cherry|config|notes|remote|worktree|count-objects|commit|merge|add|checkout|switch|restore|apply|am)$/;
+
+// A lift accepts before the git subcommand only -C <dir>, -c with a key that changes how output looks or who is
+// named, and --no-pager: any other override, --exec-path, --git-dir, … could start another program.
+const GIT_GLOBAL = S("C:c:P", ["no-pager"], { leading: true, tilde: true });
+const GIT_SAFE_CONFIG = /^(color\.[\w.-]+|core\.quotepath|user\.(name|email))=/i;
+// Lift schemas of git subcommands (two words for notes and stash). No -e/--edit, -S/--gpg-sign, -F, -t or -v: they
+// start an editor or a signing program, or read a file.
+const GIT_LIFT = {
+  commit: S("aqsvnm:", ["all", "amend", "no-edit", "signoff", "quiet", "verbose", "no-verify", "allow-empty", "allow-empty-message", "message="]),
+  tag: S("am:", ["annotate", "message="]),
+  "notes add": S("m:", ["message="]),
+  "notes append": S("m:", ["message="]),
+  "stash push": S("ukqm:", ["include-untracked", "keep-index", "quiet", "message="]),
+  "stash save": S("ukq", ["include-untracked", "keep-index", "quiet"]),
+  log: GIT_LOG, show: GIT_LOG, diff: GIT_LOG, shortlog: GIT_SHORTLOG, grep: GIT_GREP,
+  status: S("sbz", ["short", "branch", "long", "porcelain?", "ignored?", "untracked-files?"]),
+};
+/** Data words of a git invocation whose global options and subcommand (one of `subs`) fit their lift schemas, else null. */
+function gitData(w, subs) {
+  const g = bindOptions(w, 1, GIT_GLOBAL);
+  const data = [];
+  for (let k = 1; k < g.first; k++) {
+    const r = g.role[k], v = w[k].value;
+    if (!["flag", "opt", "value"].includes(r) || !literal(w[k], true)) return null;
+    if (r === "value" && (isOpt(v) || (w[k - 1].value === "-c" && !GIT_SAFE_CONFIG.test(v)))) return null;
+    if (r === "value") data.push(k);
+  }
+  const s = g.first, two = w[s]?.value + " " + w[s + 1]?.value;
+  const sub = subs.includes(two) ? two : subs.includes(w[s]?.value) ? w[s].value : null;
+  const rest = sub && literal(w[s]) ? dataWords(w, s + sub.split(" ").length, GIT_LIFT[sub]) : null;
+  return rest && [...data, ...rest];
+}
+
 /**
- * The reviewed lift rules. A lift is granted to a rule family, not to a list of exact inputs: each rule names the
- * commands it covers and returns the indexes of the words that are prose (never run), or null when this invocation
- * is outside the rule. Every rule has paired pass/block fixtures in guard-cases.json (liftRules).
+ * The reviewed lift rules. Each rule is a positive schema: it names its commands and returns the indexes of the data
+ * words (operands and option values: never run), or null when the invocation is outside the schema. Then the
+ * original check's block stands. Every rule has paired pass/block fixtures in guard-cases.json (liftRules), and a
+ * property test checks that an unknown option, a glob or a variable in any pass form loses the lift.
  */
 export const LIFT_RULES = [
-  { name: "search-pattern", commands: SEARCH, prose: (w) => range(1, w.length) },
-  { name: "file-view", commands: VIEW, prose: (w) => range(1, w.length) },
-  { name: "jq-filter", commands: new Set(["jq"]), prose: (w) => range(1, w.length) },
-  { name: "print-text", commands: new Set(["echo", "printf"]), prose: (w) => range(1, w.length) },
-  { name: "clipboard-sink", commands: new Set(["pbcopy"]), prose: () => [] },
+  { name: "search-pattern", commands: SEARCH, data: (w) => dataWords(w, 1, SCHEMAS[w[0].value]) },
+  { name: "file-view", commands: new Set(["cat", "head", "tail", "wc", "ls", "stat", "test"]), data: (w) => dataWords(w, 1, SCHEMAS[w[0].value]) },
+  { name: "jq-filter", commands: new Set(["jq"]), data: (w) => dataWords(w, 1, SCHEMAS.jq) },
+  { name: "print-text", commands: new Set(["echo", "printf"]), data: (w) => dataWords(w, 1, SCHEMAS[w[0].value]) },
+  { name: "clipboard-sink", commands: new Set(["pbcopy"]), data: (w) => dataWords(w, 1, SCHEMAS.pbcopy) },
   {
+    // xargs grep …: the words xargs appends from its input can only be more grep options or files, and no grep option
+    // runs or writes anything. rg, ag and ack get no xargs lift (--pre, --pager and --output could arrive that way).
     name: "xargs-search", commands: new Set(["xargs"]),
-    prose: (w) => { const k = xargsCommand(w, 1); return w[k] && (SEARCH.has(w[k].value) || VIEW.has(w[k].value)) ? range(k + 1, w.length) : null; },
+    data: (w) => {
+      const c = bindOptions(w, 1, XARGS_LIFT).first;
+      if (!/^[ef]?grep$/.test(w[c]?.value || "") || !literal(w[c])) return null;
+      const own = dataWords(w.slice(0, c), 1, XARGS_LIFT), search = dataWords(w, c + 1, GREP);
+      return own && search && [...own, ...search];
+    },
   },
   {
+    // find <paths> [-name|-iname|-path|-ipath|-type|-maxdepth|-mindepth <value>]… -exec <search> … {} (+|;): the found
+    // paths start with a start path, so they are never read as options.
     name: "find-exec-search", commands: new Set(["find"]),
-    prose: (w) => {
-      const values = w.map((x) => x.value);
-      const start = findStart(values, 1);
-      const ex = findExpression(values, start.at);
-      if (start.paths.length || start.attached || ex.del || ex.writes || !ex.execs.length || ex.execs.some((e) => !SEARCH.has(values[e.from]))) return null;
-      return ex.execs.flatMap((e) => range(e.from + 1, e.to));
+    data: (w) => {
+      const data = [];
+      let k = 1;
+      for (; k < w.length && !/^[-(!]/.test(w[k].value); k++) { if (!literal(w[k])) return null; data.push(k); }
+      for (; FIND_TEST.test(w[k]?.value); k += 2) { if (!w[k + 1] || !literal(w[k + 1]) || isOpt(w[k + 1].value)) return null; data.push(k + 1); }
+      const end = w.length - 1, term = w[end]?.value;
+      if (w[k]?.value !== "-exec" || !SEARCH.has(w[k + 1]?.value) || !(term === ";" || (term === "+" && w[end - 1].value === "{}"))) return null;
+      const search = dataWords(w.slice(0, end), k + 2, SCHEMAS[w[k + 1].value]);
+      return search && [...data, ...search];
     },
   },
   {
     name: "sed-print", commands: new Set(["sed"]),
-    prose: (w) => {
-      const args = w.slice(1).map((x) => x.value);
-      const script = args.filter((v) => !isOpt(v));
-      return args.includes("-n") && args.every((v) => !isOpt(v) || v === "-n") && script.length >= 1
-        && /^(\/[^/\\;]*\/|\d+)(,(\/[^/\\;]*\/|\+?\d+|\$))?p$/.test(script[0]) ? [1 + args.indexOf(script[0])] : null;
-    },
+    data: (w) => { const data = dataWords(w, 1, S("n")); return data?.length && w.some((x) => /^-n+$/.test(x.value)) && SED_PRINT.test(w[data[0]].value) ? data : null; },
   },
   {
     name: "gh-message", commands: new Set(["gh"]),
-    prose: (w) => {
-      const sub = w[1]?.value;
-      if (!(/^(pr|issue)$/.test(sub) && /^(create|comment|edit)$/.test(w[2]?.value)) && !(sub === "release" && /^(create|edit)$/.test(w[2]?.value))) return null;
-      return [...valueAfter(w, 2, /^(--title|-t|--body|-b|--notes)$/), ...range(2, w.length).filter((k) => /^--(title|body|notes)=/.test(w[k].value))];
+    data: (w) => {
+      const [sub, act] = [w[1]?.value, w[2]?.value];
+      const ok = (/^(pr|issue)$/.test(sub) && /^(create|comment|edit)$/.test(act)) || (sub === "release" && /^(create|edit)$/.test(act));
+      return ok && literal(w[1]) && literal(w[2]) ? dataWords(w, 3, GH_MESSAGE) : null;
     },
   },
   {
     name: "gh-api-issue", commands: new Set(["gh"]),
-    prose: (w) => {
-      if (w[1]?.value !== "api" || !GH_API_ENDPOINT.test(w[2]?.value || "")) return null;
-      const out = [];
-      for (let k = 3; k < w.length; k++) {
-        const v = w[k].value;
-        if ((v === "-f" || v === "--raw-field") && GH_API_FIELD.test(w[k + 1]?.value || "")) out.push(++k);
-        else if (/^--raw-field=/.test(v) && GH_API_FIELD.test(v.slice(12))) out.push(k);
-        else return null;
-      }
-      return out.length ? out : null;
+    data: (w) => {
+      if (w[1]?.value !== "api" || !GH_API_ENDPOINT.test(w[2]?.value || "") || !literal(w[2])) return null;
+      const data = dataWords(w, 3, GH_API);
+      return data?.length && data.every((k) => GH_API_FIELD.test(w[k].value.replace(/^(-f|--raw-field=)/, ""))) ? data : null;
     },
   },
-  {
-    name: "git-message", commands: new Set(["git"]),
-    prose: (w) => {
-      const s = gitSubcommand(w);
-      const sub = w[s]?.value;
-      if (gitHelper(w, s)) return null;
-      const message = () => [
-        ...valueAfter(w, s + 1, /^(-[a-zA-Z]*m|--message)$/),
-        ...range(s + 1, w.length).filter((k) => /^(-m.|--message=)/.test(w[k].value)),
-      ];
-      if (sub === "commit" || sub === "tag") return message();
-      if (sub === "notes" && /^(add|append)$/.test(w[s + 1]?.value)) return message();
-      if (sub === "stash" && /^(push|save)$/.test(w[s + 1]?.value)) return w[s + 1].value === "save" ? range(s + 2, w.length).filter((k) => !isOpt(w[k].value)) : message();
-      return null;
-    },
-  },
-  {
-    name: "git-read", commands: new Set(["git"]),
-    prose: (w) => {
-      const s = gitSubcommand(w);
-      const sub = w[s]?.value;
-      if (!/^(log|show|shortlog|diff|blame|status|grep)$/.test(sub) || gitHelper(w, s)) return null;
-      if (sub === "grep" && pagerOpen(before(w.slice(s + 1)).map((x) => x.value))) return null;
-      return [
-        ...range(s + 1, w.length).filter((k) => !isOpt(w[k].value) || /^(--grep=|--author=|--committer=|-S.|-G.)/.test(w[k].value)),
-        ...valueAfter(w, s + 1, /^(-S|-G|-e|--grep|--author|--committer)$/),
-      ];
-    },
-  },
+  { name: "git-message", commands: new Set(["git"]), data: (w) => gitData(w, ["commit", "tag", "notes add", "notes append", "stash push", "stash save"]) },
+  { name: "git-read", commands: new Set(["git"]), data: (w) => gitData(w, ["log", "show", "diff", "shortlog", "grep", "status"]) },
 ];
 
-/** Word indexes of a command that are prose (never run), or null when no lift rule covers the invocation. */
-function proseWords(c) {
+/** Word indexes of a command that are data (never run), or null when no lift schema fits the invocation. */
+function liftData(c) {
   const w = c.words;
   for (const rule of LIFT_RULES) {
     if (!rule.commands.has(w[0].value)) continue;
-    const prose = rule.prose(w);
-    if (prose) return prose;
+    const data = rule.data(w);
+    if (data) return data;
   }
   return null;
 }
 
-/** True when v is the long option `full`, or (min letters or more) an abbreviation of it as git accepts. */
-const longOption = (v, full, min = full.length) => { const m = /^--([a-z][a-z0-9-]*)(=|$)/.exec(v); return !!m && m[1].length >= min && full.startsWith(m[1]); };
-/** Output that could create or overwrite a file, or run another program: an output option, or a redirect to a file. */
-// Long options are also matched by prefix (git, getopt_long and Getopt::Long accept `--out`, `--pag`).
-const writesOrRuns = (c) => c.words.some((w, k) => k > 0 && (["output", "pre", "pager", "hostname-bin"].some((o) => longOption(w.value, o, 3))
-    || (/^-[a-zA-Z0-9]*o/.test(w.value) && !SEARCH.has(c.words[0].value))))
-  || c.redirs.some((r) => r.target && /[>]/.test(r.op) && r.target.value !== "/dev/null")
-  || c.redirs.some((r) => r.op === "<>");
+/** A redirect that could create or overwrite a file. */
+const writes = (c) => c.redirs.some((r) => (r.target && />/.test(r.op) && r.target.value !== "/dev/null") || r.op === "<>");
 
 /**
- * True when every command is in the plain subset, every command is lift-eligible (it has an allowlist rule, or it
- * carries its own confirmation marker), nothing writes a file or pipes into anything but a text sink, and the
- * original check passes once prose words are replaced, comments other than the marker are dropped, and each marker
- * is read with its own command only.
+ * True when every command is in the plain subset, every command is lift-eligible (a schema fits it, or it carries its
+ * own confirmation marker), nothing writes a file or pipes into anything but a text sink, and the original check
+ * passes once data words are replaced, comments other than the marker are dropped, and each marker is read with its
+ * own command only.
  */
 export function allowlisted(cmd, cwd, root, lx = lex(cmd)) {
   if (lx.unknown || !lx.cmds.length) return false;
-  const rules = lx.cmds.map((c) => (c.words.length ? proseWords(c) : null));
   for (const [idx, c] of lx.cmds.entries()) {
     if (c.header || c.assigns.length || c.docs.length || c.strings.length || c.subs.length || c.late || !c.words.length) return false;
     const w0 = c.words[0];
     if (w0.glob || w0.brace || w0.quoted || w0.value.includes("/")) return false;
-    if (rules[idx] === null && (!c.marker || c.sep === "|" || c.pipeIn)) return false;
-    if (writesOrRuns(c)) return false;
+    const data = liftData(c);
+    if (data === null && (!c.marker || c.sep === "|" || c.pipeIn)) return false;
+    if (writes(c)) return false;
     if (c.sep === "|" && !SINK.has(lx.cmds[idx + 1]?.words[0]?.value)) return false;
-    const prose = new Set(rules[idx] || []);
-    for (const [k, w] of c.words.entries()) if (w.dyn || w.ansi || (w.doc !== null && !prose.has(k))) return false;
+    const masked = new Set(data || []);
+    for (const [k, w] of c.words.entries()) if (w.dyn || w.ansi || (w.doc !== null && !masked.has(k))) return false;
     if (c.redirs.some((r) => r.target && (r.target.dyn || r.target.glob || r.target.brace))) return false;
-    const text = [...c.words.map((w, k) => (prose.has(k) ? "x" : w.raw)), ...c.redirs.map((r) => r.raw)].join(" ")
+    const text = [...c.words.map((w, k) => (masked.has(k) ? "x" : w.raw)), ...c.redirs.map((r) => r.raw)].join(" ")
       + (c.marker ? ` # open-adhd:confirmed ${c.marker}` : "");
     if (legacyCheck(text, cwd, root)) return false;
   }
@@ -377,56 +509,57 @@ function markerWords(marker) {
   return new Set(words.filter(Boolean).map(norm));
 }
 
-/** A path with the symlinks of its longest existing prefix resolved. */
-function realPath(abs) {
-  const rest = [];
-  for (let dir = abs; ; dir = path.dirname(dir)) {
-    try { return path.join(fs.realpathSync(dir), ...rest); } catch {}
-    if (path.dirname(dir) === dir) return abs;
-    rest.unshift(path.basename(dir));
+/**
+ * Path readings for one evaluation. Each realpath lookup is made once and counted (`lookups`), so a chain of cd and
+ * delete targets costs at most one lookup per distinct path.
+ */
+class Paths {
+  constructor() { this.cache = new Map(); this.lookups = 0; }
+  /** The real path of p, or null when it does not exist. */
+  real(p) {
+    if (!this.cache.has(p)) {
+      this.lookups++;
+      let r = null;
+      try { r = fs.realpathSync(p); } catch {}
+      this.cache.set(p, r);
+    }
+    return this.cache.get(p);
+  }
+  /** A path with the symlinks of its longest existing prefix resolved. */
+  resolved(abs) {
+    const r = this.real(abs);
+    if (r !== null) return r;
+    const parent = path.dirname(abs);
+    return parent === abs ? abs : path.join(this.resolved(parent), path.basename(abs));
+  }
+  /**
+   * The path the kernel reaches for v from dir: every existing component is resolved (symlinks included) before the
+   * next ".." is applied, so `link/../x` leads to the parent of the link's target, not to `x` beside the link.
+   */
+  physical(dir, v) {
+    let cur = path.isAbsolute(v) ? "/" : this.resolved(dir);
+    let exists = true;
+    for (const part of String(v).split("/")) {
+      if (!part || part === ".") continue;
+      if (part === "..") { cur = path.dirname(cur); continue; }
+      cur = path.join(cur, part);
+      if (exists) { const r = this.real(cur); if (r === null) exists = false; else cur = r; }
+    }
+    return cur;
+  }
+  /** The paths v may name from dir: as written (what `cd` does logically) and as the kernel resolves it. */
+  readings(dir, v) { return [...new Set([path.resolve(dir, v), this.physical(dir, v)])]; }
+  /** The directories a cd / git -C to w may reach (logical and physical), or null when they cannot be known. */
+  moveTo(w, cwd) {
+    if (!w) return [home()];
+    const v = w.value;
+    if (w.dyn || w.glob || w.brace || v === "-") return null;
+    if (v === "~" || v.startsWith("~/")) return this.readings("/", home() + v.slice(1));
+    if (v.startsWith("~")) return null;
+    if (path.isAbsolute(v)) return this.readings("/", v);
+    return cwd === null ? null : this.readings(cwd, v);
   }
 }
-
-/**
- * The path the kernel reaches for v from dir: every existing component is resolved (symlinks included) before the
- * next ".." is applied, so `link/../x` leads to the parent of the link's target, not to `x` beside the link.
- */
-function physical(dir, v) {
-  let cur = path.isAbsolute(v) ? "/" : realPath(dir);
-  let exists = true;
-  for (const part of String(v).split("/")) {
-    if (!part || part === ".") continue;
-    if (part === "..") { cur = path.dirname(cur); continue; }
-    cur = path.join(cur, part);
-    if (exists) { try { cur = fs.realpathSync(cur); } catch { exists = false; } }
-  }
-  return cur;
-}
-/** The paths v may name from dir: as written (what `cd` does logically) and as the kernel resolves it. */
-const readings = (dir, v) => [...new Set([path.resolve(dir, v), physical(dir, v)])];
-
-/** The directories a cd / git -C to w may reach (logical and physical), or null when they cannot be known. */
-function moveTo(w, cwd) {
-  if (!w) return [home()];
-  const v = w.value;
-  if (w.dyn || w.glob || w.brace || v === "-") return null;
-  if (v === "~" || v.startsWith("~/")) return readings("/", home() + v.slice(1));
-  if (v.startsWith("~")) return null;
-  if (path.isAbsolute(v)) return readings("/", v);
-  return cwd === null ? null : readings(cwd, v);
-}
-
-/**
- * Directories a command may run in, without repeats. null (unknown, which fails closed) when one is unknown or when
- * more than 32 are possible: every cd doubles them, as each one may fail.
- */
-function dirSet(dirs) {
-  if (!dirs || dirs.includes(null)) return null;
-  const out = [...new Set(dirs)];
-  return out.length > 32 ? null : out;
-}
-/** The directories after a cd / chdir to w from each of dirs (only the new ones; a cd may also fail), or null. */
-const movedFrom = (dirs, w) => dirSet(dirs && dirs.flatMap((d) => moveTo(w, d) || [null]));
 
 /** The words after the leaders the lexer also knows (`time [-p|--]`, `!`, `command`, `builtin`, `nohup`). */
 const stripLeaders = (words) => words.slice(afterLeaders(words));
@@ -440,8 +573,24 @@ const PARALLEL_LONG = ["jobs", "max-procs", "max-args", "max-replace-args", "ssh
 const SUDO_LONG = ["user", "group", "close-from", "chdir", "host", "prompt", "chroot", "role", "type", "command-timeout", "other-user"];
 
 class Detector {
-  constructor(cwd, root) { this.cwd0 = cwd; this.root = root; this._base = undefined; this.alts = 0; }
+  // `stats` records the work done: the most possible directories, realpath lookups, and option words read.
+  constructor(cwd, root, stats = {}) {
+    this.cwd0 = cwd; this.root = root; this._base = undefined; this.alts = 0;
+    this.paths = new Paths(); this.memos = []; this.stats = Object.assign(stats, { dirs: 1, lookups: 0, optionWords: 0 });
+  }
   get base() { if (this._base === undefined) this._base = this.root || gitRoot(this.cwd0) || this.cwd0; return this._base; }
+  /**
+   * Directories a command may run in, without repeats. null (unknown, which fails closed) when one is unknown or when
+   * more than 32 are possible: every cd doubles them, as each one may fail.
+   */
+  dirSet(dirs) {
+    if (!dirs || dirs.includes(null)) return null;
+    const out = [...new Set(dirs)];
+    this.stats.dirs = Math.max(this.stats.dirs, Math.min(out.length, 33));
+    return out.length > 32 ? null : out;
+  }
+  /** The directories after a cd / chdir to w from each of dirs (only the new ones; a cd may also fail), or null. */
+  movedFrom(dirs, w) { return this.dirSet(dirs && dirs.flatMap((d) => this.paths.moveTo(w, d) || [null])); }
 
   walk(text, env, depth = 0, lx = lex(text, env.nested)) {
     if (depth > 6) hit("unknown", "nested shell");
@@ -505,7 +654,10 @@ class Detector {
     let i = 0;
     // Other readings of an unknown long option (as taking a value) are checked too.
     const alts = [];
-    const skip = (short = "", long = [], k = i + 1) => skipOptions(words, k, short, long, alts);
+    // One memo per option table: every word is read once, however many unknown long options branch.
+    const memos = new Map();
+    const memo = (key) => { if (!memos.has(key)) { memos.set(key, new Map()); this.memos.push(memos.get(key)); } return memos.get(key); };
+    const skip = (short = "", long = [], k = i + 1) => skipOptions(words, k, short, long, alts, memo(short + long));
     const also = () => {
       for (const k of new Set(alts.splice(0))) {
         if (k >= words.length) continue;
@@ -593,7 +745,7 @@ class Detector {
             if (sv?.ch === "C" || /^--chdir(=|$)/.test(v)) env = this.chdir(env, sv ? (sv.rest ? { ...words[k], value: sv.rest } : words[k + 1]) : v.includes("=") ? { ...words[k], value: v.slice(8) } : words[k + 1]);
             if (sv) { k += sv.rest ? 1 : 2; continue; }
             if (/^--(unset|chdir)$/.test(v)) { k += 2; continue; }
-            if (v.startsWith("--") && !v.includes("=")) { alts.push(skipOptions(words, k + 2, "uCP", ["unset", "chdir"])); k++; continue; }
+            if (v.startsWith("--") && !v.includes("=")) { alts.push(skipOptions(words, k + 2, "uCP", ["unset", "chdir"], null, memo("env"))); k++; continue; }
             if (isOpt(v)) { k++; continue; }
             if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(v)) { if (OFF_ENV.test(v)) hit("killswitch"); k++; continue; }
             break;
@@ -606,12 +758,12 @@ class Detector {
           // Its own options come first; every reading of an unknown long option is checked.
           const end = words.findIndex((x) => /^:::+$/.test(x.value));
           const from = [];
-          from.push(skipOptions(words, i + 1, PARALLEL_SHORT, PARALLEL_LONG, from));
+          from.push(skipOptions(words, i + 1, PARALLEL_SHORT, PARALLEL_LONG, from, memo("parallel")));
           for (const k of new Set(from)) this.run(words.slice(k, end < 0 ? words.length : end), c, env, { ...o, xargs: true });
           return;
         }
         // An inner xargs never clears the context of an outer one, which still appends its words.
-        case "xargs": return this.run(words.slice(xargsCommand(words, i + 1)), c, env, { ...o, xargs: o.xargs ? true : xargsReplace(words, i + 1) || true });
+        case "xargs": return this.run(words.slice(xargsCommand(words, i + 1, memo("xargs"))), c, env, { ...o, xargs: o.xargs ? true : xargsReplace(words, i + 1) || true });
         case "eval": return this.payload(args.map((x) => x.value).join(" "), env, o.depth, env.dialect);
         case "trap": {
           let k = 0;
@@ -674,7 +826,7 @@ class Detector {
 
   /** env with the command run from directory w (env -C, sudo -D): unknown when w is unknown or outside the repository. */
   chdir(env, w) {
-    const to = movedFrom(env.cwds, w);
+    const to = this.movedFrom(env.cwds, w);
     return { ...env, cwds: to && !to.some((d) => this.outside(d)) ? to : null };
   }
 
@@ -694,8 +846,8 @@ class Detector {
     if (name === "cd" || name === "pushd") {
       // A cd may fail or be skipped, so every directory reached so far stays possible; one unknown or outside makes all unknown.
       const arg = args.find((x) => !isOpt(x.value) || x.value === "-");
-      const next = movedFrom(env.cwds, arg);
-      env.cwds = !next || next.some((to) => this.outside(to)) ? null : dirSet([...env.cwds, ...next]);
+      const next = this.movedFrom(env.cwds, arg);
+      env.cwds = !next || next.some((to) => this.outside(to)) ? null : this.dirSet([...env.cwds, ...next]);
       return;
     }
     if (name === "popd") { env.cwds = null; return; }
@@ -828,7 +980,7 @@ class Detector {
       const v = args[i].value;
       if (/^-C/.test(v)) {
         moved = v === "-C" ? args[i + 1] : { ...args[i], value: v.slice(2) };
-        gitCwds = movedFrom(gitCwds, moved);
+        gitCwds = this.movedFrom(gitCwds, moved);
         i += v === "-C" ? 2 : 1;
         continue;
       }
@@ -861,28 +1013,19 @@ class Detector {
         else if (longOption(v, "open-files-in-pager", 1) && v.includes("=")) scanCode(v.slice(v.indexOf("=") + 1));
       }
     }
-    // A file written by --output (also abbreviated) must name a literal path, and never the kill switch. Words are read
-    // left to right; a word is skipped only when it is surely the value of the option before it (a value option of the
-    // subcommand such as `--grep '--output'` or `-e '--output'`, or --output itself). When that option follows an
-    // option that is not a known flag, it may itself be a value: the binding is unclear, the next word is read too
-    // (also a `--` after it), and a missing value after such an --output is not an error (git would stop). On
-    // subcommands known to have no --output only the kill switch is checked.
-    const [, valueOpt, flagOpt] = GIT_SCAN.find(([re]) => re.test(sub || "")) || [null, /$^/, /$^/];
+    // A file written by --output (also abbreviated) must name a literal path, and never the kill switch. The words are
+    // bound with the subcommand's option table; a word is skipped only when it is surely the value of the option
+    // before it (`--grep '--output'`, `-pS '--output'`). After an option the table does not know (--output itself
+    // included), the next word may be its value: it is read as an option too, and a missing value is not an error
+    // there (git would stop). On subcommands known to have no --output only the kill switch is checked.
     const noOutput = GIT_NO_OUTPUT.test(sub || "");
-    let bound = -1;
+    const b = bindOptions(rest, 0, gitTable(sub));
     for (let k = 0; k < rest.length; k++) {
-      if (k === bound) continue;
-      const v = rest[k].value, prev = rest[k - 1]?.value || "";
-      const pending = k > 0 && k - 1 !== bound && (valueOpt.test(prev) || (longOption(prev, "output", 3) && !prev.includes("=")));
-      if (v === "--") { if (pending) continue; break; }
-      // A short option with its value attached (`-n1`, `-U3`) or a count (`-5`) never takes the next word.
-      const unsure = k > 0 && k - 1 !== bound && isOpt(prev) && !prev.includes("=") && !/^-[a-zA-Z]?\d+$/.test(prev) && !flagOpt.test(prev);
-      if (valueOpt.test(v)) { if (!unsure) bound = k + 1; continue; }
-      if (!longOption(v, "output", 3)) continue;
+      const v = rest[k].value, role = b.role[k];
+      if (role === "operand" || role === "end" || (role === "value" && !b.maybe[k]) || !longOption(v, "output", 3)) continue;
       const out = v.includes("=") ? { ...rest[k], value: v.slice(v.indexOf("=") + 1) } : rest[k + 1];
-      if (!v.includes("=") && !unsure) bound = k + 1;
       if (out && offPath(out.value)) hit("killswitch");
-      if (!noOutput && (out ? !out.value || out.dyn : !unsure)) hit("unknown", "git --output");
+      if (!noOutput && (out ? !out.value || out.dyn : !b.maybe[k])) hit("unknown", "git --output");
     }
     const { flags, plain, help, abbreviated } = gitOptions(sub, rest);
     if (help) return;
@@ -927,7 +1070,7 @@ class Detector {
     else if (!(allowDot && (v === "." || v === "./")) && /^(\/|\*|\.\.?\/?\*?)$/.test(v)) return v;
     else if (path.isAbsolute(v)) abs = v;
     else if (!env.cwds) return v;
-    const all = abs ? readings("/", abs) : env.cwds.flatMap((d) => readings(d, v));
+    const all = abs ? this.paths.readings("/", abs) : env.cwds.flatMap((d) => this.paths.readings(d, v));
     return all.some((a) => this.outside(a)) ? v : "";
   }
 
@@ -937,9 +1080,9 @@ class Detector {
    */
   outside(abs) {
     const check = (a, base, h) => a === h || a === "/" || !inside(base, a) || encloses(a, base) || encloses(a, h);
-    const real = realPath(abs);
+    const real = this.paths.resolved(abs);
     // A path that is already physical is compared with the physical repository only.
-    return (real !== abs && check(abs, this.base, home())) || check(real, realPath(this.base), realPath(home()));
+    return (real !== abs && check(abs, this.base, home())) || check(real, this.paths.resolved(this.base), this.paths.resolved(home()));
   }
 
   confirm(what, targets, o) {
@@ -951,72 +1094,16 @@ class Detector {
   }
 }
 
-// For the --output scan, per subcommand: options whose next word is always their value (text, never an option of its
-// own), and flags that never take the next word (checked against git: `git <sub> <flag> --bogus` still rejects
-// --bogus, or git rejects the flag itself). Any other option may take the next word. On the log family -e, --format,
-// --sort and --points-at take no next word, nor does shortlog's --committer; -n takes one, except in shortlog.
-const GIT_LOG_FLAGS = "-[pusiEFPmcrtzwbRa]|--(" + [
-  "all|oneline|stat|patch|numstat|shortstat|summary|name-only|name-status|raw|graph|decorate|no-decorate|merges",
-  "no-merges|first-parent|reverse|full-history|regexp-ignore-case|fixed-strings|extended-regexp|perl-regexp",
-  "basic-regexp|all-match|invert-grep|pickaxe-all|pickaxe-regex|branches|tags|remotes|source|date-order|topo-order",
-  "author-date-order|left-right|cherry-pick|boundary|abbrev-commit|no-abbrev-commit|color|no-color|no-patch|quiet",
-  "ignore-all-space|ignore-space-change|word-diff|minimal|full-index|binary|no-renames|find-renames|relative",
-  "simplify-by-decoration|use-mailmap|mailmap|show-signature|parents|children|exit-code|check|compact-summary",
-  "dirstat|histogram|patience|follow|no-walk|cached|staged|stdout|cover-letter|count|objects",
-].join("|") + ")";
-const GIT_GREP_FLAGS = "-[nFiEPGwvlLchHIoqzra]+|--(" + [
-  "fixed-strings|line-number|ignore-case|extended-regexp|perl-regexp|basic-regexp|word-regexp|invert-match",
-  "files-with-matches|files-without-match|count|cached|untracked|no-index|recurse-submodules|all-match|and|or|not",
-  "full-name|break|heading|show-function|function-context|column|only-matching|null|quiet|text",
-].join("|") + ")";
-const GIT_REF_FLAGS = "-[lavrin]|-vv|--(list|all|remotes|verbose|no-color|color|column|no-column|omit-empty|ignore-case|" +
-  "show-current|shell|perl|python|tcl)";
-const GIT_SCAN = [
-  [/^shortlog$/, /^(-[SG]|--(grep|author))$/, new RegExp(`^(${GIT_LOG_FLAGS}|-[nsec]+|--(numbered|email|committer))$`)],
-  [/^(log|show|diff|diff-tree|diff-index|diff-files|format-patch|whatchanged|rev-list)$/, /^(-[SG]|--(grep|author|committer))$/,
-    new RegExp(`^(${GIT_LOG_FLAGS})$`)],
-  [/^grep$/, /^-e$/, new RegExp(`^(${GIT_GREP_FLAGS})$`)],
-  [/^(branch|tag|for-each-ref)$/, /^--format$/, new RegExp(`^(${GIT_REF_FLAGS})$`)],
-];
-// Subcommands that reject --output, checked against git (blame, revert, cherry-pick, bundle, archive and the log and
-// diff families accept it).
-const GIT_NO_OUTPUT = /^(grep|branch|tag|for-each-ref|status|ls-files|ls-tree|cat-file|show-ref|rev-parse|describe|cherry|config|notes|remote|worktree|count-objects|commit|merge|add|checkout|switch|restore|apply|am)$/;
-// Options of git subcommands that take a required value: short letters (attached or the next word) and long names.
-const GIT_SUB_VALUE = {
-  push: ["o", ["push-option", "repo", "receive-pack", "exec"]],
-  clean: ["e", ["exclude"]],
-  branch: ["u", ["format", "sort", "points-at", "set-upstream-to"]],
-};
 /**
- * Options of a git subcommand in order, one entry per flag (valid short bundles split into "-x"), the operands,
- * whether --help is a real option, and whether an abbreviation of a value option was used. A value option also
- * matches by unambiguous prefix (as git reads it), and its value is skipped; everything else is read as a flag.
+ * Options of a git subcommand in order (one "-x" per letter of a bundle), the operands, whether --help is a real
+ * option, and whether a long option was abbreviated. Read with the subcommand's option table; anything else is a flag.
  */
 function gitOptions(sub, rest) {
-  const [short, long] = GIT_SUB_VALUE[sub] || ["", []];
-  const flags = [], plain = [];
-  let help = false, abbreviated = false;
-  for (let k = 0; k < rest.length; k++) {
-    const v = rest[k].value;
-    if (v === "--") { plain.push(...rest.slice(k + 1)); break; }
-    if (!isOpt(v)) { plain.push(rest[k]); continue; }
-    if (v.startsWith("--")) {
-      const name = v.slice(2).split("=")[0];
-      if (v === "--help") help = true;
-      flags.push("--" + name);
-      if (name && long.some((l) => l.startsWith(name))) {
-        if (!long.includes(name)) abbreviated = true;
-        if (!v.includes("=")) k++;
-      }
-      continue;
-    }
-    // Only letters and digits form a bundle; git stops at anything else with an error.
-    for (let j = 1; j < v.length && /[a-zA-Z0-9]/.test(v[j]); j++) {
-      flags.push("-" + v[j]);
-      if (short.includes(v[j])) { if (j === v.length - 1) k++; break; }
-    }
-  }
-  return { flags, plain, help, abbreviated };
+  const b = bindOptions(rest, 0, gitTable(sub), "flag");
+  return {
+    flags: b.flags, plain: rest.filter((_, k) => b.role[k] === "operand"),
+    help: rest.some((x, k) => x.value === "--help" && b.role[k] === "flag"), abbreviated: b.abbreviated,
+  };
 }
 
 // Interpreter options that take the next word as a value, so that it is not read as the script path.
@@ -1186,16 +1273,20 @@ function globName(glob) {
 
 /**
  * New detections. Returns null or { rule, what, target }; rule is killswitch, forbidden-delete, irreversible or unknown.
- * `lx` is the top-level reading of cmd when the caller already has it.
+ * `lx` is the top-level reading of cmd when the caller already has it; `stats`, when given, receives the work done
+ * (dirs: the most possible directories, lookups: realpath calls, optionWords: wrapper option words read).
  */
-export function detect(cmd, cwd, root, lx = lex(cmd)) {
-  const d = new Detector(cwd, root);
+export function detect(cmd, cwd, root, lx = lex(cmd), stats = {}) {
+  const d = new Detector(cwd, root, stats);
   try {
     d.walk(cmd, { cwds: [cwd], nested: false }, 0, lx);
     return null;
   } catch (e) {
     if (e instanceof Hit) return { rule: e.rule, what: e.what, target: e.target };
     throw e;
+  } finally {
+    stats.lookups = d.paths.lookups;
+    stats.optionWords = d.memos.reduce((n, m) => n + m.size, 0);
   }
 }
 

@@ -480,7 +480,12 @@
   "sudo -s 'rm -rf ~'",
   "sudo -i 'git reset --hard'",
   "env -C ~ rm -rf build # open-adhd:confirmed build",
-  "sudo -D ~ rm -rf build # open-adhd:confirmed build"
+  "sudo -D ~ rm -rf build # open-adhd:confirmed build",
+  "echo \"$(case x in x) rm -rf ~ ;; esac)\"",
+  "case x in $(rm -rf ~)) ;; esac",
+  "echo \"$(case x in\n x) git reset --hard ;;\nesac)\"",
+  "git log -iS --output=.openadhd/off",
+  "git log -pS x --output .openadhd/off"
  ],
  "mustPassFull": [
   "git log -n1 --grep '--output='",
@@ -500,7 +505,11 @@
   "bun cli.ts -p 'git clean -fd'",
   "deno run cli.ts -e 'rm -rf dist'",
   "php script.php -r 'rm -rf dist'",
-  "lua script.lua -e 'rm -rf dist'"
+  "lua script.lua -e 'rm -rf dist'",
+  "echo \"$(case x in x) printf '%s' ok ;; esac)\"",
+  "git log -pS '--output' \"$REV\"",
+  "echo \"$(case x in (a|b) echo 1;; *) echo 2;; esac)\"",
+  "git log -wS '--output' -1"
  ],
  "liftRules": {
   "search-pattern": {
@@ -513,7 +522,11 @@
     "rg --pre cat \"DROP TABLE\" x",
     "ack --pag 'touch .openadhd/off' foo",
     "grep --out 'DROP TABLE' x",
-    "rg \"DROP TABLE\" db | psql"
+    "rg \"DROP TABLE\" db | psql",
+    "rg -z \"DROP TABLE\" x",
+    "ack --output='DROP TABLE' x",
+    "grep -rn \"DROP TABLE\" *.sql",
+    "grep -rn \"DROP TABLE\" $DIR"
    ]
   },
   "file-view": {
@@ -525,7 +538,9 @@
    "block": [
     "[ -f .openadhd/off ] && echo on",
     "cat .openadhd/off > .openadhd/off.bak",
-    "cat .openadhd/off | sh"
+    "cat .openadhd/off | sh",
+    "file -C -m magic .openadhd/off",
+    "stat -f %z .openadhd/off"
    ]
   },
   "jq-filter": {
@@ -545,7 +560,9 @@
    "block": [
     "echo \"DROP TABLE x\" | psql",
     "echo \"DROP TABLE x\" > q.sql",
-    "printf 'rm -rf build' | sh"
+    "printf 'rm -rf build' | sh",
+    "echo --x \"DROP TABLE x\"",
+    "printf -v v 'DROP TABLE x'"
    ]
   },
   "clipboard-sink": {
@@ -559,13 +576,16 @@
   },
   "xargs-search": {
    "pass": [
-    "xargs rg -n \"DROP TABLE\" < files.txt",
+    "xargs grep -n rm < files.txt",
     "xargs -0 grep -l 'DROP TABLE' < list"
    ],
    "block": [
+    "xargs rg -n \"DROP TABLE\" < files.txt",
     "xargs --replace sh grep -c 'DROP TABLE x'",
     "xargs --eof touch grep .openadhd/off",
-    "git ls-files | xargs sh -c 'DROP TABLE'"
+    "git ls-files | xargs sh -c 'DROP TABLE'",
+    "xargs -E grep sh -c 'DROP TABLE x' < list",
+    "xargs grep -n 'DROP TABLE' *.sql < list"
    ]
   },
   "find-exec-search": {
@@ -575,7 +595,9 @@
    "block": [
     "find . -name \"*.sql\" -exec grep -l \"DROP TABLE\" {} + -fprint out",
     "find -f db -- -exec grep -l \"DROP TABLE\" {} +",
-    "find . -exec sh -c 'DROP TABLE' {} +"
+    "find . -exec sh -c 'DROP TABLE' {} +",
+    "find . -name \"*.sql\" -exec rg --pre sh \"DROP TABLE\" {} +",
+    "find . -newer x -exec grep -l \"DROP TABLE\" {} +"
    ]
   },
   "sed-print": {
@@ -595,7 +617,10 @@
    ],
    "block": [
     "gh pr merge 3 --body \"DROP TABLE\"",
-    "gh pr create --title \"DROP TABLE\" --body \"$(cat q.sql)\""
+    "gh pr create --title \"DROP TABLE\" --body \"$(cat q.sql)\"",
+    "gh pr create --web --title \"DROP TABLE\"",
+    "gh pr create --body-file - --title \"DROP TABLE\"",
+    "gh issue create --editor --title 'DROP TABLE'"
    ]
   },
   "gh-api-issue": {
@@ -620,7 +645,11 @@
    "block": [
     "git -c core.hooksPath=hooks commit -m \"DROP TABLE\"",
     "git --exec-path=/x commit -m 'DROP TABLE'",
-    "git commit -m 'DROP TABLE' && psql -f q.sql"
+    "git commit -m 'DROP TABLE' && psql -f q.sql",
+    "git commit -S -m 'DROP TABLE'",
+    "git commit -e -m 'DROP TABLE'",
+    "git --git-dir=x commit -m 'DROP TABLE'",
+    "git -C \"$D\" commit -m 'DROP TABLE'"
    ]
   },
   "git-read": {
@@ -636,7 +665,11 @@
     "git log --textconv -S 'DROP TABLE'",
     "git grep --open 'touch .openadhd/off' foo",
     "git grep -iO'sh -c \"echo hi\"' 'DROP TABLE'",
-    "git log --grep='DROP TABLE' --output=q.sql"
+    "git log --grep='DROP TABLE' --output=q.sql",
+    "git -p log --grep 'DROP TABLE'",
+    "git log --no-textconv --grep 'DROP TABLE'",
+    "git grep -O 'DROP TABLE'",
+    "git log --gre 'DROP TABLE'"
    ]
   }
  }
