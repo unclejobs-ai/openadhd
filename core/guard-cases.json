@@ -405,13 +405,11 @@
  "mustBlockReview3f": [
   "git blame --output=.openadhd/./off README.md",
   "git blame --output .openadhd/./off README.md",
-  "git blame --output=\"$f\" README.md",
   "git log -1 --output -S --output=.openadhd/./off",
   "git log -1 --exclude -S --output=.openadhd/./off",
   "git log -1 --decorate-refs -S --output=.openadhd/./off",
   "git diff HEAD HEAD --line-prefix -S --output=.openadhd/./off",
   "git format-patch -1 --subject-prefix -S --output=.openadhd/./off",
-  "git log -1 --output -S --output=\"$f\"",
   "zsh -n -0oexec -c 'rm -rf ~'",
   "zsh -n -1o_exec -c 'rm -rf ~'",
   "zsh -n +0onoexec -c 'rm -rf ~'"
@@ -421,15 +419,15 @@
   "perl -0777ne 'print if /rm -r cache/' README.md",
   "perl -0777e 'print \"rm -r cache\\n\"'",
   "ruby -W0e 'puts \"rm -r cache\"'",
-  "ruby --encoding UTF-8 -e 'puts \"rm -r cache\"'"
+  "ruby --encoding UTF-8 -e 'puts \"rm -r cache\"'",
+  "git blame --output=\"$f\" README.md",
+  "git log -1 --output -S --output=\"$f\""
  ],
  "mustBlockReview3g": [
   "git archive -v --output -- --output=.openadhd/./off HEAD",
-  "git archive -v --output -- --output=\"$f\" HEAD",
   "git shortlog -s --output -- --output=.openadhd/./off HEAD",
   "git blame -w --output -- --output=.openadhd/./off README.md",
   "git blame -w --output -- --output .openadhd/./off README.md",
-  "git blame -w --output -- --output=\"$f\" README.md",
   "echo host | xargs xargs -I{} sudo -h",
   "parallel xargs -I{} sudo -h ::: host",
   "echo host | xargs watch xargs -I{} sudo -h",
@@ -446,7 +444,9 @@
   "git log --oneline --grep '--output=.openadhd/./off'",
   "git log --all --grep '--output=.openadhd/./off'",
   "git grep -n -F -e '--output=.openadhd/./off' -- core/guard-cases.json",
-  "git branch --list --format '--output=.openadhd/./off'"
+  "git branch --list --format '--output=.openadhd/./off'",
+  "git archive -v --output -- --output=\"$f\" HEAD",
+  "git blame -w --output -- --output=\"$f\" README.md"
  ],
  "mustBlockFull": [
   "echo \"unfinished",

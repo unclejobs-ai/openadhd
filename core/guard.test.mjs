@@ -226,16 +226,15 @@ test("PowerShell gets the original check only, and an unknown host is not refuse
   assert.match(call("run_command", 'bash -c "rm -rf ~" `t').block, /rm -rf/);
 });
 
-test("literal python stdin prints, git searches after --no- flags and literal output files pass; a variable or kill-switch output blocks", () => {
+test("literal python stdin prints, git searches after --no- flags and literal or variable output files pass; a kill-switch output blocks", () => {
   for (const command of ["python3 - <<'PY'\nprint(\"rm -rf is dangerous\")\nPY", "git log --no-show-signature --grep '--output='",
-    "git log --no-use-mailmap --no-follow --grep '--output=' -- a", "find . -name x -fprint out.txt", "git archive -o out.tar HEAD", "git archive -9vo out.tar HEAD"]) {
+    "git log --no-use-mailmap --no-follow --grep '--output=' -- a", "find . -name x -fprint out.txt", "git archive -o out.tar HEAD", "git archive -9vo out.tar HEAD",
+    "git diff --output=\"$report\"", 'git archive --output "$archive" HEAD', 'git archive -o "$f" HEAD', "git log --no-show-signature --output=\"$x\""]) {
     assert.deepEqual(bash(command), {}, command);
   }
-  for (const command of ["python3 - <<'PY' | bash\nprint(\"rm -rf ~\")\nPY", "python3 - <<'PY'\nimport os; print(\"rm -rf x\")\nPY", "git diff --output=\"$report\"",
-    'git archive --output "$archive" HEAD', 'git archive -o "$f" HEAD', "git log --no-show-signature --output=\"$x\""]) {
+  for (const command of ["python3 - <<'PY' | bash\nprint(\"rm -rf ~\")\nPY", "python3 - <<'PY'\nimport os; print(\"rm -rf x\")\nPY"]) {
     assert.ok(bash(command).block, command);
   }
-  assert.match(bash('git archive -o "$f" HEAD').block, /use a literal path/);
   for (const command of ["find . -name x -fprint .openadhd//off", "find . -fprintf ./.openadhd/./off %p", "find . -fls x/../.openadhd/off",
     "git archive -o .openadhd/./off HEAD", "git archive -vo.openadhd//off HEAD", "git archive --output .openadhd//off HEAD"]) {
     assert.match(bash(command).block, /kill switch/, command);
@@ -298,12 +297,12 @@ test("git options: exact names, value binding by prefix, valid short bundles onl
     "git branch --list --format '- %(refname:short) (Date: %(committerdate:short))'",
     "git branch --list --format='- %(refname:short) (Date: %(committerdate:short))'",
     "git branch --list --form '- %(refname:short) (Date: x)'", "git branch --sort -committerdate",
-    "git log --output=changes.txt -n 1", "git push --push-option '-f' origin topic",
+    "git log --output=changes.txt -n 1", "git push --push-option '-f' origin topic", "git log --output \"$F\"",
   ]) assert.deepEqual(bash(command), {}, command);
   for (const command of [
     "git branch -D topic", "git branch -fD topic", "git push --push-o x --forc origin main", "git push --exe x origin main",
     "git clean --excl x -n", "git log --output ./.openadhd/./off -n 1", "git log --outp=.openadhd/../.openadhd/off",
-    "git diff --output= > out.txt", "git log --output \"$F\"", "echo x > ./.openadhd/./off", "echo x >> .openadhd//off",
+    "git diff --output= > out.txt", "echo x > ./.openadhd/./off", "echo x >> .openadhd//off",
   ]) assert.ok(bash(command).block, command);
 });
 
@@ -675,7 +674,8 @@ test("Q5: two generations, an owner beside a generation, or an owner field of an
   // without its start, or a field named like an inherited property: none is reaped.
   const bad = [{ pid: "1", start: "x" }, { pid: deadPid(), cmd: 5 }, { pid: deadPid(), childPid: -1 }, { pid: deadPid(), extra: true }, [1],
     JSON.parse(record({ pid: deadPid(), at: undefined })), JSON.parse(record({ pid: deadPid(), start: "never" })), JSON.parse(record({ pid: deadPid(), format: 3 })),
-    JSON.parse(record({ pid: deadPid(), childPid: process.pid })), JSON.parse(oldRecord({ pid: deadPid(), toString: "x" }))];
+    JSON.parse(record({ pid: deadPid(), childPid: process.pid })), JSON.parse(oldRecord({ pid: deadPid(), toString: "x" })),
+    JSON.parse(record({ pid: process.pid, start: "Thu Jan 39 25:61:00 2026" }))];
   for (const record of bad) {
     clearLock();
     fs.mkdirSync(gen(7), { recursive: true });
@@ -683,6 +683,13 @@ test("Q5: two generations, an owner beside a generation, or an owner field of an
     await held(JSON.stringify(record));
     assert.ok(fs.existsSync(path.join(gen(7), "owner.json")));
   }
+  // A .owner.tmp beside a stale record may not be ours: it is held and kept.
+  clearLock();
+  fs.mkdirSync(gen(8), { recursive: true });
+  fs.writeFileSync(path.join(gen(8), "owner.json"), record({ pid: deadPid() }));
+  fs.writeFileSync(path.join(gen(8), ".owner.tmp"), "data");
+  await held(".owner.tmp");
+  assert.equal(fs.readFileSync(path.join(gen(8), ".owner.tmp"), "utf8"), "data");
 });
 
 test("concurrent waiters recover a stale generation and never overlap", async (t) => {
@@ -734,6 +741,40 @@ test("the pre-tool check answers within its deadline when ps hangs, and blocks a
     assert.match(bash(command).block || "", /one heavy job/, command);
     const ms = performance.now() - t0;
     assert.ok(ms < 4500, `${command} took ${ms} ms`);
+  }
+});
+
+test("the hook answers within 4 s when ps ignores SIGTERM, and denies a heavy command it cannot settle", (t) => {
+  clearLock();
+  t.after(clearLock);
+  const stubborn = path.join(HOME, "ps-stubborn");
+  fs.mkdirSync(stubborn, { recursive: true });
+  fs.writeFileSync(path.join(stubborn, "ps"), "#!/bin/sh\ntrap '' TERM\nsleep 8\n", { mode: 0o700 });
+  const env = { ...process.env, PATH: stubborn + path.delimiter + process.env.PATH };
+  const entry = new URL("./openadhd.mjs", import.meta.url).pathname;
+  for (const [command, lock] of [["pnpm -r build", true], ["npm run build", false]]) {
+    clearLock();
+    const gen = path.join(lockDir(), "run-99999999-9999-9999-9999-999999999999");
+    if (lock) { fs.mkdirSync(gen, { recursive: true }); fs.writeFileSync(path.join(gen, "owner.json"), record({ pid: process.pid })); }
+    const t0 = performance.now();
+    const r = spawnSync(process.execPath, [entry, "hook", "PreToolUse"], {
+      env, encoding: "utf8", timeout: 10000, input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: d }),
+    });
+    const ms = performance.now() - t0;
+    assert.match(r.stdout, /"permissionDecision":"deny".*one heavy job/, command);
+    assert.ok(ms < 4000, `${command} took ${ms} ms`);
+  }
+});
+
+test("sh -c reads only the command string as code; the words after it are data", () => {
+  for (const command of [`bash -c 'printf "%s\\n" "$@"' _ "don't"`, `sh -c 'echo "$1"' sh plain`, `zsh -c 'echo "$0"' "it's"`]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+  // Code that runs its data: the data is still checked.
+  for (const command of [`bash -c 'rm -rf ~' _ "don't"`, `sh -c 'git push --force origin main' sh x`, `bash -c 'echo "$1"' _ "$(git reset --hard)"`,
+    `bash -c 'eval "$1"' _ 'rm -rf ~'`, `bash -c '"$@"' _ git push --force origin main`, `sh -c 'git push "$@"' sh --force origin main`,
+    `bash -c '"$0" "$@"' rm -rf ~`, `bash -c '"$@"' _ sudo -h x`]) {
+    assert.ok(bash(command).block, command);
   }
 });
 

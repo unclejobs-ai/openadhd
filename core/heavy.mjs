@@ -81,16 +81,17 @@ export function isHeavyCommand(args) {
 export function heavyLockDir() { return path.join(os.homedir(), ".openadhd", "heavy.lock.d"); }
 const FORMAT = 2; // owner records written with a fixed ps locale and time zone
 // A start time as ps prints it in that locale ("Mon Dec  7 07:22:50 2026"); nothing else is compared.
-const START = /^[A-Z][a-z]{2} [A-Z][a-z]{2} [ 1-3]\d \d\d:\d\d:\d\d \d{4}$/;
+const START = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) ( [1-9]|[12]\d|3[01]) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d \d{4}$/;
 /** Milliseconds one ps call may take before `deadline` (at most 5 s); 0 once it has passed. */
 const budget = (deadline = Infinity) => Math.max(0, Math.floor(Math.min(5000, deadline - Date.now())));
 /** Start time of a pid as ps prints it in a fixed locale and time zone. "" when ps says it is gone, null when ps cannot
- * run, does not answer before `deadline`, or prints another format. */
+ * run, does not answer before `deadline`, or prints another format. Every ps call is killed with SIGKILL at its time
+ * limit, so a ps that ignores SIGTERM cannot outlive the deadline. */
 export function procStart(pid, deadline) {
   const timeout = budget(deadline);
   if (!timeout) return null;
   try {
-    const out = execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout }).trim();
+    const out = execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout, killSignal: "SIGKILL" }).trim();
     return START.test(out) ? out : null;
   } catch (e) {
     return e && e.status === 1 && !String(e.stdout || "").trim() ? "" : null;
@@ -153,7 +154,8 @@ function ownedEntries(dir, entries, generations) {
   return entries.every((name) => {
     const st = lstat(path.join(dir, name));
     if (generations && GENERATION.test(name)) return !!st?.isDirectory();
-    return (name === OWNER || name === OWNER_TMP) && !!st?.isFile();
+    // A leftover .owner.tmp cannot be told apart from a file open-adhd did not write: it holds the lock.
+    return name === OWNER && !!st?.isFile();
   });
 }
 // The fields heavyRun writes in an owner record, with their types; pid (and childPid when present) is a positive integer.
@@ -170,11 +172,6 @@ function validOwner(info) {
   const comparable = (s) => s === null || s === undefined || s === "" || (typeof s === "string" && START.test(s));
   if (has("format") ? info.format !== FORMAT || !comparable(info.start) || !comparable(info.childStart) : has("childPid")) return false;
   return Object.entries(info).every(([key, v]) => Object.hasOwn(OWNER_FIELDS, key) && OWNER_FIELDS[key].includes(v === null ? "null" : typeof v));
-}
-/** An interrupted .owner.tmp in a lock without a generation or owner: only that file and the empty directory go. */
-function clearStray(dir) {
-  attempt(() => fs.unlinkSync(path.join(dir, OWNER_TMP)));
-  removeEmpty(dir);
 }
 /**
  * The lock as found: null when there is none, UNREADABLE when anything in it is not what heavyRun writes, else
@@ -213,7 +210,7 @@ export function liveHeavy(deadline) {
   const age = Date.now() - (lstat(location)?.mtimeMs ?? Date.now());
   if (info?.pid || age >= LOCK_GRACE_MS) {
     if (generation || entries.includes(OWNER)) releaseHeavy(dir, generation);
-    else if (age >= LOCK_GRACE_MS) clearStray(dir);
+    else removeEmpty(dir); // no owner record: only past the grace period
   }
   return null;
 }
@@ -234,7 +231,7 @@ export function runningHeavy(selfPid = process.pid, deadline) {
   try {
     const timeout = budget(deadline);
     if (!timeout) throw new Error("no time left");
-    ps = execFileSync("ps", ["-Ao", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 << 20, timeout });
+    ps = execFileSync("ps", ["-Ao", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 << 20, timeout, killSignal: "SIGKILL" });
   } catch {
     return { pid: 0, cmd: "", at: "unavailable", unavailable: true };
   }

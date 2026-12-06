@@ -730,9 +730,12 @@ class Detector {
     }
     if (name === "busybox") return this.run(args, c, env, o);
     if (toggled) hit("unknown", name + " -n turned off again");
-    let text;
-    if (cmode) text = args.slice(i).map((x) => x.value).join(" ");
-    else {
+    let text, data = [];
+    // Only the command string is code; the words after it are $0, $1, … (data, each read as one quoted word).
+    if (cmode) {
+      text = args[i]?.value ?? "";
+      data = args.slice(i + 1).map((x) => "'" + x.value.replace(/'/g, "'\\''") + "'");
+    } else {
       const file = args[i];
       if (!smode && file && !file.dyn && !/^(\/dev\/stdin|-|\/dev\/fd\/\d+)$/.test(file.value)) return;
       text = [o.stdin(), ...(file && !smode ? [file.value, ...file.subs] : [])].join("\n");
@@ -741,7 +744,11 @@ class Detector {
     if (noexec && !/\bset\s+(\+[a-zA-Z]*n|\+o\s+noexec)\b/.test(text)) return;
     if (!cmode && this.escapedPipe(c)) hit("unknown", "escaped text piped into " + name);
     // bash and zsh read `<<` inside `(( ))` as a shift; other shells may not.
-    this.payload(text, env, o.depth, name === "bash" || name === "zsh" ? name : "");
+    const dialect = name === "bash" || name === "zsh" ? name : "";
+    this.payload(text, env, o.depth, dialect);
+    // The code may still run its data ("$@", eval "$1", git push "$@"): the data is scanned with the code, and $1, … as a command.
+    if (data.length) scanCode([text, ...data].join(" "));
+    if (data.length > 1) this.payload(data.slice(1).join(" "), env, o.depth, dialect);
   }
 
   find(args, c, env, o) {
@@ -817,7 +824,8 @@ class Detector {
         else if (longOption(v, "open-files-in-pager", 1) && v.includes("=")) scanCode(v.slice(v.indexOf("=") + 1));
       }
     }
-    // A file written by --output (also abbreviated, and archive -o) must name a literal path, never the kill switch. The words are
+    // A file written by --output (also abbreviated, and archive -o) must be given and must not be the kill switch (a variable
+    // destination is checked only as written). The words are
     // bound with the subcommand's option table; a word is skipped only when it is surely the value of the option
     // before it (`--grep '--output'`, `-pS '--output'`). After an option the table does not know (--output itself
     // included), the next word may be its value: it is read as an option too, and a missing value is not an error
@@ -830,7 +838,7 @@ class Detector {
       if (role === "operand" || role === "end" || (role === "value" && !b.maybe[k]) || !(so || longOption(v, "output", 3))) continue;
       const out = so ? (so.rest ? { ...rest[k], value: so.rest } : rest[k + 1]) : v.includes("=") ? { ...rest[k], value: v.slice(v.indexOf("=") + 1) } : rest[k + 1];
       if (out && offPath(out.value)) hit("killswitch");
-      if (!noOutput && (out ? !out.value || out.dyn : !b.maybe[k])) hit("unknown", "git --output (use a literal path)");
+      if (!noOutput && (out ? !out.value : !b.maybe[k])) hit("unknown", "git --output without a file");
     }
     const { flags, plain, help, abbreviated } = gitOptions(sub, rest);
     if (help) return;
