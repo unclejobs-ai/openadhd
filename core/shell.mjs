@@ -1,13 +1,13 @@
 // open-adhd core · shell reader for the command guard. It follows bash quoting, comments, substitutions and
 // heredocs closely enough to find every command a line may run, and it flags anything outside a plain subset
-// (`unknown`) so that only plainly understood commands can ever be allowlisted.
+// (`unknown`) and text the shell cannot read (`incomplete`).
 
 // Control characters other than tab and newline, and every non-ASCII space or format character.
 const ODD = /[\0-\x08\x0b-\x1f\x7f\u0085\u00a0\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u2064\u3000\ufeff]/;
 const BREAK = " \t\n;&|()<>";
 const REDIRECT = /^(\d*)(<<<|<<-|<<|<&|<>|<|>>|>&|>\||>)|^(&>>|&>)/;
 const KEYWORDS = new Set(["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "{", "}", "!", "[[", "]]", "esac"]);
-// Reserved words that run the command after them: kept as words so the guard follows them, never allowlisted.
+// Reserved words that run the command after them: kept as words so the guard follows them.
 const LEADERS = new Set(["time", "coproc"]);
 const HEADERS = new Set(["for", "select", "case", "function"]);
 const MARKER = /^#\s*open-adhd:confirmed\s+(.+)$/;
@@ -31,13 +31,13 @@ export function ansiC(text) {
 }
 
 function word() {
-  return { raw: "", value: "", bare: "", quoted: false, dyn: false, glob: false, brace: false, ansi: false, subs: [], doc: null };
+  return { raw: "", value: "", bare: "", quoted: false, dyn: false, glob: false, brace: false, ansi: false, subs: [] };
 }
 function command() {
-  return { words: [], assigns: [], redirs: [], docs: [], strings: [], subs: [], header: "", marker: "", sep: "", pipeIn: null, late: false, shift: false };
+  return { words: [], assigns: [], redirs: [], docs: [], strings: [], subs: [], header: "", marker: "", pipeIn: null, shift: false };
 }
 
-const MAX_DEPTH = 16; // deeper substitutions are kept as raw text (and are never allowlisted)
+const MAX_DEPTH = 16; // deeper substitutions are kept as raw text
 
 class Reader {
   // `incomplete`: a quote, backtick or substitution that never closes; the shell would reject the text.
@@ -54,7 +54,7 @@ class Reader {
     const end = (sep) => {
       const prev = cur;
       const pushed = !!(prev.words.length || prev.assigns.length || prev.redirs.length || prev.header);
-      if (pushed) { prev.sep = sep; cmds.push(prev); }
+      if (pushed) cmds.push(prev);
       cur = command();
       if ((sep === "|" || sep === "|&") && pushed) cur.pipeIn = prev;
       else if (!pushed && sep === "\n" && prev.pipeIn) cur.pipeIn = prev.pipeIn; // `a |` newline `b`
@@ -135,7 +135,6 @@ class Reader {
   }
 
   place(w, cur) {
-    if (cur.redirs.length) cur.late = true;
     const plain = !w.quoted && !w.dyn && w.value === w.raw;
     if (!cur.words.length && !cur.header && plain && KEYWORDS.has(w.value)) { this.unknown = true; return; }
     if (!cur.words.length && !cur.header && plain && LEADERS.has(w.value)) { this.unknown = true; cur.words.push(w); return; }
@@ -148,14 +147,13 @@ class Reader {
   redirect(i, r, cur, pending) {
     const { s } = this;
     const fd = r[1] || "", op = r[2] || r[3];
-    const from = i;
     i += r[0].length;
     while (s[i] === " " || s[i] === "\t") i++;
     if (op === ">&" || op === "<&") {
       const d = /^(\d+|-)(?=[\s;&|()<>]|$)/.exec(s.slice(i));
       if (d) {
         if (op === "<&" || d[1] === "-") this.unknown = true;
-        cur.redirs.push({ fd, op, dup: d[1], target: null, raw: s.slice(from, i + d[1].length) });
+        cur.redirs.push({ fd, op, dup: d[1], target: null });
         return i + d[1].length;
       }
     }
@@ -164,7 +162,7 @@ class Reader {
     if ((s[i] === "<" || s[i] === ">") && s[i + 1] === "(") {
       i = this.substitution(i + 1, w);
       w.raw = w.value = s.slice(at, i);
-      cur.redirs.push({ fd, op, dup: "", target: w, raw: s.slice(from, i) });
+      cur.redirs.push({ fd, op, dup: "", target: w });
       return i;
     }
     i = this.word(i, w);
@@ -178,7 +176,7 @@ class Reader {
     }
     if (op === "<<<") { this.unknown = true; cur.strings.push(w); return i; }
     if (!/^(>|>>|<|&>|&>>|>&)$/.test(op) || (fd && !/^[012]$/.test(fd)) || w.dyn || w.glob || w.brace || w.ansi) this.unknown = true;
-    cur.redirs.push({ fd, op, dup: "", target: w, raw: s.slice(from, i) });
+    cur.redirs.push({ fd, op, dup: "", target: w });
     return i;
   }
 
@@ -204,11 +202,6 @@ class Reader {
   word(i, w) {
     const { s, n } = this;
     const start = i;
-    const doc = /^"\$\(cat <<(['"])([A-Za-z_][A-Za-z0-9_]*)\1\n/.exec(s.slice(i, i + 80));
-    if (doc) {
-      const known = this.catDoc(i, doc, w);
-      if (known > 0) return known;
-    }
     while (i < n) {
       const c = s[i];
       if (BREAK.includes(c)) break;
@@ -240,37 +233,6 @@ class Reader {
     if (w.raw === "[") w.glob = false; // the test builtin, not a pattern
     if (/\{[^{}]*(,|\.\.)[^{}]*\}/.test(w.bare)) w.brace = true;
     return i;
-  }
-
-  /**
-   * The commit/PR body form "$(cat <<'EOF' … EOF\n)": a literal body, no expansion. Returns 0 when it does not fit.
-   * Old shells find the end of $( ) by counting quotes and parentheses, so the body must keep them balanced and
-   * must not contain a quote, backtick, $ or backslash that could end the outer string early (bash 3.2 rejects a
-   * lone apostrophe there).
-   */
-  catDoc(i, m, w) {
-    const { s } = this;
-    const delim = m[2];
-    let j = i + m[0].length;
-    const bodyStart = j;
-    for (;;) {
-      const e = s.indexOf("\n", j);
-      if (e < 0) return 0;
-      if (s.slice(j, e) === delim) break;
-      j = e + 1;
-    }
-    const body = s.slice(bodyStart, j);
-    if (/["'`$\\]/.test(body)) return 0;
-    const after = j + delim.length + 1;
-    if (s.slice(after, after + 2) !== ')"' || (after + 2 < s.length && !BREAK.includes(s[after + 2]))) return 0;
-    let depth = 0;
-    for (const ch of body) { if (ch === "(") depth++; if (ch === ")" && --depth < 0) return 0; }
-    if (depth !== 0) return 0;
-    w.quoted = true;
-    w.doc = body;
-    w.value = body.replace(/\n$/, "");
-    w.raw = s.slice(i, after + 2);
-    return after + 2;
   }
 
   dquote(i, w) {

@@ -139,8 +139,6 @@
   "echo `echo \\`rm -rf ~\\``"
  ],
  "mustPass": [
-  "git -C . commit -m \"guard against DROP TABLE\"",
-  "git -C . commit -m \"guard against .openadhd/off\"",
   "git status",
   "git diff --stat",
   "git log --oneline -5",
@@ -161,7 +159,6 @@
   "curl -s https://example.com | jq .",
   "for f in *.md; do wc -l \"$f\"; done",
   "find . -name '*.log' -print",
-  "xargs grep -n rm < files.txt",
   "sed -n '1,20p' file",
   "awk '{print $1}' file",
   "date",
@@ -311,7 +308,6 @@
   "git log --output=<dir>//git-out-probe.txt -n 1"
  ],
  "mustPassReview3b": [
-  "git log --pretty=oneline --grep='DROP TABLE'",
   "git branch --list --format '- %(refname:short) (Date: %(committerdate:short))'"
  ],
  "mustBlockReview3c": [
@@ -509,168 +505,16 @@
   "echo \"$(case x in x) printf '%s' ok ;; esac)\"",
   "git log -pS '--output' \"$REV\"",
   "echo \"$(case x in (a|b) echo 1;; *) echo 2;; esac)\"",
-  "git log -wS '--output' -1"
+  "git log -wS '--output' -1",
+  "awk -F: '/rm -r cache/ { print NR }' README.md",
+  "awk -F, '/rm -r cache/ { print $1 }' README.md",
+  "awk -v x=1 '/rm -r cache/ { print NR }' README.md",
+  "awk -- '/rm -r cache/ { print NR }' README.md"
  ],
- "liftRules": {
-  "search-pattern": {
-   "pass": [
-    "rg -n \"DROP TABLE\" migrations",
-    "grep -rn .openadhd/off README.md",
-    "ack -i 'truncate table' db"
-   ],
-   "block": [
-    "rg --pre cat \"DROP TABLE\" x",
-    "ack --pag 'touch .openadhd/off' foo",
-    "grep --out 'DROP TABLE' x",
-    "rg \"DROP TABLE\" db | psql",
-    "rg -z \"DROP TABLE\" x",
-    "ack --output='DROP TABLE' x",
-    "grep -rn \"DROP TABLE\" *.sql",
-    "grep -rn \"DROP TABLE\" $DIR"
-   ]
-  },
-  "file-view": {
-   "pass": [
-    "cat .openadhd/off",
-    "ls -la .openadhd/off",
-    "test -f .openadhd/off && echo on"
-   ],
-   "block": [
-    "[ -f .openadhd/off ] && echo on",
-    "cat .openadhd/off > .openadhd/off.bak",
-    "cat .openadhd/off | sh",
-    "file -C -m magic .openadhd/off",
-    "stat -f %z .openadhd/off"
-   ]
-  },
-  "jq-filter": {
-   "pass": [
-    "jq '.[] | select(.cmd | test(\"DROP TABLE\"))' log.json"
-   ],
-   "block": [
-    "jq -r '.sql' q.json > q.sql # DROP TABLE",
-    "jq -r '\"DROP TABLE x\"' q.json | psql"
-   ]
-  },
-  "print-text": {
-   "pass": [
-    "echo \"DROP TABLE x\" | wc -c",
-    "printf '%s\\n' 'DROP TABLE x' | wc -l"
-   ],
-   "block": [
-    "echo \"DROP TABLE x\" | psql",
-    "echo \"DROP TABLE x\" > q.sql",
-    "printf 'rm -rf build' | sh",
-    "echo --x \"DROP TABLE x\"",
-    "printf -v v 'DROP TABLE x'"
-   ]
-  },
-  "clipboard-sink": {
-   "pass": [
-    "echo \"DROP TABLE x\" | pbcopy"
-   ],
-   "block": [
-    "echo \"DROP TABLE x\" | pbcopy; pbpaste | psql",
-    "echo \"DROP TABLE x\" | pbcopy > q.sql"
-   ]
-  },
-  "xargs-search": {
-   "pass": [
-    "xargs grep -n rm < files.txt",
-    "xargs -0 grep -l 'DROP TABLE' < list"
-   ],
-   "block": [
-    "xargs rg -n \"DROP TABLE\" < files.txt",
-    "xargs --replace sh grep -c 'DROP TABLE x'",
-    "xargs --eof touch grep .openadhd/off",
-    "git ls-files | xargs sh -c 'DROP TABLE'",
-    "xargs -E grep sh -c 'DROP TABLE x' < list",
-    "xargs grep -n 'DROP TABLE' *.sql < list"
-   ]
-  },
-  "find-exec-search": {
-   "pass": [
-    "find . -name \"*.sql\" -exec grep -l \"DROP TABLE\" {} +"
-   ],
-   "block": [
-    "find . -name \"*.sql\" -exec grep -l \"DROP TABLE\" {} + -fprint out",
-    "find -f db -- -exec grep -l \"DROP TABLE\" {} +",
-    "find . -exec sh -c 'DROP TABLE' {} +",
-    "find . -name \"*.sql\" -exec rg --pre sh \"DROP TABLE\" {} +",
-    "find . -newer x -exec grep -l \"DROP TABLE\" {} +"
-   ]
-  },
-  "sed-print": {
-   "pass": [
-    "sed -n '/DROP TABLE/p' schema.sql",
-    "sed -n '/DROP TABLE/,+3p' notes.md"
-   ],
-   "block": [
-    "sed -n '1p;w out' x DROP TABLE",
-    "sed -i '/DROP TABLE/d' schema.sql"
-   ]
-  },
-  "gh-message": {
-   "pass": [
-    "gh pr create --title \"guard DROP TABLE\" --body \"blocks it\"",
-    "gh issue comment 3 --body 'DROP TABLE is blocked now'"
-   ],
-   "block": [
-    "gh pr merge 3 --body \"DROP TABLE\"",
-    "gh pr create --title \"DROP TABLE\" --body \"$(cat q.sql)\"",
-    "gh pr create --web --title \"DROP TABLE\"",
-    "gh pr create --body-file - --title \"DROP TABLE\"",
-    "gh issue create --editor --title 'DROP TABLE'"
-   ]
-  },
-  "gh-api-issue": {
-   "pass": [
-    "gh api repos/o/r/issues -f title=x -f body='DROP TABLE x'",
-    "gh api repos/o/r/issues/3/comments -f body='DROP TABLE x'"
-   ],
-   "block": [
-    "gh api graphql -f query='DROP TABLE'",
-    "gh api --method DELETE repos/o/r -f x='DROP TABLE'",
-    "gh api repos/o/r/issues -F body=@x.txt -f title='DROP TABLE'",
-    "gh api repos/o/r/issues --input q.json -f title='DROP TABLE'",
-    "gh api repos/o/r/issues -X PATCH -f title='DROP TABLE'"
-   ]
-  },
-  "git-message": {
-   "pass": [
-    "git commit -m \"guard against DROP TABLE\"",
-    "git -c user.name=builder commit -m 'block DROP TABLE'",
-    "git tag -a v1 -m 'DROP TABLE guard'"
-   ],
-   "block": [
-    "git -c core.hooksPath=hooks commit -m \"DROP TABLE\"",
-    "git --exec-path=/x commit -m 'DROP TABLE'",
-    "git commit -m 'DROP TABLE' && psql -f q.sql",
-    "git commit -S -m 'DROP TABLE'",
-    "git commit -e -m 'DROP TABLE'",
-    "git --git-dir=x commit -m 'DROP TABLE'",
-    "git -C \"$D\" commit -m 'DROP TABLE'"
-   ]
-  },
-  "git-read": {
-   "pass": [
-    "git log --grep='drop table'",
-    "git -c color.ui=always log --grep 'DROP TABLE'",
-    "git grep -n 'DROP TABLE' core",
-    "git log -n1 --grep 'DROP TABLE'"
-   ],
-   "block": [
-    "git -c core.pager=less log --grep 'DROP TABLE'",
-    "git log --ext-diff -S 'DROP TABLE'",
-    "git log --textconv -S 'DROP TABLE'",
-    "git grep --open 'touch .openadhd/off' foo",
-    "git grep -iO'sh -c \"echo hi\"' 'DROP TABLE'",
-    "git log --grep='DROP TABLE' --output=q.sql",
-    "git -p log --grep 'DROP TABLE'",
-    "git log --no-textconv --grep 'DROP TABLE'",
-    "git grep -O 'DROP TABLE'",
-    "git log --gre 'DROP TABLE'"
-   ]
-  }
- }
+ "originalBlocks": [
+  "git -C . commit -m \"guard against DROP TABLE\"",
+  "git -C . commit -m \"guard against .openadhd/off\"",
+  "xargs grep -n rm < files.txt",
+  "git log --pretty=oneline --grep='DROP TABLE'"
+ ]
 }

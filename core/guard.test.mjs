@@ -26,8 +26,7 @@ process.env.PATH = BIN + path.delimiter + process.env.PATH;
 process.env.OPENADHD_LANG = "en";
 
 const k = await import("./openadhd.mjs");
-const { lex } = await import("./shell.mjs");
-const { legacyCheck, allowlisted, detect, LIFT_RULES } = await import("./guard.mjs");
+const { legacyCheck, detect } = await import("./guard.mjs");
 const cases = JSON.parse(fs.readFileSync(new URL("./guard-cases.json", import.meta.url), "utf8"));
 
 function repo() {
@@ -198,54 +197,10 @@ test("read-only forms from the whole-branch reviews pass", () => {
   for (const command of cases.mustPassFull) assert.deepEqual(bash(command), {}, JSON.stringify(command));
 });
 
-test("every lift rule has paired fixtures: its forms pass although the original check blocks them, near forms block", () => {
-  assert.deepEqual(Object.keys(cases.liftRules).sort(), LIFT_RULES.map((r) => r.name).sort());
-  for (const [rule, { pass, block }] of Object.entries(cases.liftRules)) {
-    assert.ok(pass.length && block.length, rule);
-    for (const command of pass) {
-      assert.ok(legacyCheck(command, d, d), `${rule}: the original check must block ${command}`);
-      assert.deepEqual(bash(command), {}, `${rule}: ${command}`);
-    }
-    for (const command of block) assert.ok(bash(command).block, `${rule}: ${command}`);
-  }
-});
-
-/**
- * The command line with one command (the first that `rule` covers) changed by `change(words)`, which returns its new
- * word texts. Commands are rebuilt from their raw words and separators.
- */
-function variant(command, rule, change) {
-  const cmds = lex(command).cmds;
-  const at = cmds.findIndex((c) => rule.commands.has(c.words[0]?.value));
-  return cmds.map((c, i) => {
-    const words = c.words.map((w) => w.raw);
-    return (i === at ? change(words) : words).join(" ") + (/^(\||&&|\|\||;)$/.test(c.sep) ? " " + c.sep : "");
-  }).join(" ");
-}
-
-test("lift schemas are positive: an unknown option, a glob or a variable in any pass form loses the lift", () => {
-  for (const rule of LIFT_RULES) {
-    for (const command of cases.liftRules[rule.name].pass) {
-      assert.equal(allowlisted(command, d, d), true, `${rule.name}: ${command}`);
-      // The lift comes from this rule's own schema.
-      assert.ok(rule.data(lex(command).cmds.find((c) => rule.commands.has(c.words[0]?.value)).words), `${rule.name} reads ${command}`);
-      const variants = [
-        // (a) an unknown flag before the first option (after the name when there is none)
-        variant(command, rule, (w) => { const k = w.findIndex((x, j) => j > 0 && x.startsWith("-")); w.splice(k > 0 ? k : 1, 0, "--zz-unknown"); return w; }),
-        // (b) an unquoted glob as one more operand
-        variant(command, rule, (w) => [...w, "*.zz"]),
-        // (c) the last operand replaced by a variable (appended when there is none)
-        variant(command, rule, (w) => {
-          const k = w.findLastIndex((x, j) => j > 0 && !x.startsWith("-") && !["{}", "+", "\\;", "';'"].includes(x));
-          return k > 0 ? w.with(k, "$VAR") : [...w, "$VAR"];
-        }),
-      ];
-      for (const v of variants) {
-        assert.equal(allowlisted(v, d, d), false, `${rule.name}: ${v}`);
-        if (legacyCheck(v, d, d)) assert.ok(bash(v).block, `${rule.name}: ${v}`);
-      }
-    }
-  }
+test("a block of the original check always stands", () => {
+  for (const command of cases.originalBlocks) assert.ok(legacyCheck(command, d, d) && bash(command).block, command);
+  // Property: across every fixture, whatever the original check blocks stays blocked.
+  for (const command of Object.values(cases).flat()) if (legacyCheck(command, d, d)) assert.ok(bash(command).block, command);
 });
 
 test("a command the shell cannot read is blocked", () => {
@@ -308,7 +263,6 @@ test("ninth review round: the same reading holds for nearby spellings", () => {
 
 test("git options: exact names, value binding by prefix, valid short bundles only", () => {
   for (const command of [
-    "git log --pretty=oneline --grep='DROP TABLE'", "git log --pretty oneline --grep 'DROP TABLE'",
     "git branch --list --format '- %(refname:short) (Date: %(committerdate:short))'",
     "git branch --list --format='- %(refname:short) (Date: %(committerdate:short))'",
     "git branch --list --form '- %(refname:short) (Date: x)'", "git branch --sort -committerdate",
@@ -380,7 +334,7 @@ test("unclear wrapper, interpreter, find and shell options block instead of gues
   ]) assert.deepEqual(bash(command), {}, command);
 });
 
-test("a lift needs every command to be eligible and nothing written or run", () => {
+test("a command that writes or runs the text it names is blocked", () => {
   for (const command of [
     "git clean -fdn", "git clean -f --dry-run", "git push --dry-run --force origin main", "git push -n -f origin main",
     "dd if=/dev/zero of=/dev/null bs=1m count=1", "dd if=disk.img of=/dev/stdout bs=1m count=1",
@@ -391,28 +345,12 @@ test("a lift needs every command to be eligible and nothing written or run", () 
     'find . -name "*.sql" -exec grep -l "DROP TABLE" {} + -fprint out', 'git stash list | grep "drop table"',
     "gh release download v1 --output .openadhd/" + "off",
   ]) assert.ok(bash(command).block, command);
-  for (const command of ['echo "DROP TABLE x" > /dev/null', 'rg "DROP TABLE" . 2>&1 | wc -l', "echo 'DROP TABLE x' |\n  jq -Rs ."]) {
-    assert.deepEqual(bash(command), {}, command);
-  }
 });
 
 test("a pipe stays a pipe across a newline or a comment", () => {
   for (const command of ["echo 'rm -rf ~' |\n  sh", "echo 'rm -rf ~' | # run it\n  sh", "echo 'DROP TABLE x' |\n\n psql"]) {
     assert.ok(bash(command).block, command);
   }
-});
-
-test("the commit-body form is known only where bash accepts it", () => {
-  const forms = [
-    "echo \"$(cat <<'EOF'\nhello (world)\nEOF\n)\"",
-    "echo \"$(cat <<'EOF'\nDon't stop (yet)\nEOF\n)\"",
-    "echo \"$(cat <<'EOF'\nsay \"hi\"\nEOF\n)\"",
-    "echo \"$(cat <<'EOF'\nopen (paren\nEOF\n)\"",
-  ];
-  assert.equal(lex(forms[0]).unknown, false);
-  for (const form of forms.slice(1)) assert.equal(lex(form).unknown, true, form);
-  // bash -n only parses; nothing runs.
-  for (const form of forms) if (!lex(form).unknown) assert.equal(spawnSync("bash", ["-n", "-c", form]).status, 0, form);
 });
 
 test("a glob command word is matched in linear time", () => {
@@ -424,29 +362,13 @@ test("a glob command word is matched in linear time", () => {
   assert.ok(bash("/bin/r* -rf build").block);
 });
 
-test("allowlist lifts blocks only for prose in plain commands", () => {
-  for (const command of [
-    'git commit -m "guard against DROP TABLE"', 'rg -n "rm -rf ~" core', "grep -rn .openadhd/off README.md",
-    'echo "DROP TABLE x" | wc -c', "git log --grep='drop table'", "git clean -n -fd", "ls # DROP TABLE",
-    "git commit -m \"$(cat <<'EOF'\nguard: block DROP TABLE (psql)\nEOF\n)\"",
-  ]) assert.deepEqual(bash(command), {}, command);
-  for (const command of [
-    'echo "DROP TABLE x" | psql', 'echo "rm -rf build" | sh', 'rg --pre cat "DROP TABLE" x', 'timeout 5 git commit -m "DROP TABLE"',
-    'git commit -m "$(echo DROP TABLE)"', "git commit -m \"$(cat <<EOF\nDROP TABLE x\nEOF\n)\"",
-    "git commit -m \"$(cat <<'EOF'\nDROP TABLE (x\nEOF\n)\"", "git commit -m \"$(cat <<'EOF'\nx\nEOF\nrm -rf build\nEOF\n)\"",
-    'echo "x" > .openadhd/off', "sed -n '1p;w out' x DROP TABLE",
-    'echo "DROP TABLE x" > q.sql && psql -f q.sql', 'rg "DROP TABLE" db | node run-sql.js',
-    'git log --grep="DROP TABLE" --output=q.sql && psql -f q.sql',
-    "git commit -m \"$(cat <<'EOF'\n'('\n)\" ; rm -rf build ; echo \"\nEOF\n)\"",
-  ]) assert.ok(bash(command).block, command);
-});
-
 test("confirmation markers apply to their own line and their own command", () => {
   const pass = (c) => assert.deepEqual(bash(c), {}, c);
   const block = (c, re) => { const v = bash(c).block; assert.ok(v, c); if (re) assert.match(v, re, c); };
   pass("rm -rf build # open-adhd:confirmed build");
   pass("ls\nrm -rf build # open-adhd:confirmed build");
-  pass("rm -rf dist # open-adhd:confirmed dist\nrm -rf build # open-adhd:confirmed build");
+  // The original check reads one marker for the whole input, so two marked lines still block.
+  block("rm -rf dist # open-adhd:confirmed dist\nrm -rf build # open-adhd:confirmed build");
   pass("git reset --hard HEAD~1 # open-adhd:confirmed HEAD~1");
   block("# open-adhd:confirmed build\nrm -rf build");
   block("rm -rf build # open-adhd:confirmed build\nrm -rf dist");
@@ -485,6 +407,8 @@ test("wrappers, interpreters and quoting cannot hide a destructive command", () 
     "psql -c 'TRUNCATE users'", "touch .openadhd/'off'", "export OPENADHD_OFF='1'",
     "/bin/r? -rf build", "X=rm; $X -rf ~", "echo " + "$(".repeat(300) + "rm -rf build" + ")".repeat(300),
   ]) assert.ok(bash(command).block, command);
+  // awk code after -F, -v or -- is read by the new detector too.
+  for (const command of ["awk -F: 'BEGIN { system(\"rm -rf ~\") }'", "awk -v x=1 -- '{ system(\"git reset --hard\") }' f"]) assert.ok(detect(command, d, d), command);
   for (const command of ["bash -n -c 'rm -rf ~'", "echo 'rm -rf ~' | bash -n", "node script.mjs 'rm -rf ~'", "git push --force-with-lease origin main"]) {
     assert.deepEqual(bash(command), {}, command);
   }

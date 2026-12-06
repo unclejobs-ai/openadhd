@@ -1,8 +1,6 @@
-// open-adhd core · shell command guard. Three parts:
-// 1. `legacyCheck` is the original text check, unchanged. Whatever it blocks stays blocked unless
-// 2. `allowlisted` proves the block came only from data words of commands that fit a positive lift schema (commit
-//    messages, search patterns, echo text, comments, a marker on another line), and
-// 3. `detect` adds what the text check misses: quoting, wrappers, interpreters, xargs/find -exec, cd, ~user.
+// open-adhd core · shell command guard. Two parts:
+// 1. `legacyCheck` is the original text check, unchanged. Whatever it blocks stays blocked (nothing lifts it).
+// 2. `detect` adds what the text check misses: quoting, wrappers, interpreters, xargs/find -exec, cd, ~user.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -27,7 +25,7 @@ export function legacyCheck(cmd, cwd, root) {
   return null;
 }
 
-// ---------- option readers shared by lifts and detection ----------
+// ---------- option readers ----------
 
 const XARGS_SHORT = "IJLnPsEdaRS";
 // Long options that take the next word. --replace, --eof and --max-lines take only an attached =value.
@@ -173,8 +171,7 @@ const longOption = (v, full, min = full.length) => { const m = /^--([a-z][a-z0-9
  * value (the rest of the word, or the next word). `alone` letters are read only as a whole word, with a value after
  * ":" (attached or the next word) or "::" (attached only). `long` names are exact: "name" is a flag, "name=" takes a
  * value (`--name=v` or `--name v`), "name?" takes one only after "=". `count` reads `-<n>` as a flag, `prefix` also
- * matches a long name by prefix (git's parse-options), `leading` ends the options at the first operand, `max` caps
- * the operands, and `tilde` lets a word start with ~.
+ * matches a long name by prefix (git's parse-options).
  */
 const S = (short, long = [], more = {}) => ({ short, long, ...more });
 
@@ -184,18 +181,18 @@ const S = (short, long = [], more = {}) => ({ short, long, ...more });
  * the same word), "value", "operand", "end" (`--`) or "unknown"; `maybe` per index, true when an unknown option
  * before the word may take it as its value (a value bound there is maybe too, and a `--` there does not end the
  * options); `flags` in order ("-x" per letter, "--name" as written); `abbreviated` when a long name matched by
- * prefix; `first`, the index of the first operand. With unknown = "flag", unknown options and letters are flags.
+ * prefix. With unknown = "flag", unknown options and letters are flags.
  */
 function bindOptions(words, from, s, unknown = "") {
   const role = [], maybe = [], flags = [];
-  let abbreviated = false, ended = false, carry = false, first = words.length;
+  let abbreviated = false, ended = false, carry = false;
   for (let k = from; k < words.length; k++) {
     const v = words[k].value, tentative = carry;
     maybe[k] = carry;
     carry = false;
     const opt = (next) => { role[k] = next ? "opt" : "opt="; if (next && k + 1 < words.length) { role[++k] = "value"; maybe[k] = tentative; } };
     const odd = () => { role[k] = unknown === "flag" ? "flag" : "unknown"; carry = unknown !== "flag"; };
-    if (ended || !isOpt(v)) { role[k] = "operand"; first = Math.min(first, k); if (s.leading) ended = true; continue; }
+    if (ended || !isOpt(v)) { role[k] = "operand"; continue; }
     if (v === "--") { role[k] = "end"; ended = !tentative; continue; }
     if (s.count && /^-\d+$/.test(v)) { role[k] = "flag"; flags.push(v); continue; }
     if (v.startsWith("--")) {
@@ -226,73 +223,10 @@ function bindOptions(words, from, s, unknown = "") {
       if (s.short[at + 1] === ":") { opt(j === v.length - 1); break; }
     }
   }
-  return { role, maybe, flags, abbreviated, first };
+  return { role, maybe, flags, abbreviated };
 }
 
-// ---------- lifts: positive invocation schemas ----------
-
-/** A word that is data as written: no variable, substitution, glob, brace, ANSI-C quote or leading ~ (quoted glob characters are data). */
-const literal = (w, tilde = false) => !w.dyn && !w.glob && !w.brace && !w.ansi && (tilde || !w.raw.startsWith("~"));
-
-/**
- * Indexes of the data words of words[from..] (operands and option values) when every word fits schema s, else null:
- * an option the schema does not name, a missing value or one written like an option, more operands than s.max, or a
- * word that is not literal data.
- */
-function dataWords(words, from, s) {
-  const { role } = bindOptions(words, from, s);
-  const data = [];
-  for (let k = from; k < words.length; k++) {
-    const r = role[k], w = words[k];
-    if (r === "unknown" || !literal(w, s.tilde) || (r === "opt" && role[k + 1] !== "value") || (r === "value" && isOpt(w.value))) return null;
-    if (r === "value" || r === "opt=" || r === "operand") data.push(k);
-  }
-  return data.filter((k) => role[k] === "operand").length <= (s.max ?? Infinity) ? data : null;
-}
-
-// Read-only options of each search and viewer tool. Options that run or write something (rg --pre and -z, ag/ack
-// --pager, ack --output and -x, grep -Z/-z) are not listed, and long names are exact (no prefixes).
-const GREP = S("ivwxclLqsHhnaIrREFoe:A:B:C:m:", ["ignore-case", "invert-match", "word-regexp", "count", "files-with-matches", "quiet",
-  "line-number", "recursive", "extended-regexp", "fixed-strings", "only-matching", "regexp=", "max-count=", "context=", "include=",
-  "exclude=", "exclude-dir=", "color?"]);
-const SCHEMAS = {
-  grep: GREP, egrep: GREP, fgrep: GREP,
-  rg: S("iSsvwxclLnNHhoqFuUe:g:t:T:A:B:C:m:", ["ignore-case", "smart-case", "invert-match", "word-regexp", "count", "files-with-matches",
-    "line-number", "no-heading", "with-filename", "only-matching", "fixed-strings", "hidden", "no-ignore", "follow", "files", "regexp=",
-    "glob=", "type=", "context=", "max-count=", "max-depth=", "color="]),
-  ag: S("ilLcvwQsSuUtaf0A:B:C:G:g:m:", ["ignore-case", "files-with-matches", "count", "invert-match", "word-regexp", "literal",
-    "hidden", "unrestricted", "nocolor", "noheading", "ignore=", "depth="]),
-  ack: S("ilLcvwQhHIsA:B:C:m:", ["ignore-case", "smart-case", "invert-match", "word-regexp", "literal", "count", "files-with-matches",
-    "nocolor", "noheading", "type=", "ignore-dir=", "context="]),
-  cat: S("AbeEnstTuvl", ["number", "number-nonblank", "show-all", "show-ends", "show-tabs", "squeeze-blank", "show-nonprinting"]),
-  head: S("qvn:c:", ["lines=", "bytes=", "quiet", "silent", "verbose"], { count: true }),
-  tail: S("fFqrvn:c:", ["lines=", "bytes=", "follow", "quiet", "silent", "verbose", "retry"], { count: true }),
-  wc: S("lwcmL", ["lines", "words", "bytes", "chars", "max-line-length"]),
-  ls: S("1aAcCdFGhiklLmnoprRsStuUx", ["all", "almost-all", "human-readable", "classify", "recursive", "reverse", "directory", "color?"]),
-  stat: S("LFnqlrsxc:", ["dereference", "terse", "format=", "printf="]),
-  test: S("abcdefghkLnoprsStuwxzGO"),
-  jq: S("rcnesjaSCMR", ["raw-output", "compact-output", "null-input", "exit-status", "slurp", "sort-keys", "raw-input", "tab", "indent="]),
-  echo: S("neE", [], { leading: true }),
-  printf: S("", [], { leading: true }),
-  pbcopy: S("", [], { max: 0 }),
-};
-const SEARCH = new Set(["grep", "egrep", "fgrep", "rg", "ag", "ack"]);
-// Commands prose may be piped into: they only print or copy text, and each one has its own schema.
-const SINK = new Set(["wc", "pbcopy", "head", "tail", "grep", "egrep", "fgrep", "rg", "cat", "jq"]);
-// xargs options that only shape how input lines become arguments (no -o, -p, -E, -a or optional-value long options).
-const XARGS_LIFT = S("0rtI:n:L:P:s:d:", ["null", "no-run-if-empty", "verbose", "max-args=", "max-procs=", "max-chars=", "delimiter="], { leading: true });
-const SED_PRINT = /^(\/[^/\\;]*\/|\d+)(,(\/[^/\\;]*\/|\+?\d+|\$))?p$/;
-const FIND_TEST = /^-(name|iname|path|ipath|type|maxdepth|mindepth)$/;
-
-// gh: title/body/notes text and plain fields; no --web or --editor (they start a program) and no file or stdin input.
-const GH_MESSAGE = S("dfR:t:b:B:H:l:a:r:m:n:", ["title=", "body=", "repo=", "base=", "head=", "label=", "assignee=", "reviewer=",
-  "milestone=", "draft", "fill", "notes=", "prerelease", "add-label=", "remove-label=", "target="], { max: 1 });
-// gh api: only an issue or a comment on one, created by the default POST with literal title/body fields.
-const GH_API = S("f:", ["raw-field="], { max: 0 });
-const GH_API_ENDPOINT = /^\/?repos\/[\w.-]+\/[\w.-]+\/issues(\/\d+\/comments)?$/;
-const GH_API_FIELD = /^(title|body)=(?!@)/;
-
-// git option tables, checked against git: read by the lift schemas, the --output scan and the destructive checks. In
+// git option tables, checked against git: read by the --output scan and the destructive checks. In
 // the log family only diff letters share a word (`-pS x` gives x to -S); revision letters stand alone (git rejects
 // `-iS`, after it has opened any --output file). Long names are exact there; parse-options commands take prefixes.
 const LOG_FLAGS = ["all", "oneline", "stat", "patch", "numstat", "shortstat", "summary", "name-only", "name-status", "raw",
@@ -324,140 +258,6 @@ const gitTable = (sub) => GIT_TABLES.find(([re]) => re.test(sub || ""))?.[1] || 
 // Subcommands that reject --output, checked against git (blame, revert, cherry-pick, bundle, archive and the log and
 // diff families accept it).
 const GIT_NO_OUTPUT = /^(grep|branch|tag|for-each-ref|status|ls-files|ls-tree|cat-file|show-ref|rev-parse|describe|cherry|config|notes|remote|worktree|count-objects|commit|merge|add|checkout|switch|restore|apply|am)$/;
-
-// A lift accepts before the git subcommand only -C <dir>, -c with a key that changes how output looks or who is
-// named, and --no-pager: any other override, --exec-path, --git-dir, … could start another program.
-const GIT_GLOBAL = S("C:c:P", ["no-pager"], { leading: true, tilde: true });
-const GIT_SAFE_CONFIG = /^(color\.[\w.-]+|core\.quotepath|user\.(name|email))=/i;
-// Lift schemas of git subcommands (two words for notes and stash). No -e/--edit, -S/--gpg-sign, -F, -t or -v: they
-// start an editor or a signing program, or read a file.
-const GIT_LIFT = {
-  commit: S("aqsvnm:", ["all", "amend", "no-edit", "signoff", "quiet", "verbose", "no-verify", "allow-empty", "allow-empty-message", "message="]),
-  tag: S("am:", ["annotate", "message="]),
-  "notes add": S("m:", ["message="]),
-  "notes append": S("m:", ["message="]),
-  "stash push": S("ukqm:", ["include-untracked", "keep-index", "quiet", "message="]),
-  "stash save": S("ukq", ["include-untracked", "keep-index", "quiet"]),
-  log: GIT_LOG, show: GIT_LOG, diff: GIT_LOG, shortlog: GIT_SHORTLOG, grep: GIT_GREP,
-  status: S("sbz", ["short", "branch", "long", "porcelain?", "ignored?", "untracked-files?"]),
-};
-/** Data words of a git invocation whose global options and subcommand (one of `subs`) fit their lift schemas, else null. */
-function gitData(w, subs) {
-  const g = bindOptions(w, 1, GIT_GLOBAL);
-  const data = [];
-  for (let k = 1; k < g.first; k++) {
-    const r = g.role[k], v = w[k].value;
-    if (!["flag", "opt", "value"].includes(r) || !literal(w[k], true)) return null;
-    if (r === "value" && (isOpt(v) || (w[k - 1].value === "-c" && !GIT_SAFE_CONFIG.test(v)))) return null;
-    if (r === "value") data.push(k);
-  }
-  const s = g.first, two = w[s]?.value + " " + w[s + 1]?.value;
-  const sub = subs.includes(two) ? two : subs.includes(w[s]?.value) ? w[s].value : null;
-  const rest = sub && literal(w[s]) ? dataWords(w, s + sub.split(" ").length, GIT_LIFT[sub]) : null;
-  return rest && [...data, ...rest];
-}
-
-/**
- * The reviewed lift rules. Each rule is a positive schema: it names its commands and returns the indexes of the data
- * words (operands and option values: never run), or null when the invocation is outside the schema. Then the
- * original check's block stands. Every rule has paired pass/block fixtures in guard-cases.json (liftRules), and a
- * property test checks that an unknown option, a glob or a variable in any pass form loses the lift.
- */
-export const LIFT_RULES = [
-  { name: "search-pattern", commands: SEARCH, data: (w) => dataWords(w, 1, SCHEMAS[w[0].value]) },
-  { name: "file-view", commands: new Set(["cat", "head", "tail", "wc", "ls", "stat", "test"]), data: (w) => dataWords(w, 1, SCHEMAS[w[0].value]) },
-  { name: "jq-filter", commands: new Set(["jq"]), data: (w) => dataWords(w, 1, SCHEMAS.jq) },
-  { name: "print-text", commands: new Set(["echo", "printf"]), data: (w) => dataWords(w, 1, SCHEMAS[w[0].value]) },
-  { name: "clipboard-sink", commands: new Set(["pbcopy"]), data: (w) => dataWords(w, 1, SCHEMAS.pbcopy) },
-  {
-    // xargs grep …: the words xargs appends from its input can only be more grep options or files, and no grep option
-    // runs or writes anything. rg, ag and ack get no xargs lift (--pre, --pager and --output could arrive that way).
-    name: "xargs-search", commands: new Set(["xargs"]),
-    data: (w) => {
-      const c = bindOptions(w, 1, XARGS_LIFT).first;
-      if (!/^[ef]?grep$/.test(w[c]?.value || "") || !literal(w[c])) return null;
-      const own = dataWords(w.slice(0, c), 1, XARGS_LIFT), search = dataWords(w, c + 1, GREP);
-      return own && search && [...own, ...search];
-    },
-  },
-  {
-    // find <paths> [-name|-iname|-path|-ipath|-type|-maxdepth|-mindepth <value>]… -exec <search> … {} (+|;): the found
-    // paths start with a start path, so they are never read as options.
-    name: "find-exec-search", commands: new Set(["find"]),
-    data: (w) => {
-      const data = [];
-      let k = 1;
-      for (; k < w.length && !/^[-(!]/.test(w[k].value); k++) { if (!literal(w[k])) return null; data.push(k); }
-      for (; FIND_TEST.test(w[k]?.value); k += 2) { if (!w[k + 1] || !literal(w[k + 1]) || isOpt(w[k + 1].value)) return null; data.push(k + 1); }
-      const end = w.length - 1, term = w[end]?.value;
-      if (w[k]?.value !== "-exec" || !SEARCH.has(w[k + 1]?.value) || !(term === ";" || (term === "+" && w[end - 1].value === "{}"))) return null;
-      const search = dataWords(w.slice(0, end), k + 2, SCHEMAS[w[k + 1].value]);
-      return search && [...data, ...search];
-    },
-  },
-  {
-    name: "sed-print", commands: new Set(["sed"]),
-    data: (w) => { const data = dataWords(w, 1, S("n")); return data?.length && w.some((x) => /^-n+$/.test(x.value)) && SED_PRINT.test(w[data[0]].value) ? data : null; },
-  },
-  {
-    name: "gh-message", commands: new Set(["gh"]),
-    data: (w) => {
-      const [sub, act] = [w[1]?.value, w[2]?.value];
-      const ok = (/^(pr|issue)$/.test(sub) && /^(create|comment|edit)$/.test(act)) || (sub === "release" && /^(create|edit)$/.test(act));
-      return ok && literal(w[1]) && literal(w[2]) ? dataWords(w, 3, GH_MESSAGE) : null;
-    },
-  },
-  {
-    name: "gh-api-issue", commands: new Set(["gh"]),
-    data: (w) => {
-      if (w[1]?.value !== "api" || !GH_API_ENDPOINT.test(w[2]?.value || "") || !literal(w[2])) return null;
-      const data = dataWords(w, 3, GH_API);
-      return data?.length && data.every((k) => GH_API_FIELD.test(w[k].value.replace(/^(-f|--raw-field=)/, ""))) ? data : null;
-    },
-  },
-  { name: "git-message", commands: new Set(["git"]), data: (w) => gitData(w, ["commit", "tag", "notes add", "notes append", "stash push", "stash save"]) },
-  { name: "git-read", commands: new Set(["git"]), data: (w) => gitData(w, ["log", "show", "diff", "shortlog", "grep", "status"]) },
-];
-
-/** Word indexes of a command that are data (never run), or null when no lift schema fits the invocation. */
-function liftData(c) {
-  const w = c.words;
-  for (const rule of LIFT_RULES) {
-    if (!rule.commands.has(w[0].value)) continue;
-    const data = rule.data(w);
-    if (data) return data;
-  }
-  return null;
-}
-
-/** A redirect that could create or overwrite a file. */
-const writes = (c) => c.redirs.some((r) => (r.target && />/.test(r.op) && r.target.value !== "/dev/null") || r.op === "<>");
-
-/**
- * True when every command is in the plain subset, every command is lift-eligible (a schema fits it, or it carries its
- * own confirmation marker), nothing writes a file or pipes into anything but a text sink, and the original check
- * passes once data words are replaced, comments other than the marker are dropped, and each marker is read with its
- * own command only.
- */
-export function allowlisted(cmd, cwd, root, lx = lex(cmd)) {
-  if (lx.unknown || !lx.cmds.length) return false;
-  for (const [idx, c] of lx.cmds.entries()) {
-    if (c.header || c.assigns.length || c.docs.length || c.strings.length || c.subs.length || c.late || !c.words.length) return false;
-    const w0 = c.words[0];
-    if (w0.glob || w0.brace || w0.quoted || w0.value.includes("/")) return false;
-    const data = liftData(c);
-    if (data === null && (!c.marker || c.sep === "|" || c.pipeIn)) return false;
-    if (writes(c)) return false;
-    if (c.sep === "|" && !SINK.has(lx.cmds[idx + 1]?.words[0]?.value)) return false;
-    const masked = new Set(data || []);
-    for (const [k, w] of c.words.entries()) if (w.dyn || w.ansi || (w.doc !== null && !masked.has(k))) return false;
-    if (c.redirs.some((r) => r.target && (r.target.dyn || r.target.glob || r.target.brace))) return false;
-    const text = [...c.words.map((w, k) => (masked.has(k) ? "x" : w.raw)), ...c.redirs.map((r) => r.raw)].join(" ")
-      + (c.marker ? ` # open-adhd:confirmed ${c.marker}` : "");
-    if (legacyCheck(text, cwd, root)) return false;
-  }
-  return true;
-}
 
 // ---------- detection ----------
 
@@ -1186,7 +986,13 @@ function codeReadings(key, values) {
  * reading of the options names none). null when every reading takes the program from a stdin the guard cannot read.
  */
 function codeOf(name, values, o) {
-  if (/awk$/.test(name)) return AWK_READS.test(values[0] || "") ? "" : values.join(" ");
+  if (/awk$/.test(name)) {
+    // -F <sep>, -v <var=value> (attached or the next word) and `--` come before the program.
+    let k = 0;
+    while (/^-[Fv]/.test(values[k] || "")) k += values[k].length === 2 ? 2 : 1;
+    if (values[k] === "--") k++;
+    return AWK_READS.test(values[k] || "") ? "" : values.join(" ");
+  }
   const flag = {
     node: /^(-e|--eval|-p|--print)$/, bun: /^(-e|--eval|-p|--print)$/, deno: /^(-e|--eval|eval)$/,
     php: /^-r$/, osascript: /^-e$/, lua: /^-e$/, Rscript: /^-e$/, expect: /^-c$/,

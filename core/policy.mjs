@@ -9,21 +9,21 @@ import { nowThing, daysSinceDemo } from "./work.mjs";
 import { SHELL_TOOLS, WRITE_TOOLS, PATCH_TOOLS, INSTALL_CMD, segments, expandHome, commandOf, writeTargets } from "./commands.mjs";
 import { insideBets, ALWAYS_OK } from "./scope.mjs";
 import { LEGACY_HEAVY, isHeavyCommand, runningHeavy, lockedHeavy, heavyLockDir } from "./heavy.mjs";
-import { legacyCheck, allowlisted, detect, commandWords } from "./guard.mjs";
+import { legacyCheck, detect, commandWords } from "./guard.mjs";
 import { lex } from "./shell.mjs";
 
 const READ_ONLY_HEAD = /^\s*(sudo\s+)?(grep|rg|pgrep|pkill|ps|ls|cat|echo|printf|head|tail|sed|awk|which|man|wc|less|kill)\b/;
 
 /**
- * Shell guard verdict: the original text check first (only a lift rule can lift its block), then the new
- * detections, both on one reading of the command (`lx`). Returns null or { rule, what, target }. A command the
- * guard fails to read is blocked, never passed.
+ * Shell guard verdict: the original text check first (its block always stands), then the new detections on one
+ * reading of the command (`lx`). Returns null or { rule, what, target }. A command the guard fails to read, or an
+ * error in either check, blocks, never passes.
  */
 function shellBlock(cmd, cwd, root, lx) {
-  const legacy = legacyCheck(cmd, cwd, root);
+  let legacy = null;
   try {
-    if (legacy && !allowlisted(cmd, cwd, root, lx)) return legacy;
-    return detect(cmd, cwd, root, lx) || null;
+    legacy = legacyCheck(cmd, cwd, root);
+    return legacy || detect(cmd, cwd, root, lx) || null;
   } catch (e) {
     try { logEvent(root, { rule: "guard-error", message: String(e && e.message).slice(0, 200) }); } catch {}
     return legacy || { rule: "unknown", what: "a command the guard could not read" };
