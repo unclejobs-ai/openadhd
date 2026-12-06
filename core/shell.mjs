@@ -34,7 +34,7 @@ function word() {
   return { raw: "", value: "", bare: "", quoted: false, dyn: false, glob: false, brace: false, ansi: false, subs: [] };
 }
 function command() {
-  return { words: [], assigns: [], redirs: [], docs: [], strings: [], subs: [], header: "", marker: "", pipeIn: null, shift: false };
+  return { words: [], assigns: [], redirs: [], docs: [], strings: [], subs: [], header: "", marker: "", pipeIn: null, piped: false, shift: false };
 }
 
 const MAX_DEPTH = 16; // deeper substitutions are kept as raw text
@@ -56,7 +56,7 @@ class Reader {
       const pushed = !!(prev.words.length || prev.assigns.length || prev.redirs.length || prev.header);
       if (pushed) cmds.push(prev);
       cur = command();
-      if ((sep === "|" || sep === "|&") && pushed) cur.pipeIn = prev;
+      if ((sep === "|" || sep === "|&") && pushed) { cur.pipeIn = prev; prev.piped = true; }
       else if (!pushed && sep === "\n" && prev.pipeIn) cur.pipeIn = prev.pipeIn; // `a |` newline `b`
     };
     while (i < n) {
@@ -123,6 +123,11 @@ class Reader {
       i = this.word(i, w);
       if (i === at) { i++; continue; }
       if (cases && w.raw === "esac" && !cur.words.length && (pattern || !cur.header)) { cases--; pattern = false; cur.header = ""; continue; }
+      // `[[ … ]]` is a conditional expression: its operands are not a command (their substitutions are still read).
+      if (w.raw === "[[" && !cur.words.length && !cur.header) {
+        const e = this.conditional(i, cur);
+        if (e > 0) { this.unknown = true; i = e; continue; }
+      }
       // `function name` is followed by its body: a new command (`{`, `while …`, `if …`).
       if (cur.header === "function" && cur.words.length) end("");
       this.place(w, cur);
@@ -132,6 +137,53 @@ class Reader {
     if (pending.length) this.bodies(pending, n);
     if (stop) this.incomplete = true; // no ")" closes the substitution
     return { cmds, end: stop ? -1 : n, unknown: this.unknown, incomplete: this.incomplete };
+  }
+
+  /**
+   * Operands of `[[` from i up to its `]]`, as words of a "[[" command. Returns the index after `]]`, or -1 (nothing
+   * read) when no `]]` ends it before text the conditional cannot hold, or when a word follows it.
+   */
+  conditional(i, cur) {
+    const { s, n } = this;
+    const words = [];
+    let depth = 0;
+    while (i < n) {
+      const c = s[i];
+      if (c === " " || c === "\t" || c === "\n") { i++; continue; }
+      if ((c === "<" || c === ">") && s[i + 1] === "(") {
+        const w = word();
+        const at = i;
+        i = this.substitution(i + 1, w);
+        w.raw = w.value = s.slice(at, i);
+        words.push(w);
+        continue;
+      }
+      const op = /^(&&|\|\||[()!<>|])/.exec(s.slice(i, i + 2));
+      if (op) {
+        if (op[1] === "(") depth++;
+        if (op[1] === ")" && --depth < 0) return -1;
+        i += op[1].length;
+        continue;
+      }
+      if (BREAK.includes(c)) return -1;
+      const w = word();
+      const at = i;
+      i = this.word(i, w);
+      if (i === at) return -1;
+      if (w.raw !== "]]") {
+        // Arithmetic operands and `-v` names are evaluated again, so a substitution in quoted text runs too.
+        if (w.quoted && /[$`]/.test(w.value)) cur.subs.push(...substitutionsIn(w.value, this.depth + 1));
+        words.push(w);
+        continue;
+      }
+      let j = i;
+      while (s[j] === " " || s[j] === "\t") j++;
+      if (j < n && !"\n;&|)#<>".includes(s[j]) && !REDIRECT.test(s.slice(j, j + 8))) return -1;
+      cur.header = "[[";
+      cur.words.push(...words);
+      return i;
+    }
+    return -1;
   }
 
   place(w, cur) {
@@ -398,7 +450,8 @@ function substitutionsIn(text, depth) {
 /**
  * Split shell text into commands. Each command has words (raw text and value after quote removal), assignments,
  * redirections, heredocs (`docs`), here-strings (`strings`), command substitutions (`subs`), the confirmation
- * marker on its own line (`marker`), and the command feeding it through a pipe (`pipeIn`).
+ * marker on its own line (`marker`), the command feeding it through a pipe (`pipeIn`), and whether its output goes
+ * into a pipe (`piped`).
  * `unknown` is true when anything outside the plain subset appears, and `incomplete` when a quote, backtick or
  * substitution never closes (the shell cannot read the text). `nested` text never carries a marker.
  */

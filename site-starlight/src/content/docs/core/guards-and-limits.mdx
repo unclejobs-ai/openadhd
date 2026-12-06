@@ -39,7 +39,7 @@ touch .openadhd/off
 touch ~/.openadhd/off
 ```
 
-Guards are designed to **fail open**: if OpenAdhd encounters an internal error, it logs `guard-error` to `.openadhd/runtime/events.jsonl` and lets your tool call proceed. The shell guard is the exception: a command it cannot read (a quote or substitution that never closes, or an error while reading it) is blocked, and the error is logged. A `PowerShell` tool call gets the original text check only, and on a shell tool whose shell is unknown, text with PowerShell backtick escapes is not refused as unclosed.
+Guards are designed to **fail open**: if OpenAdhd encounters an internal error, it logs `guard-error` to `.openadhd/runtime/events.jsonl` and lets your tool call proceed. The shell guard is the exception: a command it cannot read (a quote or substitution that never closes, or an error while reading it) is blocked, and the error is logged. A shell command whose check has not finished 4 seconds after the hook started is blocked too (the hook itself allows 5). A `PowerShell` tool call gets the original text check only, and on a shell tool whose shell is unknown, text with PowerShell backtick escapes is not refused as unclosed.
 
 ## Known limits
 

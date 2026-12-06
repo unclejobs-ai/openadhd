@@ -302,6 +302,19 @@ function scanCode(text) {
   for (const [what, re] of SCAN) if (re.test(flat)) hit("unknown", what);
 }
 
+// A positional parameter as a whole word: $1, "$@", "${2}" …
+const POSITIONAL = /^("?)\$(?:[0-9@*]|\{[0-9]+\})\1$/;
+/**
+ * True when shell code only prints: every command is a plain echo or printf (no printf -v) whose words are literal or
+ * a positional parameter, with no substitution, redirection, input or assignment.
+ */
+function printsOnly(text) {
+  const lx = lex(text, true);
+  return !lx.incomplete && lx.cmds.length > 0 && lx.cmds.every((c) => !c.header && !c.pipeIn && !c.subs.length && !c.assigns.length
+    && !c.redirs.length && !c.docs.length && !c.strings.length && /^(echo|printf)$/.test(c.words[0]?.raw || "")
+    && !/^-v/.test(c.words[1]?.value || "") && c.words.every((w) => !w.dyn || POSITIONAL.test(w.raw)));
+}
+
 const home = () => os.homedir();
 const inside = (base, abs) => { const r = path.relative(base, abs); return r === "" || (!r.startsWith("..") && !path.isAbsolute(r)); };
 const encloses = (outer, inner) => outer !== inner && inside(outer, inner);
@@ -746,9 +759,10 @@ class Detector {
     // bash and zsh read `<<` inside `(( ))` as a shift; other shells may not.
     const dialect = name === "bash" || name === "zsh" ? name : "";
     this.payload(text, env, o.depth, dialect);
-    // The code may still run its data ("$@", eval "$1", git push "$@"): the data is scanned with the code, and $1, … as a command.
+    // The code may still run its data ("$@", eval "$1", git push "$@"): the data is scanned with the code, and $1, … as a command
+    // unless the code, read directly from the call, only prints its operands to the terminal (no pipe or redirection).
     if (data.length) scanCode([text, ...data].join(" "));
-    if (data.length > 1) this.payload(data.slice(1).join(" "), env, o.depth, dialect);
+    if (data.length > 1 && (env.nested || c.piped || c.redirs.length || !printsOnly(text))) this.payload(data.slice(1).join(" "), env, o.depth, dialect);
   }
 
   find(args, c, env, o) {

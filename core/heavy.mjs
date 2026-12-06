@@ -128,8 +128,9 @@ function readOwner(dir) {
   return attempt(() => JSON.parse(fs.readFileSync(path.join(dir, OWNER), "utf8")));
 }
 function removeEmpty(dir) { attempt(() => fs.rmdirSync(dir)); }
-function cleanGeneration(dir) {
-  for (const file of [OWNER, OWNER_TMP]) attempt(() => fs.unlinkSync(path.join(dir, file)));
+/** Removes the owner record (and only in this job's own staging directory, its temp file), then dir if empty. */
+function cleanGeneration(dir, files = [OWNER]) {
+  for (const file of files) attempt(() => fs.unlinkSync(path.join(dir, file)));
   removeEmpty(dir);
 }
 function releaseHeavy(dir, generation) {
@@ -265,7 +266,7 @@ export async function heavyRun(argv, waitSec = 3600) {
       } catch (e) {
         if (e.code !== "ENOTEMPTY" && e.code !== "EEXIST") throw e;
       } finally {
-        cleanGeneration(staged);
+        cleanGeneration(staged, [OWNER, OWNER_TMP]);
         removeEmpty(staging);
       }
     }

@@ -35,6 +35,27 @@ function shellBlock(cmd, cwd, root, host, read) {
     return legacy || { rule: "unknown", what: "a command the guard could not read" };
   }
 }
+/** The command text of a shell-like tool call, or "" (writes and patches carry no command). */
+function shellCommand(tName, input) {
+  return !PATCH_TOOLS.test(tName) && (SHELL_TOOLS.test(tName) || !WRITE_TOOLS.test(tName)) ? commandOf(input) : "";
+}
+/**
+ * The verdict of a tool call that needs no lexing, lock or process list, as the original check reaches it first:
+ * { off: true } when the guard is off, { block } when the original text check blocks a command, { shell: true } when
+ * a command still needs the rest of the check, and {} for any other call.
+ */
+export function textVerdict({ tool = "", input = {}, cwd = process.cwd() } = {}) {
+  try {
+    const root = findRoot(cwd);
+    if (isOff(root)) return { off: true };
+    const cmd = shellCommand(String(tool), input);
+    if (!cmd) return {};
+    const v = legacyCheck(cmd, cwd, root);
+    return v ? { block: blockText(v) } : { shell: true };
+  } catch {
+    return { shell: true };
+  }
+}
 function blockText(v) {
   if (v.rule === "killswitch") return t("killSwitchBlock");
   if (v.rule === "forbidden-delete") return t("forbiddenDeleteBlock", { target: v.target });
@@ -84,8 +105,7 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd(), b
     const root = findRoot(cwd);
     if (isOff(root)) return {};
     const tName = String(tool);
-    const isPatch = PATCH_TOOLS.test(tName);
-    const cmd = !isPatch && (SHELL_TOOLS.test(tName) || !WRITE_TOOLS.test(tName)) ? commandOf(input) : "";
+    const cmd = shellCommand(tName, input);
     if (cmd) {
       const host = /^powershell$/i.test(tName) ? "powershell" : /^bash$/i.test(tName) ? "bash" : "";
       let lx;

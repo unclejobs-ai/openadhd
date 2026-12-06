@@ -744,26 +744,67 @@ test("the pre-tool check answers within its deadline when ps hangs, and blocks a
   }
 });
 
-test("the hook answers within 4 s when ps ignores SIGTERM, and denies a heavy command it cannot settle", (t) => {
+/** Runs the PreToolUse hook command for a Bash call; returns its output and how long it took. */
+function hook(command, env = process.env) {
+  const t0 = performance.now();
+  const r = spawnSync(process.execPath, [new URL("./openadhd.mjs", import.meta.url).pathname, "hook", "PreToolUse"], {
+    env, encoding: "utf8", timeout: 10000, input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: d }),
+  });
+  return { out: r.stdout, ms: performance.now() - t0 };
+}
+const liveLock = () => {
+  const gen = path.join(lockDir(), "run-99999999-9999-9999-9999-999999999999");
+  fs.mkdirSync(gen, { recursive: true });
+  fs.writeFileSync(path.join(gen, "owner.json"), record({ pid: process.pid }));
+};
+
+test("the hook answers before 5 s when ps ignores SIGTERM, and denies a heavy command it cannot settle", (t) => {
   clearLock();
   t.after(clearLock);
   const stubborn = path.join(HOME, "ps-stubborn");
   fs.mkdirSync(stubborn, { recursive: true });
   fs.writeFileSync(path.join(stubborn, "ps"), "#!/bin/sh\ntrap '' TERM\nsleep 8\n", { mode: 0o700 });
   const env = { ...process.env, PATH: stubborn + path.delimiter + process.env.PATH };
-  const entry = new URL("./openadhd.mjs", import.meta.url).pathname;
   for (const [command, lock] of [["pnpm -r build", true], ["npm run build", false]]) {
     clearLock();
-    const gen = path.join(lockDir(), "run-99999999-9999-9999-9999-999999999999");
-    if (lock) { fs.mkdirSync(gen, { recursive: true }); fs.writeFileSync(path.join(gen, "owner.json"), record({ pid: process.pid })); }
-    const t0 = performance.now();
-    const r = spawnSync(process.execPath, [entry, "hook", "PreToolUse"], {
-      env, encoding: "utf8", timeout: 10000, input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: d }),
-    });
-    const ms = performance.now() - t0;
-    assert.match(r.stdout, /"permissionDecision":"deny".*one heavy job/, command);
-    assert.ok(ms < 4000, `${command} took ${ms} ms`);
+    if (lock) liveLock();
+    const { out, ms } = hook(command, env);
+    assert.match(out, /"permissionDecision":"deny".*(one heavy job|did not finish)/, command);
+    assert.ok(ms < 4500, `${command} took ${ms} ms`);
   }
+});
+
+test("the hook answers before 5 s when reading the lock stalls, and denies the call", (t) => {
+  clearLock();
+  t.after(clearLock);
+  // Every lstat of the lock path stalls for 5.3 s, in the hook process and in anything it starts.
+  const preload = path.join(HOME, "slow-lstat.mjs");
+  fs.writeFileSync(preload, `import fs from "node:fs";
+    const lstat = fs.lstatSync;
+    fs.lstatSync = function (p, ...rest) {
+      if (String(p).includes("heavy.lock")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5300);
+      return lstat.call(this, p, ...rest);
+    };`);
+  const env = { ...process.env, NODE_OPTIONS: `--import=${preload}` };
+  for (const [command, lock] of [["npm run build", true], ["npm run build", false], ["pnpm -r build", true]]) {
+    clearLock();
+    if (lock) liveLock();
+    const { out, ms } = hook(command, env);
+    assert.match(out, /"permissionDecision":"deny".*did not finish/, command);
+    assert.ok(ms < 4500, `${command} took ${ms} ms`);
+  }
+  // A call the original text check blocks is answered by that check, before any lock read.
+  const { out, ms } = hook("git reset --hard", env);
+  assert.match(out, /"permissionDecision":"deny".*irreversible command: git reset --hard/);
+  assert.ok(ms < 2000, `took ${ms} ms`);
+});
+
+test("the hook answers ordinary calls as before", () => {
+  clearLock();
+  assert.equal(hook("git status").out, "");
+  assert.equal(hook("ls -la").out, "");
+  assert.match(hook("git reset --hard").out, /"permissionDecision":"deny".*irreversible command: git reset --hard/);
+  assert.match(hook(`bash -c 'rm -rf ~' _ x`).out, /"permissionDecision":"deny"/);
 });
 
 test("sh -c reads only the command string as code; the words after it are data", () => {
@@ -774,6 +815,33 @@ test("sh -c reads only the command string as code; the words after it are data",
   for (const command of [`bash -c 'rm -rf ~' _ "don't"`, `sh -c 'git push --force origin main' sh x`, `bash -c 'echo "$1"' _ "$(git reset --hard)"`,
     `bash -c 'eval "$1"' _ 'rm -rf ~'`, `bash -c '"$@"' _ git push --force origin main`, `sh -c 'git push "$@"' sh --force origin main`,
     `bash -c '"$0" "$@"' rm -rf ~`, `bash -c '"$@"' _ sudo -h x`]) {
+    assert.ok(bash(command).block, command);
+  }
+});
+
+test("[[ ]] operands are not a command; substitutions in it and commands around it are still checked", () => {
+  for (const command of [`[[ "$PWD" == "$HOME" ]]`, `dir=/; [[ "$dir" == / ]] && printf '%s\\n' root`, `if [[ -d src && -n $x ]]; then echo hi; fi`,
+    `[[ $x =~ ^(a|b)$ ]] && echo ok`, `! [[ -e "$HOME/x" ]] || echo found`]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+  // Process substitutions run, and so do substitutions in quoted arithmetic operands or -v names (evaluated again).
+  for (const command of [`[[ -n x ]] && rm -rf ~`, `[[ -n $(rm -rf ~) ]]`, `[[ -n x ]] || git push --force origin main`, `[[ x ) rm -rf ~ ]]`,
+    `[[ -f a ]] | rm -rf /`, `[[ -e <(git push --rep=origin) ]]`, `[[ 'a[$(git push --rep=origin)]' -eq 0 ]]`, "[[ -v 'a[`git push --rep=origin`]' ]]"]) {
+    assert.ok(bash(command).block, command);
+  }
+});
+
+test("sh -c code that only prints its operands reads them as data", () => {
+  for (const command of [`bash -c 'printf "%s\\n" "$@"' _ git push --rep=origin`, `bash -c 'printf "%s\\n" "$@"' _ find -foo`,
+    `sh -c 'echo "$1"' sh git push --rep=origin`]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+  // Code that runs, evaluates or pipes its operands, or prints them into a shell, still has them checked.
+  for (const command of [`bash -c 'eval "$1"' _ git push --rep=origin`, `bash -c '"$@"' _ git push --rep=origin`, `bash -c '$1' _ git push --rep=origin`,
+    `bash -c 'echo "$1"; "$@"' _ git push --rep=origin`, `bash -c 'printf -v "$1" x' _ git push --rep=origin`,
+    `bash -c 'echo "\${!1}"' _ git push --rep=origin`, `bash -c 'printf "%d" "$(($1))"' _ git push --rep=origin`,
+    `bash -c 'printf "%s" "$@" | sh' _ git push --rep=origin`, `bash -c 'printf "%s " "$@"' _ git push --rep=origin | sh`,
+    `echo "$(bash -c 'printf "%s " "$@"' _ git push --rep=origin)"`]) {
     assert.ok(bash(command).block, command);
   }
 });
