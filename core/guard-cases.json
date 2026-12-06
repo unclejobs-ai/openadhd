@@ -299,7 +299,6 @@
   "sudo -h host FOO=1 env rm -rf ~",
   "sudo -hhost git -C . reset --hard",
   "env --unknown1 foo FOO=1 git -C . reset --hard",
-  "sudo -h",
   "sudo ... [-h host] ... [VAR=value] [-i | -s] [command [arg ...]]",
   "echo \"require('child_process').execSync('rm -rf ~')\" | node --dns-result-order ipv4first",
   "echo \"require('child_process').execSync('rm -rf ~')\" | node --redirect-warnings /dev/null",
@@ -316,5 +315,32 @@
  "mustPassReview3b": [
   "git log --pretty=oneline --grep='DROP TABLE'",
   "git branch --list --format '- %(refname:short) (Date: %(committerdate:short))'"
+ ],
+ "mustBlockReview3c": [
+  "zsh -n -o exec -c 'rm -rf ~'",
+  "zsh -n +o NO_EXEC -c 'rm -rf ~'",
+  "zsh -n +o NOEXEC -c 'rm -rf ~'",
+  "bash -n +oe noexec -c 'rm -rf ~'",
+  "time ! (( 1 << true ))\nenv rm -rf ~\ntrue",
+  "time -p ! (( 1 << true ))\nenv rm -rf ~\ntrue",
+  "echo \"require('child_process').execSync('rm -rf ~')\" | node --diagnostic-dir /tmp --diagnostic-dir /tmp --diagnostic-dir /tmp --diagnostic-dir /tmp --diagnostic-dir /tmp --diagnostic-dir /tmp --diagnostic-dir /tmp --diagnostic-dir /tmp --diagnostic-dir /tmp",
+  "echo \"require('child_process').execSync('rm -rf ~')\" | node --report-dir /tmp --report-dir /tmp --report-dir /tmp --report-dir /tmp --report-dir /tmp --report-dir /tmp --report-dir /tmp --report-dir /tmp --report-dir /tmp"
+ ],
+ "mustPassReview3c": [
+  "printf '%s\\n' 'echo only' | bash -n",
+  "git log -1 --grep '--output'",
+  "bash -c '(( (1 << 2) == 4 )) && echo ok'",
+  "printf '%s' ok > ./.openadhd/./off.bak",
+  "sudo -h",
+  "printf 'echo hello\\n' | sh",
+  "printf '%s\\n' 'echo hello' | bash",
+  "echo -e 'echo hi\\necho bye' | sh",
+  "python3 -c'print(1)'",
+  "ruby -e'puts 1'",
+  "perl -e'print 1'",
+  "python3 -VV",
+  "perl --version",
+  "perl --help",
+  "perl -V:cc"
  ]
 }

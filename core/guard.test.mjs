@@ -82,6 +82,34 @@ test("read-only git formats from the fourth review round pass", () => {
   for (const command of cases.mustPassReview3b) assert.deepEqual(bash(command), {}, JSON.stringify(command));
 });
 
+test("every gap from the fifth review round is blocked", () => {
+  for (const command of cases.mustBlockReview3c) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("newline escapes, git search values, bash shifts, backup names, sudo help and inline code from the fifth review round pass", () => {
+  for (const command of cases.mustPassReview3c) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("fifth review round: the same reading holds for nearby spellings", () => {
+  for (const command of [
+    "printf 'x\\n' | sh -n", "echo -e 'ls\\tx' | sh", "git log -S '--output' -1", "git log --author '--output=x' -1",
+    "zsh -c '(( (1 << 2) == 4 )) && echo ok'", "printf '%s' ok > ./.openadhd/./off.bak", "echo x > ~/.openadhd/offline",
+    "perl -le'print 1'", "python3 -Bc'print(1)'", "perl -V", "ruby -e'puts 1' file.rb",
+  ]) assert.deepEqual(bash(command), {}, command);
+  for (const command of [
+    "printf '\\x72m -rf ~' | sh", "printf '\\162m -rf ~' | bash", "echo -e '\\u0072m -rf ~' | sh", "printf 'rm -rf ~\\n' | sh",
+    "git log --grep x --output .openadhd/off", "sh -c '(( 1 << 2 ))'", "(( 1 << 2 ))", "echo x > .openadhd/./off", "echo x > .openadhd/off/",
+    "sudo -h ls", "python3 -c'import os; os.system(\"rm -rf ~\")'", "perl -e'system(\"rm -rf ~\")'",
+    "echo 'system(\"rm -rf ~\")' | perl -MFile::Temp", "echo 'import os; os.system(\"rm -rf ~\")' | python3 - -cx",
+    "zsh -n -o EXEC -c 'rm -rf ~'", "zsh -n +o No_Exec -c 'rm -rf ~'", "bash -n -eo pipefail +o noexec -c 'rm -rf ~'",
+  ]) assert.ok(bash(command).block, command);
+  // Interpreter option readings are linear: many unknown long options neither slow the guard nor hide stdin.
+  const t0 = performance.now();
+  assert.deepEqual(bash("node " + "--x ".repeat(200) + "app.js"), {});
+  assert.ok(bash("echo 'rm -rf ~' | node " + "--x y ".repeat(200)).block);
+  assert.ok(performance.now() - t0 < 100);
+});
+
 test("git options: exact names, value binding by prefix, valid short bundles only", () => {
   for (const command of [
     "git log --pretty=oneline --grep='DROP TABLE'", "git log --pretty oneline --grep 'DROP TABLE'",
@@ -117,11 +145,34 @@ test("a path through a symlink and .. is checked where the kernel goes", () => {
   }
 });
 
+test("an absolute or ~ path through a symlink and .. is checked where the kernel goes", () => {
+  // Everything lives under the throwaway HOME: a repository with hop -> outside/nested, and outside/sentinel.
+  const r = fs.mkdtempSync(path.join(HOME, "proj-"));
+  execFileSync("git", ["init", "-q", r]);
+  const outside = fs.mkdtempSync(path.join(HOME, "outside-"));
+  fs.mkdirSync(path.join(outside, "nested"));
+  fs.mkdirSync(path.join(outside, "sentinel"));
+  fs.mkdirSync(path.join(r, "sentinel"));
+  fs.mkdirSync(path.join(r, "real"));
+  fs.symlinkSync(path.join(outside, "nested"), path.join(r, "hop"));
+  const rel = "~/" + path.basename(r);
+  const run = (command) => bash(command, r);
+  for (const p of [r + "/hop/../sentinel", rel + "/hop/../sentinel"]) {
+    assert.match(run(`rm -rf ${p} # open-adhd:confirmed ${p}`).block, /forbidden target/, p);
+  }
+  assert.match(run(`cd -P ${rel}/hop/.. && rm -rf sentinel # open-adhd:confirmed sentinel`).block, /forbidden target/);
+  assert.match(run(`cd ${r}/hop/.. && rm -rf sentinel # open-adhd:confirmed sentinel`).block, /forbidden target/);
+  assert.match(run(`git -C ${rel}/hop/.. reset --hard # open-adhd:confirmed x`).block, /forbidden target/);
+  for (const p of [r + "/real/../sentinel", rel + "/real/../sentinel"]) {
+    assert.deepEqual(run(`rm -rf ${p} # open-adhd:confirmed ${p}`), {}, p);
+  }
+});
+
 test("unclear wrapper, interpreter, find and shell options block instead of guessing", () => {
   for (const command of [
     "sudo -hhost git -C . reset --hard", "sudo -h host ls", "sudo -Ah ls", "find -f . -print", "find -Q -delete # open-adhd:confirmed .",
     "echo \"require('child_process').execSync('rm -rf ~')\" | node --some-new-flag app.js", "node", "python3 -", "bash -n -c 'set +n; rm -rf ~'", "bash -n +n -c 'echo hi'",
-    "(( 1 << 2 ))", "printf '%s\\n' ls | sh", "time printf '\\x72m -rf ~' | bash", "coproc job { rm -rf ~; }",
+    "(( 1 << 2 ))", "time printf '\\x72m -rf ~' | bash", "coproc job { rm -rf ~; }",
     "command echo -e '\\x72m -rf ~' | sh",
   ]) assert.ok(bash(command).block, command);
   for (const command of [
@@ -129,7 +180,7 @@ test("unclear wrapper, interpreter, find and shell options block instead of gues
     "find -name '*.log' -delete # open-adhd:confirmed .", "node --test", "node --experimental-strip-types x.ts", "node --version",
     "python3 -V", "python3 -m pytest -q", "python3 script.py", "python3 < script.py", "echo 'print(1)' | python3",
     "node --test-reporter spec --test", "bash -n script.sh", "bash -n -c 'rm -rf ~'", "(( n += 1 ))", "time (( n += 1 ))",
-    "echo ls | sh", "true; : ok", "[ -f x ] && echo yes", "find . -name '*.log' -delete # open-adhd:confirmed .",
+    "echo ls | sh", "printf '%s\\n' ls | sh", "sudo -h", "true; : ok", "[ -f x ] && echo yes", "find . -name '*.log' -delete # open-adhd:confirmed .",
   ]) assert.deepEqual(bash(command), {}, command);
 });
 
