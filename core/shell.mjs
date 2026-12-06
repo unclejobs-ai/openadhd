@@ -153,7 +153,7 @@ class Reader {
       const d = /^(\d+|-)(?=[\s;&|()<>]|$)/.exec(s.slice(i));
       if (d) {
         if (op === "<&" || d[1] === "-") this.unknown = true;
-        cur.redirs.push({ fd, op, dup: d[1], target: null });
+        cur.redirs.push({ fd, op, target: null });
         return i + d[1].length;
       }
     }
@@ -162,7 +162,7 @@ class Reader {
     if ((s[i] === "<" || s[i] === ">") && s[i + 1] === "(") {
       i = this.substitution(i + 1, w);
       w.raw = w.value = s.slice(at, i);
-      cur.redirs.push({ fd, op, dup: "", target: w });
+      cur.redirs.push({ fd, op, target: w });
       return i;
     }
     i = this.word(i, w);
@@ -176,7 +176,7 @@ class Reader {
     }
     if (op === "<<<") { this.unknown = true; cur.strings.push(w); return i; }
     if (!/^(>|>>|<|&>|&>>|>&)$/.test(op) || (fd && !/^[012]$/.test(fd)) || w.dyn || w.glob || w.brace || w.ansi) this.unknown = true;
-    cur.redirs.push({ fd, op, dup: "", target: w });
+    cur.redirs.push({ fd, op, target: w });
     return i;
   }
 

@@ -80,10 +80,18 @@ export function isHeavyCommand(args) {
 
 export function heavyLockDir() { return path.join(os.homedir(), ".openadhd", "heavy.lock.d"); }
 const FORMAT = 2; // owner records written with a fixed ps locale and time zone
-/** Start time of a pid as printed by ps in a fixed locale and time zone. "" when ps says it is gone, null when ps cannot run. */
-export function procStart(pid) {
+// A start time as ps prints it in that locale ("Mon Dec  7 07:22:50 2026"); nothing else is compared.
+const START = /^[A-Z][a-z]{2} [A-Z][a-z]{2} [ 1-3]\d \d\d:\d\d:\d\d \d{4}$/;
+/** Milliseconds one ps call may take before `deadline` (at most 5 s); 0 once it has passed. */
+const budget = (deadline = Infinity) => Math.max(0, Math.floor(Math.min(5000, deadline - Date.now())));
+/** Start time of a pid as ps prints it in a fixed locale and time zone. "" when ps says it is gone, null when ps cannot
+ * run, does not answer before `deadline`, or prints another format. */
+export function procStart(pid, deadline) {
+  const timeout = budget(deadline);
+  if (!timeout) return null;
   try {
-    return execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
+    const out = execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout }).trim();
+    return START.test(out) ? out : null;
   } catch (e) {
     return e && e.status === 1 && !String(e.stdout || "").trim() ? "" : null;
   }
@@ -97,11 +105,11 @@ function pidAlive(pid) {
  * A recorded process is live unless it is certainly gone: no such pid, or (new records only) two valid start times
  * that differ. A record whose start could not be read when it was written never loses a live pid.
  */
-function recordLive(pid, start, format) {
+function recordLive(pid, start, format, deadline) {
   if (!pid || !pidAlive(pid)) return false;
   if (format !== FORMAT) return true; // older record: its start string used another locale/time zone; never reap a live pid
   if (typeof start !== "string" || !start) return true;
-  const now = procStart(pid);
+  const now = procStart(pid, deadline);
   if (now === null || now === "") return true; // cannot check, or ps disagrees with kill(0): treat as live
   return now === start;
 }
@@ -153,22 +161,31 @@ const OWNER_FIELDS = {
   pid: ["number"], start: ["string", "null"], format: ["number"], cmd: ["string"], at: ["string"], childPid: ["number"], childStart: ["string", "null"],
 };
 const positive = (v) => Number.isInteger(v) && v > 0;
-/** True for a record of the shape heavyRun writes: no other field, and every field of its type. */
+/** True for a record of the shape heavyRun writes: pid, start, cmd and at (old layout); format 2 with start times in
+ * the fixed ps format (or unread), childPid only with childStart; no other own field, each of its type. */
 function validOwner(info) {
   if (!info || typeof info !== "object" || Array.isArray(info) || !positive(info.pid)) return false;
-  if (info.childPid !== undefined && !positive(info.childPid)) return false;
-  return Object.entries(info).every(([key, v]) => OWNER_FIELDS[key]?.includes(v === null ? "null" : typeof v));
+  const has = (key) => Object.hasOwn(info, key);
+  if (!["start", "cmd", "at"].every(has) || has("childPid") !== has("childStart") || (has("childPid") && !positive(info.childPid))) return false;
+  const comparable = (s) => s === null || s === undefined || s === "" || (typeof s === "string" && START.test(s));
+  if (has("format") ? info.format !== FORMAT || !comparable(info.start) || !comparable(info.childStart) : has("childPid")) return false;
+  return Object.entries(info).every(([key, v]) => Object.hasOwn(OWNER_FIELDS, key) && OWNER_FIELDS[key].includes(v === null ? "null" : typeof v));
 }
 /** An interrupted .owner.tmp in a lock without a generation or owner: only that file and the empty directory go. */
 function clearStray(dir) {
   attempt(() => fs.unlinkSync(path.join(dir, OWNER_TMP)));
   removeEmpty(dir);
 }
-export function liveHeavy() {
-  const dir = heavyLockDir();
-  let st;
-  try { st = fs.lstatSync(dir); } catch (e) { return e.code === "ENOENT" ? null : UNREADABLE; }
-  if (!st.isDirectory()) return UNREADABLE; // a link or a file is never followed or removed
+/**
+ * The lock as found: null when there is none, UNREADABLE when anything in it is not what heavyRun writes, else
+ * { generation, location, info, entries }. ~/.openadhd and the lock must be real directories: a link is never followed.
+ */
+function inspect(dir) {
+  for (const p of [path.dirname(dir), dir]) {
+    let st;
+    try { st = fs.lstatSync(p); } catch (e) { return e.code === "ENOENT" ? null : UNREADABLE; }
+    if (!st.isDirectory()) return UNREADABLE;
+  }
   const entries = attempt(() => fs.readdirSync(dir));
   if (!entries || !ownedEntries(dir, entries, true)) return UNREADABLE;
   // Exactly one generation, and never one beside an owner record of the old layout; anything else is held.
@@ -181,10 +198,18 @@ export function liveHeavy() {
   }
   const location = generation ? path.join(dir, generation) : dir;
   const info = readOwner(location);
-  // An owner record that cannot be read, or that holds a field of another type, is not guessed at: the lock stays held.
+  // An owner record that cannot be read, or that is not of the shape heavyRun writes, is not guessed at: the lock stays held.
   if (lstat(path.join(location, OWNER)) && !validOwner(info)) return UNREADABLE;
-  if (info?.pid && recordLive(info.pid, info.start, info.format)) return info;
-  if (info?.childPid && recordLive(info.childPid, info.childStart, info.format)) return { ...info, pid: info.childPid };
+  return { generation, location, info, entries };
+}
+/** The live owner of the lock (UNREADABLE when it cannot be read), after recovering a stale one. ps answers before `deadline`. */
+export function liveHeavy(deadline) {
+  const dir = heavyLockDir();
+  const lock = inspect(dir);
+  if (!lock || lock === UNREADABLE) return lock;
+  const { generation, location, info, entries } = lock;
+  if (info?.pid && recordLive(info.pid, info.start, info.format, deadline)) return info;
+  if (info?.childPid && recordLive(info.childPid, info.childStart, info.format, deadline)) return { ...info, pid: info.childPid };
   const age = Date.now() - (lstat(location)?.mtimeMs ?? Date.now());
   if (info?.pid || age >= LOCK_GRACE_MS) {
     if (generation || entries.includes(OWNER)) releaseHeavy(dir, generation);
@@ -193,21 +218,23 @@ export function liveHeavy() {
   return null;
 }
 /** The live owner of the heavy lock, or null (an unreadable lock counts as held). */
-export function lockedHeavy() {
-  const lock = liveHeavy();
+export function lockedHeavy(deadline) {
+  const lock = liveHeavy(deadline);
   return lock ? { pid: lock.pid, cmd: lock.cmd, at: lock.at, ...(lock.lockUnreadable && { unavailable: true, lockUnreadable: true }) } : null;
 }
 /**
  * The lock owner, or else a process whose command line matches the original heavy patterns. The process scan reads
  * argv text, so an agent whose prompt mentions a build also matches; it is kept only for the original patterns.
- * When ps fails or times out, a running job cannot be ruled out: { unavailable: true }.
+ * When ps fails or does not answer before `deadline`, a running job cannot be ruled out: { unavailable: true }.
  */
-export function runningHeavy(selfPid = process.pid) {
-  const lock = lockedHeavy();
+export function runningHeavy(selfPid = process.pid, deadline) {
+  const lock = lockedHeavy(deadline);
   if (lock) return lock;
   let ps;
   try {
-    ps = execFileSync("ps", ["-Ao", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 << 20, timeout: 5000 });
+    const timeout = budget(deadline);
+    if (!timeout) throw new Error("no time left");
+    ps = execFileSync("ps", ["-Ao", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 << 20, timeout });
   } catch {
     return { pid: 0, cmd: "", at: "unavailable", unavailable: true };
   }
@@ -230,7 +257,7 @@ export async function heavyRun(argv, waitSec = 3600) {
   const info = { pid: process.pid, start: procStart(process.pid), format: FORMAT, cmd: argv.join(" "), at: ts() };
   for (;;) {
     const live = liveHeavy();
-    if (!lstat(dir)) {
+    if (!live && !lstat(dir)) {
       const staging = fs.mkdtempSync(`${dir}.new-`);
       const staged = path.join(staging, generation);
       try {
@@ -266,7 +293,8 @@ export async function heavyRun(argv, waitSec = 3600) {
   } catch {
     return 1;
   } finally {
-    const current = readOwner(location);
-    if (current?.pid === info.pid && current.start === info.start) releaseHeavy(dir, generation);
+    // Released only when the lock still holds nothing but this job's own record; anything else stays, and holds the lock.
+    const lock = inspect(dir);
+    if (lock?.generation === generation && lock.info?.pid === info.pid && lock.info.start === info.start) releaseHeavy(dir, generation);
   }
 }

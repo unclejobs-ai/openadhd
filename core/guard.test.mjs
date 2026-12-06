@@ -10,13 +10,14 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 
 const BIN = path.join(HOME, "bin");
 fs.mkdirSync(BIN);
-// -Ao lists $GUARD_TEST_PS; -p prints $GUARD_TEST_START (or "START-<pid>" when the pid is alive); GUARD_TEST_PS_FAIL makes ps fail.
+// -Ao lists $GUARD_TEST_PS; -p prints $GUARD_TEST_START (or START when the pid is alive); GUARD_TEST_PS_FAIL makes ps fail.
+const START = "Thu Jan  1 00:00:00 2026";
 fs.writeFileSync(path.join(BIN, "ps"), [
   "#!/bin/sh",
   '[ -n "$GUARD_TEST_PS_FAIL" ] && exit 2',
   'if [ "$1" = "-p" ]; then',
   '  if [ -n "$GUARD_TEST_START" ]; then printf "%s\\n" "$GUARD_TEST_START"; exit 0; fi',
-  '  kill -0 "$2" 2>/dev/null && { printf "START-%s\\n" "$2"; exit 0; }',
+  `  kill -0 "$2" 2>/dev/null && { printf "%s\\n" "${START}"; exit 0; }`,
   "  exit 1",
   "fi",
   'printf "%s\\n" "$GUARD_TEST_PS"',
@@ -46,6 +47,9 @@ const lockDir = () => k.heavyLockDir();
 const clearLock = () => fs.rmSync(lockDir(), { recursive: true, force: true });
 const age = (p, ms = 6000) => { const past = new Date(Date.now() - ms); fs.utimesSync(p, past, past); };
 const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid;
+// An owner record as heavy run writes it (the old layout has no format).
+const record = (fields) => JSON.stringify({ start: START, format: 2, cmd: "build", at: "2026-01-01T00:00:00Z", ...fields });
+const oldRecord = (fields) => JSON.stringify({ start: "Sat Dec  6 18:00:00 2026", cmd: "build", at: "2026-01-01T00:00:00Z", ...fields });
 
 test("HOME is a throwaway directory", () => {
   assert.equal(os.homedir(), HOME);
@@ -208,6 +212,34 @@ test("a command the shell cannot read is blocked", () => {
     assert.match(bash(command).block || "", /unreadable command/, command);
   }
   for (const command of ['echo "done"', "echo $(ls)", "echo `ls`"]) assert.deepEqual(bash(command), {}, command);
+});
+
+test("PowerShell gets the original check only, and an unknown host is not refused for PowerShell escapes", () => {
+  const call = (tool, command) => k.evaluateToolCall({ tool, input: { command }, cwd: d, blocksOnly: true });
+  for (const command of ['Write-Output "one`tTwo"', "Get-ChildItem -Path . `\n  -Recurse", 'Write-Output "cost `$5"']) {
+    assert.deepEqual(call("PowerShell", command), {}, command);
+    assert.deepEqual(call("run_command", command), {}, command);
+  }
+  assert.match(call("Bash", 'Write-Output "one`tTwo"').block, /unreadable command/);
+  assert.match(call("run_command", "echo `ls").block, /unreadable command/);
+  assert.match(call("PowerShell", "rm -rf ~").block, /forbidden target/);
+  assert.match(call("run_command", 'bash -c "rm -rf ~" `t').block, /rm -rf/);
+});
+
+test("literal python stdin prints, git searches after --no- flags and literal output files pass; a variable or kill-switch output blocks", () => {
+  for (const command of ["python3 - <<'PY'\nprint(\"rm -rf is dangerous\")\nPY", "git log --no-show-signature --grep '--output='",
+    "git log --no-use-mailmap --no-follow --grep '--output=' -- a", "find . -name x -fprint out.txt", "git archive -o out.tar HEAD", "git archive -9vo out.tar HEAD"]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+  for (const command of ["python3 - <<'PY' | bash\nprint(\"rm -rf ~\")\nPY", "python3 - <<'PY'\nimport os; print(\"rm -rf x\")\nPY", "git diff --output=\"$report\"",
+    'git archive --output "$archive" HEAD', 'git archive -o "$f" HEAD', "git log --no-show-signature --output=\"$x\""]) {
+    assert.ok(bash(command).block, command);
+  }
+  assert.match(bash('git archive -o "$f" HEAD').block, /use a literal path/);
+  for (const command of ["find . -name x -fprint .openadhd//off", "find . -fprintf ./.openadhd/./off %p", "find . -fls x/../.openadhd/off",
+    "git archive -o .openadhd/./off HEAD", "git archive -vo.openadhd//off HEAD", "git archive --output .openadhd//off HEAD"]) {
+    assert.match(bash(command).block, /kill switch/, command);
+  }
 });
 
 test("env -C and sudo -D move the directory a delete runs in", () => {
@@ -431,7 +463,7 @@ test("a live heavy lock blocks a wrapped build", (t) => {
   clearLock();
   t.after(clearLock);
   fs.mkdirSync(lockDir(), { recursive: true });
-  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: process.pid, start: "legacy", cmd: "build" }));
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), oldRecord({ pid: process.pid }));
   assert.match(bash("pnpm --filter web build").block, /one heavy job/);
   assert.match(bash("node --max-old-space-size=4096 ./node_modules/.bin/next build").block, /one heavy job/);
   assert.deepEqual(bash("npm test"), {});
@@ -449,16 +481,16 @@ test("L1: ps runs in a fixed locale and time zone, and a pid is reaped only when
     fs.writeFileSync(path.join(dir, "ps"), "#!/bin/sh\n" + script + "\n", { mode: 0o700 });
     process.env.PATH = dir + path.delimiter + BIN + path.delimiter + process.env.PATH;
   };
-  fake("ps-env", 'printf "%s %s\\n" "$LC_ALL" "$TZ"');
-  assert.equal(k.procStart(process.pid), "C UTC");
+  fake("ps-env", `[ "$LC_ALL $TZ" = "C UTC" ] && echo "${START}"`);
+  assert.equal(k.procStart(process.pid), START);
   // ps prints nothing for a pid that kill(0) says is alive: keep the lock.
   fake("ps-gone", "exit 1");
   fs.mkdirSync(lockDir(), { recursive: true });
-  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: process.pid, start: "Mon Jan  1 00:00:00 2026", format: 2, cmd: "x" }));
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), record({ pid: process.pid, start: "Mon Jan  5 00:00:00 2026" }));
   assert.equal(k.liveHeavy()?.pid, process.pid);
   assert.ok(fs.existsSync(lockDir()));
   // A pid that no longer exists is reaped.
-  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: deadPid(), start: "x", format: 2, cmd: "x" }));
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), record({ pid: deadPid() }));
   assert.equal(k.liveHeavy(), null);
   assert.ok(!fs.existsSync(lockDir()));
 });
@@ -468,7 +500,7 @@ test("L2: a lock written in the old start-time format is never reaped while its 
   t.after(clearLock);
   fs.mkdirSync(lockDir(), { recursive: true });
   const owner = path.join(lockDir(), "owner.json");
-  fs.writeFileSync(owner, JSON.stringify({ pid: process.pid, start: "Sat Dec  6 18:00:00 2026", cmd: "old build" }));
+  fs.writeFileSync(owner, oldRecord({ pid: process.pid, cmd: "old build" }));
   age(owner, 60000);
   age(lockDir(), 60000);
   assert.equal(k.liveHeavy()?.pid, process.pid);
@@ -481,7 +513,7 @@ test("L3: when ps cannot run, a recorded live pid counts as running", (t) => {
   t.after(clearLock);
   setEnv(t, "GUARD_TEST_PS_FAIL", "1");
   fs.mkdirSync(lockDir(), { recursive: true });
-  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: process.pid, start: "whatever", format: 2, cmd: "x" }));
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), record({ pid: process.pid }));
   assert.equal(k.procStart(process.pid), null);
   assert.equal(k.liveHeavy()?.pid, process.pid);
   assert.ok(fs.existsSync(lockDir()));
@@ -536,9 +568,9 @@ test("heavy lock detects stale owners and retains a live child", (t) => {
   t.after(clearLock);
   const owner = path.join(lockDir(), "owner.json");
   fs.mkdirSync(lockDir(), { recursive: true });
-  fs.writeFileSync(owner, JSON.stringify({ pid: deadPid(), start: "never", childPid: process.pid, childStart: k.procStart(process.pid), format: 2 }));
+  fs.writeFileSync(owner, record({ pid: deadPid(), childPid: process.pid, childStart: k.procStart(process.pid) }));
   assert.equal(k.liveHeavy()?.pid, process.pid);
-  fs.writeFileSync(owner, JSON.stringify({ pid: deadPid(), start: "never" }));
+  fs.writeFileSync(owner, oldRecord({ pid: deadPid() }));
   assert.equal(k.liveHeavy(), null, "dead owner is cleared");
   assert.ok(!fs.existsSync(lockDir()));
 });
@@ -551,11 +583,11 @@ test("a record whose start time could not be read is never reaped while its pid 
   fs.mkdirSync(gen, { recursive: true });
   const owner = path.join(gen, "owner.json");
   for (const start of [null, ""]) {
-    fs.writeFileSync(owner, JSON.stringify({ pid: process.pid, start, format: 2, cmd: "build" }));
+    fs.writeFileSync(owner, record({ pid: process.pid, start }));
     age(owner, 60000);
     age(gen, 60000);
     assert.equal(k.liveHeavy()?.pid, process.pid, `parent start ${JSON.stringify(start)}`);
-    fs.writeFileSync(owner, JSON.stringify({ pid: deadPid(), start: "x", childPid: process.pid, childStart: start, format: 2, cmd: "build" }));
+    fs.writeFileSync(owner, record({ pid: deadPid(), childPid: process.pid, childStart: start }));
     age(gen, 60000);
     assert.equal(k.liveHeavy()?.pid, process.pid, `child start ${JSON.stringify(start)}`);
     assert.ok(fs.existsSync(owner));
@@ -582,7 +614,7 @@ test("new heavy forms block only on the lock, never on a prompt in the process l
   }
   assert.match(bash("npm run build").block, /one heavy job/, "the original forms keep the original check");
   fs.mkdirSync(lockDir(), { recursive: true });
-  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: process.pid, start: "legacy", cmd: "build" }));
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), oldRecord({ pid: process.pid }));
   assert.match(bash("pnpm -r build").block, /one heavy job/);
 });
 
@@ -596,7 +628,7 @@ test("heavy run records its child and leaves a replacement owner's lock alone", 
   assert.equal(record.pid, process.pid);
   assert.ok(record.childPid && record.childPid !== process.pid);
   assert.ok(record.childStart);
-  fs.writeFileSync(owner, JSON.stringify({ pid: record.childPid, start: record.childStart, format: 2 }));
+  fs.writeFileSync(owner, JSON.stringify({ pid: record.childPid, start: record.childStart, format: 2, cmd: "child", at: "now" }));
   assert.equal(await running, 7);
   assert.equal(JSON.parse(fs.readFileSync(owner, "utf8")).pid, record.childPid);
   assert.equal(await k.heavyRun([process.execPath, "-e", ""]), 0);
@@ -631,15 +663,20 @@ test("Q5: two generations, an owner beside a generation, or an owner field of an
   };
   for (const id of [4, 5]) {
     fs.mkdirSync(gen(id), { recursive: true });
-    fs.writeFileSync(path.join(gen(id), "owner.json"), JSON.stringify({ pid: deadPid(), start: "never" }));
+    fs.writeFileSync(path.join(gen(id), "owner.json"), record({ pid: deadPid() }));
   }
   await held("two generations");
   assert.ok(fs.existsSync(gen(4)) && fs.existsSync(gen(5)));
   clearLock();
   fs.mkdirSync(gen(6), { recursive: true });
-  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: deadPid(), start: "never" }));
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), oldRecord({ pid: deadPid() }));
   await held("an old-layout owner beside a generation");
-  for (const record of [{ pid: "1", start: "x" }, { pid: deadPid(), cmd: 5 }, { pid: deadPid(), childPid: -1 }, { pid: deadPid(), extra: true }, [1]]) {
+  // Also a record missing a field heavy run writes, a start time ps would not print, an unknown format, a child pid
+  // without its start, or a field named like an inherited property: none is reaped.
+  const bad = [{ pid: "1", start: "x" }, { pid: deadPid(), cmd: 5 }, { pid: deadPid(), childPid: -1 }, { pid: deadPid(), extra: true }, [1],
+    JSON.parse(record({ pid: deadPid(), at: undefined })), JSON.parse(record({ pid: deadPid(), start: "never" })), JSON.parse(record({ pid: deadPid(), format: 3 })),
+    JSON.parse(record({ pid: deadPid(), childPid: process.pid })), JSON.parse(oldRecord({ pid: deadPid(), toString: "x" }))];
+  for (const record of bad) {
     clearLock();
     fs.mkdirSync(gen(7), { recursive: true });
     fs.writeFileSync(path.join(gen(7), "owner.json"), JSON.stringify(record));
@@ -653,7 +690,7 @@ test("concurrent waiters recover a stale generation and never overlap", async (t
   t.after(clearLock);
   const stale = path.join(lockDir(), "run-00000000-0000-0000-0000-000000000000");
   fs.mkdirSync(stale, { recursive: true });
-  fs.writeFileSync(path.join(stale, "owner.json"), JSON.stringify({ pid: deadPid(), start: "never" }));
+  fs.writeFileSync(path.join(stale, "owner.json"), oldRecord({ pid: deadPid() }));
   const trace = path.join(HOME, "trace");
   const job = `const fs = require("node:fs");
     fs.appendFileSync(${JSON.stringify(trace)}, "+");
@@ -668,4 +705,57 @@ test("concurrent waiters recover a stale generation and never overlap", async (t
   assert.deepEqual(await Promise.all([run(), run()]), [0, 0]);
   assert.equal(fs.readFileSync(trace, "utf8"), "+-+-");
   assert.ok(!fs.existsSync(lockDir()));
+});
+
+test("a live old-layout owner with a field named like an inherited property blocks heavy commands", (t) => {
+  clearLock();
+  t.after(clearLock);
+  fs.mkdirSync(lockDir(), { recursive: true });
+  for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    fs.writeFileSync(path.join(lockDir(), "owner.json"), `{"pid":${process.pid},"start":"x","cmd":"build","at":"t","${name}":1}`);
+    assert.match(bash("npm run build").block || "", /one heavy job/, name);
+    assert.match(bash("pnpm -r build").block || "", /one heavy job/, name);
+  }
+});
+
+test("the pre-tool check answers within its deadline when ps hangs, and blocks a heavy command it cannot settle", (t) => {
+  clearLock();
+  t.after(clearLock);
+  const slow = path.join(HOME, "ps-slow");
+  fs.mkdirSync(slow, { recursive: true });
+  fs.writeFileSync(path.join(slow, "ps"), "#!/bin/sh\nexec sleep 10\n", { mode: 0o700 });
+  setEnv(t, "PATH", slow + path.delimiter + process.env.PATH);
+  // A live pid in the lock whose start time ps does not print in time (a new form), then the process scan (an original form).
+  for (const [command, lock] of [["pnpm -r build", true], ["npm run build", false]]) {
+    clearLock();
+    const gen = path.join(lockDir(), "run-99999999-9999-9999-9999-999999999999");
+    if (lock) { fs.mkdirSync(gen, { recursive: true }); fs.writeFileSync(path.join(gen, "owner.json"), record({ pid: process.pid })); }
+    const t0 = performance.now();
+    assert.match(bash(command).block || "", /one heavy job/, command);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 4500, `${command} took ${ms} ms`);
+  }
+});
+
+test("a linked ~/.openadhd holds the heavy lock and nothing is written through it", async (t) => {
+  clearLock();
+  const parent = path.dirname(lockDir());
+  fs.rmSync(parent, { recursive: true, force: true });
+  const target = fs.mkdtempSync(path.join(HOME, "openadhd-target-"));
+  fs.symlinkSync(target, parent);
+  t.after(() => fs.unlinkSync(parent));
+  assert.equal(k.liveHeavy()?.unavailable, true);
+  assert.equal(await k.heavyRun([process.execPath, "-e", ""], 0), 75);
+  assert.deepEqual(fs.readdirSync(target), []);
+  assert.match(bash("pnpm -r build").block, /one heavy job/);
+});
+
+test("a lock that gains an entry open-adhd did not write during a job is left in place and stays held", async (t) => {
+  clearLock();
+  t.after(clearLock);
+  const stray = path.join(lockDir(), "notes.txt");
+  assert.equal(await k.heavyRun([process.execPath, "-e", `require("fs").writeFileSync(${JSON.stringify(stray)}, "x")`]), 0);
+  assert.ok(fs.existsSync(stray));
+  assert.equal(fs.readdirSync(lockDir()).filter((name) => name.startsWith("run-")).length, 1);
+  assert.equal(k.liveHeavy()?.unavailable, true);
 });

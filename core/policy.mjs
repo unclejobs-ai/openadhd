@@ -13,17 +13,23 @@ import { legacyCheck, detect, commandWords } from "./guard.mjs";
 import { lex } from "./shell.mjs";
 
 const READ_ONLY_HEAD = /^\s*(sudo\s+)?(grep|rg|pgrep|pkill|ps|ls|cat|echo|printf|head|tail|sed|awk|which|man|wc|less|kill)\b/;
+// The pre-tool check answers within this time (the hook allows 5 s); a heavy state still unknown then blocks.
+const CHECK_MS = 3500;
+// A PowerShell escape (`t, `n, `$ …) or line continuation, which a bash reader takes for an unclosed backtick.
+const PS_ESCAPE = /`(?:[0abefnrtv$"'`]|\r?$)/m;
 
 /**
- * Shell guard verdict: the original text check first (its block always stands), then the new detections on one
- * reading of the command (`lx`). Returns null or { rule, what, target }. A command the guard fails to read, or an
- * error in either check, blocks, never passes.
+ * Shell guard verdict: the original text check first (its block always stands and returns before any lexing), then,
+ * for bash grammar, the new detections on one reading of the command (`read()`). `host` is "bash", "powershell" (the
+ * original check only) or "" (unknown: text with PowerShell escapes is not refused as unreadable). Returns null or
+ * { rule, what, target }. A command the guard fails to read, or an error in either check, blocks, never passes.
  */
-function shellBlock(cmd, cwd, root, lx) {
+function shellBlock(cmd, cwd, root, host, read) {
   let legacy = null;
   try {
     legacy = legacyCheck(cmd, cwd, root);
-    return legacy || detect(cmd, cwd, root, lx) || null;
+    if (legacy || host === "powershell") return legacy;
+    return detect(cmd, cwd, root, read(), {}, host === "" && PS_ESCAPE.test(cmd)) || null;
   } catch (e) {
     try { logEvent(root, { rule: "guard-error", message: String(e && e.message).slice(0, 200) }); } catch {}
     return legacy || { rule: "unknown", what: "a command the guard could not read" };
@@ -73,6 +79,7 @@ export function recordToolResult({ tool = "", input = {}, error = "", cwd = proc
 /** Returns { block?: string, warn?: string } for one tool call. Never throws.
  * Pass `blocksOnly: true` in PreToolUse so soft warnings are not consumed before PostToolUse. */
 export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd(), blocksOnly = false } = {}) {
+  const deadline = Date.now() + CHECK_MS;
   try {
     const root = findRoot(cwd);
     if (isOff(root)) return {};
@@ -80,25 +87,33 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd(), b
     const isPatch = PATCH_TOOLS.test(tName);
     const cmd = !isPatch && (SHELL_TOOLS.test(tName) || !WRITE_TOOLS.test(tName)) ? commandOf(input) : "";
     if (cmd) {
-      let lx = null;
-      try { lx = lex(cmd); } catch {}
-      const verdict = shellBlock(cmd, cwd, root, lx);
+      const host = /^powershell$/i.test(tName) ? "powershell" : /^bash$/i.test(tName) ? "bash" : "";
+      let lx;
+      const read = () => { if (lx === undefined) { try { lx = lex(cmd); } catch { lx = null; } } return lx; };
+      const verdict = shellBlock(cmd, cwd, root, host, read);
       if (verdict) {
         const rule = verdict.rule === "unknown" ? "irreversible" : verdict.rule;
         logEvent(root, rule === "killswitch" ? { rule, tool: tName } : rule === "forbidden-delete" ? { rule, target: verdict.target } : { rule, what: verdict.what });
         return { block: blockText(verdict) };
       }
-      const legacyHeavy = segments(cmd).parts.some((seg) => !READ_ONLY_HEAD.test(seg) && LEGACY_HEAVY.some((re) => re.test(seg))) && !/\bopen-?adhd(\.mjs)?["']?\s+heavy\s+run\b/.test(cmd);
-      // The original forms keep the original check (lock or process list); forms it did not see block only on the lock.
-      const heavySeg = legacyHeavy || commandWords(cmd, lx).some((words) => isHeavyCommand(words));
-      if (heavySeg) {
-        const live = legacyHeavy ? runningHeavy() : lockedHeavy();
-        if (live) {
-          logEvent(root, { rule: "heavy-block" });
-          if (live.lockUnreadable) return { block: t("heavyLockBlock", { path: heavyLockDir() }) };
-          return { block: live.unavailable ? t("heavyScanBlock") : t("heavyBlock", { pid: live.pid, cmd: String(live.cmd).slice(0, 80) }) };
+      // Until a command is known not to be heavy, an error blocks it, as the original check could have.
+      let heavySeg = true;
+      try {
+        const legacyHeavy = segments(cmd).parts.some((seg) => !READ_ONLY_HEAD.test(seg) && LEGACY_HEAVY.some((re) => re.test(seg))) && !/\bopen-?adhd(\.mjs)?["']?\s+heavy\s+run\b/.test(cmd);
+        // The original forms keep the original check (lock or process list); forms only the new reader sees block only on the lock.
+        heavySeg = legacyHeavy || (host !== "powershell" && commandWords(cmd, read()).some((words) => isHeavyCommand(words)));
+        if (heavySeg) {
+          const live = legacyHeavy ? runningHeavy(process.pid, deadline) : lockedHeavy(deadline);
+          if (live) {
+            logEvent(root, { rule: "heavy-block" });
+            if (live.lockUnreadable) return { block: t("heavyLockBlock", { path: heavyLockDir() }) };
+            return { block: live.unavailable ? t("heavyScanBlock") : t("heavyBlock", { pid: live.pid, cmd: String(live.cmd).slice(0, 80) }) };
+          }
+          if (!blocksOnly && root && !warnedRecently(root, "heavy")) return { warn: t("heavyWarn") };
         }
-        if (!blocksOnly && root && !warnedRecently(root, "heavy")) return { warn: t("heavyWarn") };
+      } catch (e) {
+        try { logEvent(root, { rule: "guard-error", message: String(e && e.message).slice(0, 200) }); } catch {}
+        if (heavySeg) return { block: t("heavyScanBlock") };
       }
       if (!blocksOnly && INSTALL_CMD.test(cmd) && root && !warnedRecently(root, "install:" + cmd.slice(0, 60))) {
         logEvent(root, { rule: "install-pull" });

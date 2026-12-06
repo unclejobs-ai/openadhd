@@ -142,11 +142,11 @@ function findStart(values, i) {
 // find primaries and operators that take no value.
 const FIND_PRIMARY = /^(-(delete|print|print0|prune|quit|ls|exec|execdir|ok|okdir|empty|depth|d|not|o|a|or|and|true|false|xdev|x|mount|follow|nouser|nogroup|readable|writable|executable|noleaf|daystart|ignore_readdir_race|noignore_readdir_race|maxdepth|mindepth)|\(|!)$/;
 /**
- * The actions of a find expression from index i: -delete, file writers, and -exec/-execdir/-ok/-okdir commands as
- * { from, to } (to is the terminator). Values of primaries are skipped, so `-name -delete` names a file.
+ * The actions of a find expression from index i: -delete, indexes of the files -fprint/-fls… write (`outputs`), and -exec/
+ * -execdir/-ok/-okdir commands as { from, to } (to is the terminator). Values of primaries are skipped (`-name -delete`).
  */
 function findExpression(values, i) {
-  const out = { del: false, writes: false, execs: [], at: i };
+  const out = { del: false, outputs: [], execs: [], at: i };
   while (i < values.length && !/^[-(!]/.test(values[i])) i++;
   out.at = i;
   for (let k = i; k < values.length; k++) {
@@ -157,7 +157,7 @@ function findExpression(values, i) {
       while (e < values.length && !(values[e] === ";" || (values[e] === "+" && values[e - 1] === "{}"))) e++;
       out.execs.push({ from: k + 1, to: e });
       k = e;
-    } else if (/^-(fprint|fprint0|fls|fprintf)$/.test(v)) { out.writes = true; k += v === "-fprintf" ? 2 : 1; }
+    } else if (/^-(fprint|fprint0|fls|fprintf)$/.test(v)) { out.outputs.push(k + 1); k += v === "-fprintf" ? 2 : 1; }
     else if (FIND_ONE.test(v)) k++;
   }
   return out;
@@ -237,7 +237,8 @@ const LOG_FLAGS = ["all", "oneline", "stat", "patch", "numstat", "shortstat", "s
   "ignore-all-space", "ignore-space-change", "word-diff", "minimal", "full-index", "binary", "no-renames", "find-renames",
   "relative", "simplify-by-decoration", "use-mailmap", "mailmap", "show-signature", "parents", "children", "exit-code",
   "check", "compact-summary", "dirstat", "histogram", "patience", "follow", "no-walk", "cached", "staged", "stdout",
-  "cover-letter", "count", "objects", "pretty?", "format?"];
+  "cover-letter", "count", "objects", "pretty?", "format?", "no-show-signature", "no-use-mailmap", "no-mailmap",
+  "no-relative", "no-follow", "no-graph", "no-full-index", "no-exit-code"];
 const GIT_LOG = S("pwuszRabS:G:", [...LOG_FLAGS, "grep=", "author=", "committer="], { alone: "iEFPmcrtn:U::M::C::B::", count: true });
 const GIT_SHORTLOG = S("nsec", [...LOG_FLAGS, "grep=", "author=", "committer", "numbered", "email"], { alone: "puiEFPmrtzwbRaS:G:", count: true });
 const GIT_GREP = S("nFiEPGwvlLchHIoqzra", ["fixed-strings", "line-number", "ignore-case", "extended-regexp", "perl-regexp",
@@ -253,6 +254,8 @@ const GIT_TABLES = [
   [/^(branch|tag|for-each-ref)$/, GIT_REF],
   [/^push$/, S("o:", ["push-option=", "repo=", "receive-pack=", "exec="], { prefix: true })],
   [/^clean$/, S("e:", ["exclude="], { prefix: true })],
+  [/^archive$/, S("lvo:", ["list", "verbose", "output=", "format=", "prefix=", "add-file=", "add-virtual-file=", "worktree-attributes",
+    "remote=", "exec=", "mtime="], { prefix: true, count: true })],
 ];
 const gitTable = (sub) => GIT_TABLES.find(([re]) => re.test(sub || ""))?.[1] || S("");
 // Subcommands that reject --output, checked against git (blame, revert, cherry-pick, bundle, archive and the log and
@@ -374,8 +377,8 @@ const SUDO_LONG = ["user", "group", "close-from", "chdir", "host", "prompt", "ch
 
 class Detector {
   // `stats` records the work done: the most possible directories, realpath lookups, and option words read.
-  constructor(cwd, root, stats = {}) {
-    this.cwd0 = cwd; this.root = root; this._base = undefined; this.alts = 0;
+  constructor(cwd, root, stats = {}, lenient = false) {
+    this.lenient = lenient; this.cwd0 = cwd; this.root = root; this._base = undefined; this.alts = 0;
     this.paths = new Paths(); this.memos = []; this.stats = Object.assign(stats, { dirs: 1, lookups: 0, optionWords: 0 });
   }
   get base() { if (this._base === undefined) this._base = this.root || gitRoot(this.cwd0) || this.cwd0; return this._base; }
@@ -394,8 +397,8 @@ class Detector {
 
   walk(text, env, depth = 0, lx = lex(text, env.nested)) {
     if (depth > 6) hit("unknown", "nested shell");
-    // Text the shell cannot read (a quote or substitution that never closes) is refused, not guessed.
-    if (lx.incomplete) hit("unknown", "unreadable command (a quote or substitution is not closed)");
+    // Text the shell cannot read (a quote or substitution that never closes) is refused, not guessed (unless `lenient`).
+    if (lx.incomplete && !this.lenient) hit("unknown", "unreadable command (a quote or substitution is not closed)");
     for (const c of lx.cmds) {
       // In plainly read input, a command word with a leading "-" or a trailing ":" is pasted text, not a program.
       const w0 = c.words[0];
@@ -748,6 +751,7 @@ class Detector {
     if (start.attached) hit("unknown", "find -f<path> (a start path in the option word is not read)");
     // BSD `-f <path>` start paths come first.
     if (start.paths.some((k) => k >= args.length)) hit("unknown", "find -f without a path");
+    for (const k of ex.outputs) if (args[k] && offPath(args[k].value)) hit("killswitch");
     const roots = [...start.paths.map((k) => args[k]), ...args.slice(start.at, ex.at)];
     let destructive = ex.del;
     for (const e of ex.execs) {
@@ -813,7 +817,7 @@ class Detector {
         else if (longOption(v, "open-files-in-pager", 1) && v.includes("=")) scanCode(v.slice(v.indexOf("=") + 1));
       }
     }
-    // A file written by --output (also abbreviated) must name a literal path, and never the kill switch. The words are
+    // A file written by --output (also abbreviated, and archive -o) must name a literal path, never the kill switch. The words are
     // bound with the subcommand's option table; a word is skipped only when it is surely the value of the option
     // before it (`--grep '--output'`, `-pS '--output'`). After an option the table does not know (--output itself
     // included), the next word may be its value: it is read as an option too, and a missing value is not an error
@@ -822,10 +826,11 @@ class Detector {
     const b = bindOptions(rest, 0, gitTable(sub));
     for (let k = 0; k < rest.length; k++) {
       const v = rest[k].value, role = b.role[k];
-      if (role === "operand" || role === "end" || (role === "value" && !b.maybe[k]) || !longOption(v, "output", 3)) continue;
-      const out = v.includes("=") ? { ...rest[k], value: v.slice(v.indexOf("=") + 1) } : rest[k + 1];
+      const so = sub === "archive" ? shortValue(v, "o") : null;
+      if (role === "operand" || role === "end" || (role === "value" && !b.maybe[k]) || !(so || longOption(v, "output", 3))) continue;
+      const out = so ? (so.rest ? { ...rest[k], value: so.rest } : rest[k + 1]) : v.includes("=") ? { ...rest[k], value: v.slice(v.indexOf("=") + 1) } : rest[k + 1];
       if (out && offPath(out.value)) hit("killswitch");
-      if (!noOutput && (out ? !out.value || out.dyn : !b.maybe[k])) hit("unknown", "git --output");
+      if (!noOutput && (out ? !out.value || out.dyn : !b.maybe[k])) hit("unknown", "git --output (use a literal path)");
     }
     const { flags, plain, help, abbreviated } = gitOptions(sub, rest);
     if (help) return;
@@ -1041,7 +1046,7 @@ function codeOf(name, values, o) {
   if (CODE_STRICT[key]) {
     const ends = codeReadings(key, values);
     if (!ends.has("stdin")) return "";
-    if (o.hasStdin()) return o.stdin();
+    if (o.hasStdin()) { const text = o.stdin(); return key === "python" && PRINTS_LITERALS.test(text) ? "" : text; }
     // Every reading takes the program from a stdin the guard cannot see (inside a payload, stdin is the outer one).
     return ends.size === 1 && !o.depth ? null : "";
   }
@@ -1081,9 +1086,10 @@ function globName(glob) {
  * New detections. Returns null or { rule, what, target }; rule is killswitch, forbidden-delete, irreversible or unknown.
  * `lx` is the top-level reading of cmd when the caller already has it; `stats`, when given, receives the work done
  * (dirs: the most possible directories, lookups: realpath calls, optionWords: wrapper option words read).
+ * `lenient`: do not refuse text the bash reader finds unclosed (the host shell may not be bash).
  */
-export function detect(cmd, cwd, root, lx = lex(cmd), stats = {}) {
-  const d = new Detector(cwd, root, stats);
+export function detect(cmd, cwd, root, lx = lex(cmd), stats = {}, lenient = false) {
+  const d = new Detector(cwd, root, stats, lenient);
   try {
     d.walk(cmd, { cwds: [cwd], nested: false }, 0, lx);
     return null;
