@@ -407,5 +407,26 @@
   "git branch --list --format '--output'",
   "git tag --list --format '--output'",
   "git log -1 --grep '--output=.openadhd/./off'"
+ ],
+ "mustBlockReview3f": [
+  "git blame --output=.openadhd/./off README.md",
+  "git blame --output .openadhd/./off README.md",
+  "git blame --output=\"$f\" README.md",
+  "git log -1 --output -S --output=.openadhd/./off",
+  "git log -1 --exclude -S --output=.openadhd/./off",
+  "git log -1 --decorate-refs -S --output=.openadhd/./off",
+  "git diff HEAD HEAD --line-prefix -S --output=.openadhd/./off",
+  "git format-patch -1 --subject-prefix -S --output=.openadhd/./off",
+  "git log -1 --output -S --output=\"$f\"",
+  "zsh -n -0oexec -c 'rm -rf ~'",
+  "zsh -n -1o_exec -c 'rm -rf ~'",
+  "zsh -n +0onoexec -c 'rm -rf ~'"
+ ],
+ "mustPassReview3f": [
+  "printf '%s\\n' C | xargs -I '{}' env -S 'LC_ALL={} sudo -h'",
+  "perl -0777ne 'print if /rm -r cache/' README.md",
+  "perl -0777e 'print \"rm -r cache\\n\"'",
+  "ruby -W0e 'puts \"rm -r cache\"'",
+  "ruby --encoding UTF-8 -e 'puts \"rm -r cache\"'"
  ]
 }

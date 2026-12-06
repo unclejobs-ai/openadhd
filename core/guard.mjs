@@ -78,6 +78,23 @@ function skipOptions(words, k, short = "", long = [], alts = null) {
 }
 /** Index of the first word after the options of `xargs` (the command it runs). */
 const xargsCommand = (words, i) => skipOptions(words, i, XARGS_SHORT, XARGS_LONG);
+/**
+ * The replace string when xargs runs in -I mode, where each input line replaces it and nothing is appended; null when
+ * words are appended (also when -J, -L, -l, -n or a long option makes the mode unclear).
+ */
+function xargsReplace(words, i) {
+  let repl = null;
+  for (let k = i; k < words.length; k++) {
+    const v = words[k].value;
+    if (v === "--" || !isOpt(v)) break;
+    if (v.startsWith("--")) return null;
+    const sv = shortValue(v, XARGS_SHORT);
+    if (/l/.test(sv ? v.slice(1, v.length - sv.rest.length - 1) : v) || /^[JLn]$/.test(sv?.ch)) return null;
+    if (sv?.ch === "I") repl = sv.rest || words[k + 1]?.value || null;
+    if (sv && !sv.rest) k++;
+  }
+  return repl;
+}
 /** Index of the git subcommand after global options. */
 function gitSubcommand(words, i = 1) {
   while (i < words.length) {
@@ -325,7 +342,7 @@ class Detector {
       // In plainly read input, a command word with a leading "-" or a trailing ":" is pasted text, not a program.
       const w0 = c.words[0];
       if (!lx.unknown && depth === 0 && w0 && !w0.quoted && /^-.|.:$/.test(w0.value)) hit("unknown", "not a command: " + w0.value.slice(0, 40));
-      const nested = { ...env, nested: true, xargs: false };
+      const nested = { ...env, nested: true, xargs: null };
       for (const w of [...c.words, ...c.assigns, ...c.strings, ...c.redirs.map((r) => r.target).filter(Boolean)]) for (const sub of w.subs) this.walk(sub, nested, depth + 1);
       for (const sub of c.subs) this.walk(sub, nested, depth + 1);
       this.simple(c, env, depth);
@@ -339,7 +356,7 @@ class Detector {
     if (c.header || !c.words.length) return;
     const hasStdin = () => !!(c.pipeIn || c.docs.length || c.strings.length || c.redirs.some((r) => /^<[&>]?$/.test(r.op) && (!r.fd || r.fd === "0")));
     // Words that xargs or parallel add go to the command an `env -S`, watch or ssh payload names.
-    this.run(c.words, c, env, { marker: c.marker, xargs: !!env.xargs, depth, stdin: () => this.stdin(c, depth), hasStdin });
+    this.run(c.words, c, env, { marker: c.marker, xargs: env.xargs || null, depth, stdin: () => this.stdin(c, depth), hasStdin });
   }
 
   /** stdin text of a command: heredoc bodies, here-strings, and what the command before the pipe prints. */
@@ -372,7 +389,7 @@ class Detector {
    * Code another shell runs. Its dialect is unknown ("") unless the caller knows it: `bash -c`/`zsh -c` name their
    * own, and eval, trap and source run in the current shell.
    */
-  payload(text, env, depth, dialect = "", xargs = false) { scanCode(text); this.walk(text, { ...env, nested: true, dialect, xargs }, depth + 1); }
+  payload(text, env, depth, dialect = "", xargs = null) { scanCode(text); this.walk(text, { ...env, nested: true, dialect, xargs }, depth + 1); }
 
   /** Follow wrappers to the command that really runs, then check it. */
   run(words, c, env, o) {
@@ -405,8 +422,10 @@ class Detector {
             const v = words[k].value;
             if (v.startsWith("--")) { if (!v.includes("=") && SUDO_LONG.includes(v.slice(2))) k++; continue; }
             const sv = shortValue(v, "ugCDprtTURh");
-            // Under xargs, parallel or find -exec more words are added when it runs, so -h is never bare there.
-            if (sv?.ch === "h" && !sv.rest) { if (k === words.length - 1 && !o.xargs) return; hit("unknown", "sudo -h (help, or a host in the next word)"); }
+            // Under xargs, parallel or find -exec more words are added when it runs, so -h is never bare there. xargs -I
+            // only replaces its string, so -h stays bare when no word from sudo on holds that string.
+            const appended = o.xargs === true || (o.xargs && words.slice(i).some((x) => x.value.includes(o.xargs)));
+            if (sv?.ch === "h" && !sv.rest) { if (k === words.length - 1 && !appended) return; hit("unknown", "sudo -h (help, or a host in the next word)"); }
             if (sv && !sv.rest) k++;
           }
           i = skip("ugCDprtTURh", SUDO_LONG);
@@ -462,7 +481,7 @@ class Detector {
         }
         case "watch": return this.payload(words.slice(skip("ndgq", ["interval", "differences"])).map((x) => x.value).join(" "), env, o.depth, "", o.xargs);
         case "parallel": { const k = words.findIndex((x) => /^:::+$/.test(x.value)); return this.run(words.slice(i + 1, k < 0 ? words.length : k), c, env, { ...o, xargs: true }); }
-        case "xargs": return this.run(words.slice(xargsCommand(words, i + 1)), c, env, { ...o, xargs: true });
+        case "xargs": return this.run(words.slice(xargsCommand(words, i + 1)), c, env, { ...o, xargs: xargsReplace(words, i + 1) || true });
         case "eval": return this.payload(args.map((x) => x.value).join(" "), env, o.depth, env.dialect);
         case "trap": {
           let k = 0;
@@ -595,7 +614,8 @@ class Detector {
       if (v === "--" || v === "-") { i++; break; }
       // zsh: a long option name may follow `--` or `+-` (unset), and an attached -o/+o name may hold "_" or "-".
       if (name === "zsh" && /^[-+]-./.test(v)) { option(v.slice(2), v[0]); i++; continue; }
-      if (/^[-+][a-zA-Z]+$/.test(v) || (name === "zsh" && /^[-+][a-zA-Z]*o[\w-]+$/.test(v))) {
+      // zsh also has digit short options (-0 to -9), which may come before o in a bundle.
+      if (/^[-+][a-zA-Z]+$/.test(v) || (name === "zsh" && /^[-+][a-zA-Z0-9]*(o[\w-]+)?$/.test(v) && v.length > 1)) {
         let names = 0;
         for (let j = 1; j < v.length; j++) {
           const ch = v[j];
@@ -693,17 +713,25 @@ class Detector {
       if ((o.aliasDepth || 0) > 3) hit("unknown", "git alias");
       return this.git([...(lex(alias, true).cmds[0]?.words || []), ...rest], c, env, { ...o, aliasDepth: (o.aliasDepth || 0) + 1 });
     }
-    // A file written by --output (also abbreviated) must name a literal path, and never the kill switch. Subcommands
-    // known to have no --output are not read; any other (an alias from a config file too) is.
+    // A file written by --output (also abbreviated) must name a literal path, and never the kill switch. Words are read
+    // left to right; a word is skipped only when it is surely the value of the option before it (a search option such
+    // as `--grep '--output'`, or --output itself). When that option may itself be the value of an option before it,
+    // the binding is unclear and the next word is read too, and a missing value after such an --output is not an
+    // error (git would stop). On subcommands known to have no --output only the kill switch is checked.
     const searchValue = GIT_SEARCH_SUBS.test(sub || "") ? GIT_SEARCH_VALUE : /$^/;
-    if (!GIT_NO_OUTPUT.test(sub || "")) for (let k = 0; k < rest.length && rest[k].value !== "--"; k++) {
-      const v = rest[k].value;
-      // A search value such as `--grep '--output'` is text, never an option.
-      if (searchValue.test(v) && !(sub === "shortlog" && v === "--committer")) { k++; continue; }
+    const noOutput = GIT_NO_OUTPUT.test(sub || "");
+    let bound = -1;
+    for (let k = 0; k < rest.length; k++) {
+      if (k === bound) continue;
+      const v = rest[k].value, prev = rest[k - 1]?.value || "";
+      if (v === "--") break;
+      const unsure = k > 0 && k - 1 !== bound && isOpt(prev) && !prev.includes("=") && !/^-\d+$/.test(prev);
+      if (searchValue.test(v) && !(sub === "shortlog" && v === "--committer")) { if (!unsure) bound = k + 1; continue; }
       if (!longOption(v, "output", 3)) continue;
       const out = v.includes("=") ? { ...rest[k], value: v.slice(v.indexOf("=") + 1) } : rest[k + 1];
-      if (!out || !out.value || out.dyn) hit("unknown", "git --output");
-      if (offPath(out.value)) hit("killswitch");
+      if (!v.includes("=") && !unsure) bound = k + 1;
+      if (out && offPath(out.value)) hit("killswitch");
+      if (!noOutput && (out ? !out.value || out.dyn : !unsure)) hit("unknown", "git --output");
     }
     const { flags, plain, help, abbreviated } = gitOptions(sub, rest);
     if (help) return;
@@ -777,9 +805,9 @@ class Detector {
 // --committer.
 const GIT_SEARCH_SUBS = /^(log|show|diff|diff-tree|diff-index|diff-files|format-patch|whatchanged|rev-list|shortlog)$/;
 const GIT_SEARCH_VALUE = /^(-[SG]|--(grep|author|committer))$/;
-// Subcommands that reject --output, checked against git (revert, cherry-pick, bundle, archive and the log and diff
-// families accept it).
-const GIT_NO_OUTPUT = /^(grep|branch|tag|for-each-ref|status|ls-files|ls-tree|cat-file|show-ref|rev-parse|describe|blame|cherry|config|notes|remote|worktree|count-objects|commit|merge|add|checkout|switch|restore|apply|am)$/;
+// Subcommands that reject --output, checked against git (blame, revert, cherry-pick, bundle, archive and the log and
+// diff families accept it).
+const GIT_NO_OUTPUT = /^(grep|branch|tag|for-each-ref|status|ls-files|ls-tree|cat-file|show-ref|rev-parse|describe|cherry|config|notes|remote|worktree|count-objects|commit|merge|add|checkout|switch|restore|apply|am)$/;
 // Options of git subcommands that take a required value: short letters (attached or the next word) and long names.
 const GIT_SUB_VALUE = {
   push: ["o", ["push-option", "repo", "receive-pack", "exec"]],
@@ -848,6 +876,11 @@ const OPTIONAL = {
 const PY_STRING = String.raw`(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')`;
 const PY_PRINT = String.raw`print\(\s*(?:${PY_STRING}(?:\s*,\s*${PY_STRING})*\s*)?\)`;
 const PRINTS_LITERALS = new RegExp(String.raw`^\s*${PY_PRINT}(?:\s*[;\n]\s*${PY_PRINT})*\s*;?\s*$`);
+// A ruby or perl program that only prints string literals or the current line, optionally under `if /regex/`: double
+// quotes and regexes hold no $, @, # or braces (no interpolation, no embedded code).
+const RP_STRING = String.raw`(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n$@#{}]|\\[^\n])*")`;
+const RP_PRINT = String.raw`(?:print|puts)(?:\s*\(\s*(?:${RP_STRING}(?:\s*,\s*${RP_STRING})*)?\s*\)|\s+${RP_STRING}(?:\s*,\s*${RP_STRING})*)?(?:\s+if\s+\/(?:[^/\\\n$@#{}]|\\[^\n])*\/[imsx]*)?`;
+const RP_PRINTS = new RegExp(String.raw`^\s*${RP_PRINT}(?:\s*[;\n]\s*${RP_PRINT})*\s*;?\s*$`);
 
 /**
  * Where each reading of an interpreter command line ends: "done" (nothing is read as a program), "script", or
@@ -897,6 +930,7 @@ function codeOf(name, values, o) {
   const key = /^python/.test(name) ? "python" : name;
   const [short, long] = CODE_VALUE[key] || ["", []];
   const code = [];
+  let inPlace = false;
   // Words after "-" or "--" are arguments of the program, not interpreter options.
   for (let k = 0; k < values.length && values[k] !== "-" && values[k] !== "--"; k++) {
     const v = values[k];
@@ -910,6 +944,7 @@ function codeOf(name, values, o) {
         continue;
       }
       if (sv?.ch === "m" && key === "python") break;
+      if (sv?.ch === "i") inPlace = true;
       // A value in the next word is taken even when it starts with "-" (`python3 -W -cx`: -cx is the -W value).
       if ((sv && !sv.rest && short.includes(sv.ch)) || (v.startsWith("--") && !v.includes("=") && long.includes(v.slice(2)))) k++;
       continue;
@@ -917,7 +952,7 @@ function codeOf(name, values, o) {
     if (flag && flag.test(v) && k + 1 < values.length) code.push(values[++k]);
     else if (/^--(eval|print)=/.test(v)) code.push(v.replace(/^--(eval|print)=/, ""));
   }
-  if (code.length) return key === "python" && PRINTS_LITERALS.test(code[0]) ? "" : code.join("\n");
+  if (code.length) return (key === "python" ? PRINTS_LITERALS.test(code[0]) : /^(ruby|perl)$/.test(key) && !inPlace && RP_PRINTS.test(code.join("\n"))) ? "" : code.join("\n");
   if (CODE_STRICT[key]) {
     const ends = codeReadings(key, values);
     if (!ends.has("stdin")) return "";

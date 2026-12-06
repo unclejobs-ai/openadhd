@@ -156,6 +156,33 @@ test("seventh review round: the same reading holds for nearby spellings", () => 
   ]) assert.ok(bash(command).block, command);
 });
 
+test("every gap from the eighth review round is blocked", () => {
+  for (const command of cases.mustBlockReview3f) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("xargs -I help calls and literal ruby/perl prints from the eighth review round pass", () => {
+  for (const command of cases.mustPassReview3f) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("eighth review round: the same reading holds for nearby spellings", () => {
+  for (const command of [
+    "printf '%s\\n' 2 | xargs -I{} watch -n {} sudo -h", "printf '%s\\n' C | xargs -0I{} env -S 'LC_ALL={} sudo -h'",
+    "ruby -ne 'print if /rm -rf/' f.txt", "perl -e 'print(\"rm -rf x\"); print \"y\"'", "perl -e 'print \"a\", \"rm -rf x\"'",
+    "git log --oneline --grep '--output'", "git log --oneline --grep '--output' notes.txt", "git blame --output x.txt README.md",
+    "zsh -n -1 -c 'rm -rf ~'", "zsh -n -0onoexec -c 'rm -rf ~'",
+  ]) assert.deepEqual(bash(command), {}, command);
+  for (const command of [
+    "xargs sudo -h", "xargs -I{} sudo -h {}", "xargs -I{} env -S 'sudo -h {}'", "xargs -I{} -n1 sudo -h", "xargs -I{} -L1 sudo -h",
+    "xargs -lI{} sudo -h", "xargs -J% sudo -h",
+    "perl -ne 'print if /(?{ system \"rm -rf ~\" })/'", "perl -e 'print \"@{[ system q(rm -rf ~) ]}\"'",
+    "ruby -e 'puts \"#{system %q(rm -rf ~)}\"'", "perl -e 'print \"rm -rf ~\"' | sh", "ruby -e 'puts \"x\"; system(\"rm -rf ~\")'",
+    "perl -e 'print `rm -rf ~`'", "perl -e 'print qx(rm -rf ~)'", "ruby -e 'puts \"rm -rf\" if system(\"rm -rf ~\")'",
+    "git log --oneline --grep --output .openadhd/./off", "git log --grep -- --output=.openadhd/./off",
+    "git grep --output .openadhd/./off", "git branch --output=.openadhd/./off", "git shortlog --committer --output .openadhd/./off",
+    "zsh -n -9oexec -c 'rm -rf ~'", "zsh -n +9onoexec -c 'rm -rf ~'", "zsh -n -0 -o exec -c 'rm -rf ~'", "zsh -n -1 +n -c 'rm -rf ~'",
+  ]) assert.ok(bash(command).block, command);
+});
+
 test("git options: exact names, value binding by prefix, valid short bundles only", () => {
   for (const command of [
     "git log --pretty=oneline --grep='DROP TABLE'", "git log --pretty oneline --grep 'DROP TABLE'",
