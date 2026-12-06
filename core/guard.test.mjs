@@ -28,6 +28,7 @@ process.env.OPENADHD_LANG = "en";
 delete process.env.OPENADHD_OFF;
 
 const k = await import("./openadhd.mjs");
+const { lex } = await import("./shell.mjs");
 const cases = JSON.parse(fs.readFileSync(new URL("./guard-cases.json", import.meta.url), "utf8"));
 
 function repo() {
@@ -63,6 +64,58 @@ test("every review finding input is blocked", () => {
 
 test("everyday commands and prose pass", () => {
   for (const command of cases.mustPass) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("every input from the third review round is blocked", () => {
+  for (const command of cases.mustBlockReview3) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("option values and plain text from the third review round pass", () => {
+  for (const command of cases.mustPassReview3) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("a lift needs every command to be eligible and nothing written or run", () => {
+  for (const command of [
+    "git clean -fdn", "git clean -f --dry-run", "git push --dry-run --force origin main", "git push -n -f origin main",
+    "dd if=/dev/zero of=/dev/null bs=1m count=1", "dd if=disk.img of=/dev/stdout bs=1m count=1",
+    'echo "DROP TABLE x" > q.sql', 'echo "DROP TABLE x" >> notes.sql', "printf 'DROP TABLE x' > a.sql && cat a.sql",
+    'rg "DROP TABLE" . | tee out.txt', 'rg "DROP TABLE" . | sort -o out.txt', 'echo "DROP TABLE x" | uniq - out.txt',
+    'git log --grep="DROP TABLE" --output q.sql', 'git log --grep="DROP TABLE" --output=q.sql', 'rg --pager less "DROP TABLE" .',
+    'echo "DROP TABLE x" 2> q.sql', 'echo "DROP TABLE x" &> q.sql', 'echo "DROP TABLE x" <> q.sql',
+    'find . -name "*.sql" -exec grep -l "DROP TABLE" {} + -fprint out', 'git stash list | grep "drop table"',
+    "gh release download v1 --output .openadhd/" + "off",
+  ]) assert.ok(bash(command).block, command);
+  for (const command of ['echo "DROP TABLE x" > /dev/null', 'rg "DROP TABLE" . 2>&1 | wc -l', "echo 'DROP TABLE x' |\n  jq -Rs ."]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+});
+
+test("a pipe stays a pipe across a newline or a comment", () => {
+  for (const command of ["echo 'rm -rf ~' |\n  sh", "echo 'rm -rf ~' | # run it\n  sh", "echo 'DROP TABLE x' |\n\n psql"]) {
+    assert.ok(bash(command).block, command);
+  }
+});
+
+test("the commit-body form is known only where bash accepts it", () => {
+  const forms = [
+    "echo \"$(cat <<'EOF'\nhello (world)\nEOF\n)\"",
+    "echo \"$(cat <<'EOF'\nDon't stop (yet)\nEOF\n)\"",
+    "echo \"$(cat <<'EOF'\nsay \"hi\"\nEOF\n)\"",
+    "echo \"$(cat <<'EOF'\nopen (paren\nEOF\n)\"",
+  ];
+  assert.equal(lex(forms[0]).unknown, false);
+  for (const form of forms.slice(1)) assert.equal(lex(form).unknown, true, form);
+  // bash -n only parses; nothing runs.
+  for (const form of forms) if (!lex(form).unknown) assert.equal(spawnSync("bash", ["-n", "-c", form]).status, 0, form);
+});
+
+test("a glob command word is matched in linear time", () => {
+  for (const command of ["*".repeat(30) + "z", "?*".repeat(30) + "z", "/bin/" + "*".repeat(200) + "x -rf build"]) {
+    const t0 = performance.now();
+    bash(command);
+    assert.ok(performance.now() - t0 < 50, command);
+  }
+  assert.ok(bash("/bin/r* -rf build").block);
 });
 
 test("allowlist lifts blocks only for prose in plain commands", () => {
@@ -105,7 +158,16 @@ test("confirmation markers apply to their own line and their own command", () =>
   for (const t of ["~", "/", "../x", "~root", "~+", "~-", os.homedir()]) block(`rm -rf ${t} # open-adhd:confirmed ${t}`, /forbidden target/);
   block("cd ~ && rm -rf build # open-adhd:confirmed build", /forbidden target/);
   block('cd "$(mktemp -d)" && rm -rf build # open-adhd:confirmed build', /forbidden target/);
-  pass("cd core 2>/dev/null; cd .. && rm -rf build # open-adhd:confirmed build");
+  pass("cd core 2>/dev/null && rm -rf build # open-adhd:confirmed build");
+  // A cd may fail or be skipped: every directory it could leave the shell in counts.
+  block("cd core 2>/dev/null; cd .. && rm -rf build # open-adhd:confirmed build", /forbidden target/);
+  block("false && cd /; rm -rf build # open-adhd:confirmed build", /forbidden target/);
+  // A symlink inside the repository that leads outside it is resolved.
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-out-")));
+  fs.mkdirSync(path.join(outside, "sub"));
+  fs.symlinkSync(outside, path.join(d, "out-link"));
+  block("rm -rf out-link/sub # open-adhd:confirmed out-link/sub", /forbidden target/);
+  block("cd out-link && rm -rf sub # open-adhd:confirmed sub", /forbidden target/);
 });
 
 test("wrappers, interpreters and quoting cannot hide a destructive command", () => {
@@ -217,6 +279,39 @@ test("heavy lock detects stale owners and retains a live child", (t) => {
   fs.writeFileSync(owner, JSON.stringify({ pid: deadPid(), start: "never" }));
   assert.equal(k.liveHeavy(), null, "dead owner is cleared");
   assert.ok(!fs.existsSync(lockDir()));
+});
+
+test("a record whose start time could not be read is never reaped while its pid lives", (t) => {
+  clearLock();
+  t.after(clearLock);
+  setEnv(t, "GUARD_TEST_START", "Mon Jan  5 00:00:00 2026");
+  const gen = path.join(lockDir(), "run-11111111-1111-1111-1111-111111111111");
+  fs.mkdirSync(gen, { recursive: true });
+  const owner = path.join(gen, "owner.json");
+  for (const start of [null, ""]) {
+    fs.writeFileSync(owner, JSON.stringify({ pid: process.pid, start, format: 2, cmd: "build" }));
+    age(owner, 60000);
+    age(gen, 60000);
+    assert.equal(k.liveHeavy()?.pid, process.pid, `parent start ${JSON.stringify(start)}`);
+    fs.writeFileSync(owner, JSON.stringify({ pid: deadPid(), start: "x", childPid: process.pid, childStart: start, format: 2, cmd: "build" }));
+    age(gen, 60000);
+    assert.equal(k.liveHeavy()?.pid, process.pid, `child start ${JSON.stringify(start)}`);
+    assert.ok(fs.existsSync(owner));
+  }
+});
+
+test("new heavy forms block only on the lock, never on a prompt in the process list", (t) => {
+  clearLock();
+  t.after(clearLock);
+  setEnv(t, "GUARD_TEST_PS", "4242 1 node /opt/agent/cli.js -p please run npm run build, pnpm --filter web build, pnpm -r build and npm --prefix app run build");
+  assert.equal(k.runningHeavy()?.pid, 4242, "the original process scan still reads the prompt");
+  for (const command of ["pnpm --filter web build", "pnpm -r build", "npm --prefix app run build", "yarn --cwd app build"]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+  assert.match(bash("npm run build").block, /one heavy job/, "the original forms keep the original check");
+  fs.mkdirSync(lockDir(), { recursive: true });
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), JSON.stringify({ pid: process.pid, start: "legacy", cmd: "build" }));
+  assert.match(bash("pnpm -r build").block, /one heavy job/);
 });
 
 test("heavy run records its child and leaves a replacement owner's lock alone", async (t) => {

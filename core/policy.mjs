@@ -8,7 +8,7 @@ import { STAGES, findRoot, load, isOff, ts, git, lines, logEvent, updateSession,
 import { nowThing, daysSinceDemo } from "./work.mjs";
 import { SHELL_TOOLS, WRITE_TOOLS, PATCH_TOOLS, INSTALL_CMD, segments, expandHome, commandOf, writeTargets } from "./commands.mjs";
 import { insideBets, ALWAYS_OK } from "./scope.mjs";
-import { LEGACY_HEAVY, isHeavyCommand, runningHeavy } from "./heavy.mjs";
+import { LEGACY_HEAVY, isHeavyCommand, runningHeavy, lockedHeavy } from "./heavy.mjs";
 import { legacyCheck, allowlisted, detect, commandWords } from "./guard.mjs";
 
 const READ_ONLY_HEAD = /^\s*(sudo\s+)?(grep|rg|pgrep|pkill|ps|ls|cat|echo|printf|head|tail|sed|awk|which|man|wc|less|kill)\b/;
@@ -85,9 +85,10 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd(), b
         return { block: blockText(verdict) };
       }
       const legacyHeavy = segments(cmd).parts.some((seg) => !READ_ONLY_HEAD.test(seg) && LEGACY_HEAVY.some((re) => re.test(seg))) && !/\bopen-?adhd(\.mjs)?["']?\s+heavy\s+run\b/.test(cmd);
+      // The original forms keep the original check (lock or process list); forms it did not see block only on the lock.
       const heavySeg = legacyHeavy || commandWords(cmd).some((words) => isHeavyCommand(words));
       if (heavySeg) {
-        const live = runningHeavy();
+        const live = legacyHeavy ? runningHeavy() : lockedHeavy();
         if (live) {
           logEvent(root, { rule: "heavy-block" });
           return { block: t("heavyBlock", { pid: live.pid, cmd: String(live.cmd).slice(0, 80) }) };

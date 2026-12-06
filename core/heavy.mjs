@@ -83,7 +83,7 @@ const FORMAT = 2; // owner records written with a fixed ps locale and time zone
 /** Start time of a pid as printed by ps in a fixed locale and time zone. "" when ps says it is gone, null when ps cannot run. */
 export function procStart(pid) {
   try {
-    return execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
   } catch (e) {
     return e && e.status === 1 && !String(e.stdout || "").trim() ? "" : null;
   }
@@ -93,10 +93,14 @@ function pidAlive(pid) {
   if (!Number.isInteger(Number(pid)) || Number(pid) <= 0) return false;
   try { process.kill(Number(pid), 0); return true; } catch (e) { return e.code !== "ESRCH"; }
 }
-/** A recorded process is live unless it is certainly gone: no such pid, or (new records only) a different start time. */
+/**
+ * A recorded process is live unless it is certainly gone: no such pid, or (new records only) two valid start times
+ * that differ. A record whose start could not be read when it was written never loses a live pid.
+ */
 function recordLive(pid, start, format) {
   if (!pid || !pidAlive(pid)) return false;
   if (format !== FORMAT) return true; // older record: its start string used another locale/time zone; never reap a live pid
+  if (typeof start !== "string" || !start) return true;
   const now = procStart(pid);
   if (now === null || now === "") return true; // cannot check, or ps disagrees with kill(0): treat as live
   return now === start;
@@ -154,16 +158,25 @@ export function liveHeavy() {
   }
   return null;
 }
-export function runningHeavy(selfPid = process.pid) {
+/** The live owner of the heavy lock, or null. */
+export function lockedHeavy() {
   const lock = liveHeavy();
-  if (lock) return { pid: lock.pid, cmd: lock.cmd, at: lock.at };
+  return lock ? { pid: lock.pid, cmd: lock.cmd, at: lock.at } : null;
+}
+/**
+ * The lock owner, or else a process whose command line matches the original heavy patterns. The process scan reads
+ * argv text, so an agent whose prompt mentions a build also matches; it is kept only for the original patterns.
+ */
+export function runningHeavy(selfPid = process.pid) {
+  const lock = lockedHeavy();
+  if (lock) return lock;
   try {
-    const ps = execFileSync("ps", ["-Ao", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 << 20 });
+    const ps = execFileSync("ps", ["-Ao", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 << 20, timeout: 5000 });
     for (const l of ps.split("\n")) {
       const m = l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
       if (!m || Number(m[1]) === selfPid || Number(m[2]) === selfPid) continue;
-      const legacy = !/openadhd(\.mjs)?\s+(hook|check)/.test(m[3]) && LEGACY_HEAVY.some((re) => re.test(m[3]));
-      if (legacy || isHeavyCommand(m[3].split(/\s+/).map((value) => ({ value })))) return { pid: Number(m[1]), cmd: m[3].slice(0, 120), at: "running" };
+      if (/openadhd(\.mjs)?\s+(hook|check)/.test(m[3])) continue;
+      if (LEGACY_HEAVY.some((re) => re.test(m[3]))) return { pid: Number(m[1]), cmd: m[3].slice(0, 120), at: "running" };
     }
   } catch {}
   return null;

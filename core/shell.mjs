@@ -6,7 +6,9 @@
 const ODD = /[\0-\x08\x0b-\x1f\x7f\u0085\u00a0\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u2064\u3000\ufeff]/;
 const BREAK = " \t\n;&|()<>";
 const REDIRECT = /^(\d*)(<<<|<<-|<<|<&|<>|<|>>|>&|>\||>)|^(&>>|&>)/;
-const KEYWORDS = new Set(["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "{", "}", "!", "[[", "]]", "time", "coproc", "esac"]);
+const KEYWORDS = new Set(["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "{", "}", "!", "[[", "]]", "esac"]);
+// Reserved words that run the command after them: kept as words so the guard follows them, never allowlisted.
+const LEADERS = new Set(["time", "coproc"]);
 const HEADERS = new Set(["for", "select", "case", "function"]);
 const MARKER = /^#\s*open-adhd:confirmed\s+(.+)$/;
 
@@ -20,6 +22,12 @@ export function decodeEscapes(text) {
     if (/^c/.test(e)) return String.fromCharCode(e.charCodeAt(1) & 31);
     return e in ESC ? ESC[e] : m;
   });
+}
+/** A `$'..'` body as bash reads it: escapes decoded, and the string ends at the first NUL. */
+export function ansiC(text) {
+  const d = decodeEscapes(text);
+  const z = d.indexOf("\0");
+  return z < 0 ? d : d.slice(0, z);
 }
 
 function word() {
@@ -41,9 +49,11 @@ class Reader {
     let line = 1, depth = 0, pending = [], cur = command(line), unsure = false;
     const end = (sep) => {
       const prev = cur;
-      if (prev.words.length || prev.assigns.length || prev.redirs.length || prev.header) { prev.sep = sep; cmds.push(prev); }
+      const pushed = !!(prev.words.length || prev.assigns.length || prev.redirs.length || prev.header);
+      if (pushed) { prev.sep = sep; cmds.push(prev); }
       cur = command(line);
-      if ((sep === "|" || sep === "|&") && cmds[cmds.length - 1] === prev) cur.pipeIn = prev;
+      if ((sep === "|" || sep === "|&") && pushed) cur.pipeIn = prev;
+      else if (!pushed && sep === "\n" && prev.pipeIn) cur.pipeIn = prev.pipeIn; // `a |` newline `b`
     };
     while (i < n) {
       const c = s[i];
@@ -74,6 +84,18 @@ class Reader {
         cur.words.push(w);
         continue;
       }
+      if (c === "(" && s[i + 1] === "(" && !cur.words.length && !cur.header) {
+        // `(( expr ))` is arithmetic: `<<` in it is a shift, never a heredoc.
+        const e = arithmeticEnd(s, i + 2);
+        if (e > 0) {
+          this.unknown = true;
+          cur.header = "((";
+          // Also read the text as commands, for shells that would run it as nested subshells.
+          cur.subs.push(s.slice(i + 2, e - 2), ...substitutionsIn(s.slice(i + 2, e - 2), this.depth + 1));
+          i = e;
+          continue;
+        }
+      }
       const r = REDIRECT.exec(s.slice(i, i + 8));
       if (r) { i = this.redirect(i, r, cur, pending); continue; }
       const op = /^(;;&|;;|;&|&&|\|\||\|&|[;&|()])/.exec(s.slice(i, i + 3));
@@ -94,7 +116,8 @@ class Reader {
       const w = word();
       i = this.word(i, w);
       if (i === at) { i++; continue; }
-      if (cur.header === "function" && !w.quoted && w.value === "{") { end(""); continue; }
+      // `function name` is followed by its body: a new command (`{`, `while …`, `if …`).
+      if (cur.header === "function" && cur.words.length) end("");
       this.place(w, cur);
       if (cur.header === "case" && stop) unsure = true;
     }
@@ -107,6 +130,7 @@ class Reader {
     if (cur.redirs.length) cur.late = true;
     const plain = !w.quoted && !w.dyn && w.value === w.raw;
     if (!cur.words.length && !cur.header && plain && KEYWORDS.has(w.value)) { this.unknown = true; return; }
+    if (!cur.words.length && !cur.header && plain && LEADERS.has(w.value)) { this.unknown = true; cur.words.push(w); return; }
     if (!cur.words.length && !cur.header && plain && HEADERS.has(w.value)) { this.unknown = true; cur.header = w.value; return; }
     if (cur.header) { cur.words.push(w); return; }
     if (!cur.words.length && /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/.test(w.raw)) { this.unknown = true; cur.assigns.push(w); return; }
@@ -212,7 +236,8 @@ class Reader {
   /**
    * The commit/PR body form "$(cat <<'EOF' … EOF\n)": a literal body, no expansion. Returns 0 when it does not fit.
    * Old shells find the end of $( ) by counting quotes and parentheses, so the body must keep them balanced and
-   * must not contain a double quote, backtick, $ or backslash that could end the outer string early.
+   * must not contain a quote, backtick, $ or backslash that could end the outer string early (bash 3.2 rejects a
+   * lone apostrophe there).
    */
   catDoc(i, m, w) {
     const { s } = this;
@@ -226,7 +251,7 @@ class Reader {
       j = e + 1;
     }
     const body = s.slice(bodyStart, j);
-    if (/["`$\\]/.test(body)) return 0;
+    if (/["'`$\\]/.test(body)) return 0;
     const after = j + delim.length + 1;
     if (s.slice(after, after + 2) !== ')"' || (after + 2 < s.length && !BREAK.includes(s[after + 2]))) return 0;
     let depth = 0;
@@ -268,7 +293,7 @@ class Reader {
       w.quoted = true;
       let j = i + 2;
       while (j < n && s[j] !== "'") j += s[j] === "\\" ? 2 : 1;
-      w.value += decodeEscapes(s.slice(i + 2, Math.min(j, n)));
+      w.value += ansiC(s.slice(i + 2, Math.min(j, n)));
       return j + 1;
     }
     if (!inQuotes && d === '"') { this.unknown = true; w.ansi = true; return this.dquote(i + 2, w); }
@@ -286,7 +311,7 @@ class Reader {
     if (d === "{" || d === "[") {
       this.unknown = true;
       w.dyn = true;
-      const e = d === "{" ? braceEnd(s, i + 2, this.depth) : s.indexOf("]", i + 2);
+      const e = d === "{" ? braceEnd(s, i + 2, this.depth, inQuotes) : s.indexOf("]", i + 2);
       if (e < 0) { w.subs.push(s.slice(i + 2)); w.value += s.slice(i); return n; }
       w.subs.push(...substitutionsIn(s.slice(i + 2, e), this.depth + 1));
       w.value += s.slice(i, e + 1);
@@ -323,26 +348,33 @@ class Reader {
   }
 }
 
-/** `$((`: index after the closing "))", or -1 when the parentheses say it is a command substitution instead. */
+/**
+ * `$((` or `((`: index after the closing "))", or -1 when the parentheses say it is a command substitution or a
+ * subshell instead. Like bash, it spans lines and skips quoted text.
+ */
 function arithmeticEnd(s, i) {
   let depth = 0;
   for (; i < s.length; i++) {
     const c = s[i];
+    if (c === "\\") { i++; continue; }
+    if (c === "'" || c === "`") { const j = s.indexOf(c, i + 1); if (j < 0) return -1; i = j; continue; }
+    if (c === '"') { let j = i + 1; while (j < s.length && s[j] !== '"') j += s[j] === "\\" ? 2 : 1; if (j >= s.length) return -1; i = j; continue; }
     if (c === "(") depth++;
     else if (c === ")") {
       if (depth === 0) return s[i + 1] === ")" ? i + 2 : -1;
       depth--;
-    } else if (c === "'" || c === '"' || c === "`" || c === "\n") return -1;
+    }
   }
   return -1;
 }
 
-function braceEnd(s, i, depth0) {
+/** End of `${…}`. Inside double quotes a single quote is literal there. */
+function braceEnd(s, i, depth0, inQuotes = false) {
   let depth = 1;
   for (; i < s.length; i++) {
     const c = s[i];
     if (c === "\\") { i++; continue; }
-    if (c === "'") { const j = s.indexOf("'", i + 1); if (j < 0) return -1; i = j; continue; }
+    if (c === "'" && !inQuotes) { const j = s.indexOf("'", i + 1); if (j < 0) return -1; i = j; continue; }
     if (c === '"') { let j = i + 1; while (j < s.length && s[j] !== '"') j += s[j] === "\\" ? 2 : 1; if (j >= s.length) return -1; i = j; continue; }
     if (c === "$" && s[i + 1] === "{") { depth++; i++; continue; }
     if (c === "$" && s[i + 1] === "(") {

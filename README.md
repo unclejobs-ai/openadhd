@@ -120,12 +120,13 @@ To turn everything off, set `OPENADHD_OFF=1` or `touch .openadhd/off`. This is m
 
 The guards are a speed bump against accidents, not a security boundary.
 
-- **They read command text.** Wrappers (`sudo`, `timeout`, `env`, `xargs`, `find -exec`), `sh -c` and `eval` strings, and text piped into a shell are checked. A delete done by a script file or by a program (`shutil.rmtree`, `fs.rmSync`) is not caught. Shell code the guard cannot follow counts as unsafe, so a command that only mentions a destructive phrase can still be blocked.
-- **A marker confirms one command.** `# open-adhd:confirmed <target>` covers only the command it ends, on its own line. Globs, brace lists, variables, and `xargs` targets cannot be confirmed.
+- **They read command text.** Common wrappers (`sudo`, `timeout`, `env`, `xargs`, `find -exec`), `sh -c` and `eval` strings, and text piped into a shell are followed, but only through the options and forms the guard knows. A delete done by a script file or by a program (`shutil.rmtree`, `fs.rmSync`) is not caught. Targets are checked against the repository through the symlinks that exist when the command is read; a path that changes before it runs is not covered, so the repository bound is best effort.
+- **Unclear shell code never loosens a block.** Code outside a plain subset (substitutions, heredocs, variables, wrappers) can never lift a block of the original check, but it is not blocked for being unclear alone. A command that only mentions a destructive phrase can still be blocked.
+- **A marker confirms one command.** `# open-adhd:confirmed <target>` covers only the command it ends, on its own line, and names its targets as words. Globs, brace lists, variables, and deletes behind `xargs`, in `find -exec` operands, or inside `sh -c` or interpreter code ("the target cannot be determined") cannot be confirmed.
 - **The confirmation is a comment.** An agent can write it. It makes the agent stop and look; it does not prove a human approved.
 - **The ship freeze sees file tools only.** A file created from the shell is not blocked.
 - **`openadhd_act` can change state.** Through the MCP server an agent can change the stage, turn the freeze off, or tick a gate. Use your agent's own permission prompts for that tool if you need a human in the loop.
-- **Nothing here is measured yet.** There is no eval for how often the pull note or the guards are right.
+- **Accuracy is not measured.** The guards are tested against fixed lists of commands that must be blocked or must pass, and replayed over recorded agent calls; there is no measured rate of how often the pull note or the guards are right on new input.
 
 For real protection, rely on your agent's permission system and sandbox.
 
