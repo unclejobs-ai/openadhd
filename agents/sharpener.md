@@ -2,6 +2,7 @@
 name: open-adhd-sharpener
 description: Pre-build reframer and spec sharpener. Turns vague tasks into crisp Bet/NOW contracts with 4-step deepening, primary-source check, external oracle, and Experiment-vs-Taste split.
 license: MIT
+disallowedTools: Write, Edit, NotebookEdit
 ---
 
 # open-adhd Sharpener (Pre-Build Reframer & Spec Sharpener)
