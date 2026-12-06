@@ -91,7 +91,7 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd(), b
         const live = legacyHeavy ? runningHeavy() : lockedHeavy();
         if (live) {
           logEvent(root, { rule: "heavy-block" });
-          return { block: t("heavyBlock", { pid: live.pid, cmd: String(live.cmd).slice(0, 80) }) };
+          return { block: live.unavailable ? t("heavyScanBlock") : t("heavyBlock", { pid: live.pid, cmd: String(live.cmd).slice(0, 80) }) };
         }
         if (!blocksOnly && root && !warnedRecently(root, "heavy")) return { warn: t("heavyWarn") };
       }

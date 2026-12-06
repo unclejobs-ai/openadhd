@@ -88,19 +88,24 @@ const valueAfter = (words, from, re) => range(from, words.length).filter((k) => 
 
 // find primaries that take one value (two for -fprintf); a value is never read as an action.
 const FIND_ONE = /^-(name|iname|path|ipath|wholename|iwholename|regex|iregex|lname|ilname|type|xtype|user|group|uid|gid|perm|size|[acmB](time|min)|newer|anewer|cnewer|Bnewer|newer[aBcmt][aBcmt]t?|maxdepth|mindepth|links|inum|samefile|fstype|used|context|flags|printf|fprint|fprint0|fls|regextype|files0-from)$/;
-/** Where the start paths of `find` begin, after its leading options (and `--`). Returns { at, roots } (roots from -f). */
+/**
+ * Where the start paths of `find` begin, after its leading options (and `--`). Returns { at, startFlag }: startFlag
+ * is true when BSD `-f <path>` (also attached, `-f~`, or bundled, `-Lf~`) names a start path; the guard does not read those.
+ */
 function findStart(values, i) {
-  const roots = [];
+  let startFlag = false;
   while (i < values.length) {
     const v = values[i];
     if (v === "--") { i++; break; }
-    if (v === "-f" && i + 1 < values.length) { roots.push(i + 1); i += 2; continue; }
+    if (/^-[HLPEXsxd]*f/.test(v)) { startFlag = true; i += v.endsWith("f") ? 2 : 1; continue; }
     if (/^-[HLPEXsxd]+$/.test(v) || /^-O\d*$/.test(v)) { i++; continue; }
     if (v === "-D") { i += 2; continue; }
     break;
   }
-  return { at: i, roots };
+  return { at: i, startFlag };
 }
+// find primaries and operators that take no value.
+const FIND_PRIMARY = /^(-(delete|print|print0|prune|quit|ls|exec|execdir|ok|okdir|empty|depth|d|not|o|a|or|and|true|false|xdev|x|mount|follow|nouser|nogroup|readable|writable|executable|noleaf|daystart|ignore_readdir_race|noignore_readdir_race|maxdepth|mindepth)|\(|!)$/;
 /**
  * The actions of a find expression from index i: -delete, file writers, and -exec/-execdir/-ok/-okdir commands as
  * { from, to } (to is the terminator). Values of primaries are skipped, so `-name -delete` names a file.
@@ -137,8 +142,9 @@ function proseWords(cmds, idx) {
   }
   if (name === "find") {
     const values = w.map((x) => x.value);
-    const ex = findExpression(values, findStart(values, 1).at);
-    if (ex.del || ex.writes || !ex.execs.length || ex.execs.some((e) => !SEARCH.has(values[e.from]))) return null;
+    const start = findStart(values, 1);
+    const ex = findExpression(values, start.at);
+    if (start.startFlag || ex.del || ex.writes || !ex.execs.length || ex.execs.some((e) => !SEARCH.has(values[e.from]))) return null;
     return ex.execs.flatMap((e) => range(e.from + 1, e.to));
   }
   if (name === "sed") {
@@ -174,8 +180,11 @@ function proseWords(cmds, idx) {
   return null;
 }
 
+/** True when v is the long option `full`, or (min letters or more) an abbreviation of it as git accepts. */
+const longOption = (v, full, min = full.length) => { const m = /^--([a-z][a-z0-9-]*)(=|$)/.exec(v); return !!m && m[1].length >= min && full.startsWith(m[1]); };
 /** Output that could create or overwrite a file, or run another program: an output option, or a redirect to a file. */
-const writesOrRuns = (c) => c.words.some((w, k) => k > 0 && (/^--(output|pre|pager|hostname-bin)/.test(w.value) || (/^-[a-zA-Z0-9]*o/.test(w.value) && !SEARCH.has(c.words[0].value))))
+const writesOrRuns = (c) => c.words.some((w, k) => k > 0 && (/^--(output|pre|pager|hostname-bin)(=|$)/.test(w.value) || (c.words[0].value === "git" && longOption(w.value, "output", 3))
+    || (/^-[a-zA-Z0-9]*o/.test(w.value) && !SEARCH.has(c.words[0].value))))
   || c.redirs.some((r) => r.target && /[>]/.test(r.op) && r.target.value !== "/dev/null")
   || c.redirs.some((r) => r.op === "<>");
 
@@ -217,6 +226,8 @@ const CODE = new Set(["awk", "gawk", "mawk", "nawk", "perl", "python", "python2"
 const WRITERS = new Set(["touch", "cp", "mv", "ln", "install", "tee", "mkdir", "dd", "rsync", "truncate", "export", "declare", "typeset", "local", "readonly", "launchctl", "setenv", "ditto"]);
 const DELETERS = new Set(["rm", "unlink", "rmdir", "shred", "srm", "rimraf"]);
 const OFF_PATH = /\.openadhd\/+off\b/;
+/** A path that names the kill-switch file, with repeated slashes and `.`/`..` segments normalised. */
+const offPath = (v) => OFF_PATH.test(v) || OFF_PATH.test(path.posix.normalize(String(v)));
 const OFF_ENV = /(^|\s)OPENADHD_OFF=1\b/;
 const SCAN = [
   ["rm -rf", /(^|[^\w.-])rm[ \t]+([^\s;&|]+[ \t]+)*?(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(?=[\s;&|)]|$)/],
@@ -264,16 +275,45 @@ function realPath(abs) {
   }
 }
 
-/** A literal directory for cd / git -C, or null when it cannot be known. */
+/**
+ * The path the kernel reaches for v from dir: every existing component is resolved (symlinks included) before the
+ * next ".." is applied, so `link/../x` leads to the parent of the link's target, not to `x` beside the link.
+ */
+function physical(dir, v) {
+  let cur = path.isAbsolute(v) ? "/" : realPath(dir);
+  let exists = true;
+  for (const part of String(v).split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") { cur = path.dirname(cur); continue; }
+    cur = path.join(cur, part);
+    if (exists) { try { cur = fs.realpathSync(cur); } catch { exists = false; } }
+  }
+  return cur;
+}
+/** The paths v may name from dir: as written (what `cd` does logically) and as the kernel resolves it. */
+const readings = (dir, v) => [...new Set([path.resolve(dir, v), physical(dir, v)])];
+
+/** The directories a cd / git -C to w may reach (logical and physical), or null when they cannot be known. */
 function moveTo(w, cwd) {
-  if (!w) return home();
+  if (!w) return [home()];
   const v = w.value;
   if (w.dyn || w.glob || w.brace || v === "-") return null;
-  if (v === "~" || v.startsWith("~/")) return path.join(home(), v.slice(1));
+  if (v === "~" || v.startsWith("~/")) return readings("/", path.join(home(), v.slice(1)));
   if (v.startsWith("~")) return null;
-  if (path.isAbsolute(v)) return path.resolve(v);
-  return cwd === null ? null : path.resolve(cwd, v);
+  if (path.isAbsolute(v)) return readings("/", v);
+  return cwd === null ? null : readings(cwd, v);
 }
+
+/** The words after leading `time [-p|--]`, `command`, `builtin` and `nohup`. */
+function stripLeaders(words) {
+  let k = 0;
+  for (;;) {
+    if (words[k] === "time") { k++; while (words[k] === "-p" || words[k] === "--") k++; continue; }
+    if (/^(command|builtin|nohup)$/.test(words[k] || "")) { k++; continue; }
+    return words.slice(k);
+  }
+}
+const COMPOUND = new Set(["{", "(", "((", "if", "while", "until", "for", "select", "case", "[["]);
 
 const SUDO_LONG = ["user", "group", "close-from", "chdir", "host", "prompt", "chroot", "role", "type", "command-timeout", "other-user"];
 
@@ -285,6 +325,9 @@ class Detector {
     if (depth > 6) hit("unknown", "nested shell");
     const lx = lex(text, env.nested);
     for (const c of lx.cmds) {
+      // In plainly read input, a command word with a leading "-" or a trailing ":" is pasted text, not a program.
+      const w0 = c.words[0];
+      if (!lx.unknown && depth === 0 && w0 && !w0.quoted && /^-.|.:$/.test(w0.value)) hit("unknown", "not a command: " + w0.value.slice(0, 40));
       const nested = { ...env, nested: true };
       for (const w of [...c.words, ...c.assigns, ...c.strings, ...c.redirs.map((r) => r.target).filter(Boolean)]) for (const sub of w.subs) this.walk(sub, nested, depth + 1);
       for (const sub of c.subs) this.walk(sub, nested, depth + 1);
@@ -294,9 +337,11 @@ class Detector {
 
   simple(c, env, depth) {
     for (const a of c.assigns) if (OFF_ENV.test(a.value)) hit("killswitch");
-    for (const r of c.redirs) if (r.target && />/.test(r.op) && OFF_PATH.test(r.target.value)) hit("killswitch");
+    for (const r of c.redirs) if (r.target && />/.test(r.op) && offPath(r.target.value)) hit("killswitch");
+    if (c.shift) hit("unknown", "<< inside (( )), which sh reads as a heredoc");
     if (c.header || !c.words.length) return;
-    this.run(c.words, c, env, { marker: c.marker, xargs: false, depth, stdin: () => this.stdin(c, depth) });
+    const hasStdin = () => !!(c.pipeIn || c.docs.length || c.strings.length || c.redirs.some((r) => /^<[&>]?$/.test(r.op) && (!r.fd || r.fd === "0")));
+    this.run(c.words, c, env, { marker: c.marker, xargs: false, depth, stdin: () => this.stdin(c, depth), hasStdin });
   }
 
   /** stdin text of a command: heredoc bodies, here-strings, and what the command before the pipe prints. */
@@ -306,8 +351,15 @@ class Detector {
     if (c.pipeIn) parts.push(this.printed(c.pipeIn, depth));
     return parts.join("\n");
   }
+  /** True when stdin comes from echo/printf text whose escapes decode to something else. */
+  escapedPipe(c) {
+    const words = c.pipeIn ? stripLeaders(c.pipeIn.words.map((w) => w.value)) : [];
+    if (!/^(echo|printf)$/.test(path.posix.basename(words[0] || ""))) return false;
+    const t = words.slice(1).join(" ");
+    return decodeEscapes(t) !== t;
+  }
   printed(p, depth) {
-    const words = p.words.map((w) => w.value);
+    const words = stripLeaders(p.words.map((w) => w.value));
     const name = path.posix.basename(words[0] || "");
     if (name === "echo") {
       let k = 1;
@@ -331,30 +383,38 @@ class Detector {
       for (const k of new Set(alts.splice(0))) {
         if (k >= words.length) continue;
         if (++this.alts > 64) hit("unknown", "wrapper options");
-        this.run(words.slice(k), c, env, o);
+        this.run(words.slice(k), c, env, { ...o, wrapped: true });
       }
     };
     while (i < words.length) {
       also();
       const w = words[i];
-      if (!w.dyn && !w.glob && !w.brace && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w.value) && i > 0) { if (OFF_ENV.test(w.value)) hit("killswitch"); i++; continue; }
+      if (!w.dyn && !w.glob && !w.brace && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w.value) && (i > 0 || o.wrapped)) { if (OFF_ENV.test(w.value)) hit("killswitch"); i++; continue; }
       let name = path.posix.basename(w.value);
-      if (w.glob && !w.dyn && !w.brace) name = globName(name);
+      if (w.glob && !w.dyn && !w.brace) {
+        name = globName(name);
+        if (!name && /\[[^\]]+\]/.test(w.value)) hit("unknown", "glob as a command word");
+      }
       if (!name || w.dyn || w.brace) return this.dynamic(words.slice(i));
       const args = words.slice(i + 1);
       switch (name) {
         case "sudo": {
-          // -h alone is help, -h host names a host: read it both ways.
-          const k = words.slice(i + 1).findIndex((x) => !isOpt(x.value) || x.value === "--");
-          if (words.slice(i + 1, k < 0 ? words.length : i + 1 + k).some((x) => /^-[a-zA-Z]*h$/.test(x.value))) alts.push(skipOptions(words, i + 1, "ugCDprtTURh", SUDO_LONG));
-          i = skip("ugCDprtTUR", SUDO_LONG);
+          // -h<host> names a host; a bare -h is help, or takes the host from the next word: the guard does not guess.
+          for (let k = i + 1; k < words.length && isOpt(words[k].value) && words[k].value !== "--"; k++) {
+            const v = words[k].value;
+            if (v.startsWith("--")) { if (!v.includes("=") && SUDO_LONG.includes(v.slice(2))) k++; continue; }
+            const sv = shortValue(v, "ugCDprtTURh");
+            if (sv?.ch === "h" && !sv.rest) hit("unknown", "sudo -h (help, or a host in the next word)");
+            if (sv && !sv.rest) k++;
+          }
+          i = skip("ugCDprtTURh", SUDO_LONG);
           continue;
         }
         case "doas": i = skip("aCu"); continue;
         case "nice": i = skip("n", ["adjustment"]); continue;
         case "nohup": case "noglob": case "nocorrect": case "builtin": case "unbuffer": case "{": case "!":
         case "if": case "then": case "else": case "elif": case "while": case "until": case "do": i++; continue;
-        case "coproc": i++; if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(words[i]?.value || "") && words[i + 1]?.value === "{") i++; continue;
+        case "coproc": i++; if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(words[i]?.value || "") && COMPOUND.has(words[i + 1]?.value)) i++; continue;
         case "time": i = skip("fo", ["format", "output"]); continue;
         case "exec": i = skip("a"); continue;
         case "command": {
@@ -476,7 +536,7 @@ class Detector {
     if (name === "cd" || name === "pushd") {
       // A cd may fail or be skipped, so every directory reached so far stays possible; one unknown or outside makes all unknown.
       const arg = args.find((x) => !isOpt(x.value) || x.value === "-");
-      const next = env.cwds ? env.cwds.map((d) => moveTo(arg, d)) : [null];
+      const next = env.cwds ? env.cwds.flatMap((d) => moveTo(arg, d) || [null]) : [null];
       env.cwds = next.some((to) => to === null || this.outside(to)) ? null : [...new Set([...env.cwds, ...next])];
       return;
     }
@@ -512,35 +572,49 @@ class Detector {
       return;
     }
     if (SHELLS.has(name)) return this.shell(name, args, c, env, o);
-    if (CODE.has(name)) { const code = codeOf(name, values, o); if (code) scanCode(code); }
+    if (CODE.has(name)) {
+      const code = codeOf(name, values, o);
+      if (code === null) hit("unknown", name + " reads its program from stdin");
+      if (code) scanCode(code);
+    }
   }
 
   shell(name, args, c, env, o) {
-    let i = 0, cmode = false, noexec = false;
+    let i = 0, cmode = false, noexec = false, toggled = false;
+    const setNoexec = (on) => { if (!on && noexec) toggled = true; noexec = on; };
     while (i < args.length) {
       const v = args[i].value;
       if (v === "--" || v === "-") { i++; break; }
       if (/^[-+][a-zA-Z]+$/.test(v)) {
         if (v[0] === "-" && v.includes("c")) cmode = true;
-        if (v.includes("n") && name !== "busybox") noexec = v[0] === "-"; // +n turns execution back on
-        i += /[oO]$/.test(v) ? 2 : 1;
+        if (v.includes("n") && name !== "busybox") setNoexec(v[0] === "-"); // +n turns execution back on
+        if (/[oO]$/.test(v)) { if (args[i + 1]?.value === "noexec") setNoexec(v[0] === "-"); i += 2; } else i++;
         continue;
       }
       if (v.startsWith("--")) { i += /^--(rcfile|init-file)$/.test(v) ? 2 : 1; continue; }
       break;
     }
     if (name === "busybox") return this.run(args, c, env, o);
-    if (noexec) return;
-    if (cmode) return this.payload(args.slice(i).map((x) => x.value).join(" "), env, o.depth);
-    const file = args[i];
-    if (!file || file.dyn || /^(\/dev\/stdin|-|\/dev\/fd\/\d+)$/.test(file.value)) this.payload([o.stdin(), ...(file ? [file.value, ...file.subs] : [])].join("\n"), env, o.depth);
+    if (toggled) hit("unknown", name + " -n turned off again");
+    let text;
+    if (cmode) text = args.slice(i).map((x) => x.value).join(" ");
+    else {
+      const file = args[i];
+      if (file && !file.dyn && !/^(\/dev\/stdin|-|\/dev\/fd\/\d+)$/.test(file.value)) return;
+      if (this.escapedPipe(c)) hit("unknown", "escaped text piped into " + name);
+      text = [o.stdin(), ...(file ? [file.value, ...file.subs] : [])].join("\n");
+    }
+    // With -n nothing runs, unless the code itself turns execution back on.
+    if (noexec && !/\bset\s+(\+[a-zA-Z]*n|\+o\s+noexec)\b/.test(text)) return;
+    this.payload(text, env, o.depth);
   }
 
   find(args, c, env, o) {
     const values = args.map((x) => x.value);
     const start = findStart(values, 0);
+    if (start.startFlag) hit("unknown", "find -f (start paths are not read)");
     const ex = findExpression(values, start.at);
-    const roots = [...start.roots.map((k) => args[k]), ...args.slice(start.at, ex.at)];
+    const roots = args.slice(start.at, ex.at);
     let destructive = ex.del;
     for (const e of ex.execs) {
       const sub = args.slice(e.from, e.to);
@@ -556,7 +630,11 @@ class Detector {
       }
     }
     if (!destructive) return;
-    if (!roots.length) roots.push({ value: ".", dyn: false, glob: false, brace: false, subs: [] });
+    // No start path: find uses ".", but only when every word before the expression was understood.
+    if (!roots.length) {
+      if (!FIND_PRIMARY.test(values[ex.at] || "") && !FIND_ONE.test(values[ex.at] || "")) hit("unknown", "find: start path unclear (" + String(values[ex.at]).slice(0, 40) + ")");
+      roots.push({ value: ".", dyn: false, glob: false, brace: false, subs: [] });
+    }
     this.deletes("find -delete", roots, env, o, true);
   }
 
@@ -568,7 +646,7 @@ class Detector {
       const v = args[i].value;
       if (/^-C/.test(v)) {
         moved = v === "-C" ? args[i + 1] : { ...args[i], value: v.slice(2) };
-        gitCwds = gitCwds && gitCwds.map((d) => moveTo(moved, d));
+        gitCwds = gitCwds && gitCwds.flatMap((d) => moveTo(moved, d) || [null]);
         i += v === "-C" ? 2 : 1;
         continue;
       }
@@ -593,8 +671,18 @@ class Detector {
       if ((o.aliasDepth || 0) > 3) hit("unknown", "git alias");
       return this.git([...(lex(alias, true).cmds[0]?.words || []), ...rest], c, env, { ...o, aliasDepth: (o.aliasDepth || 0) + 1 });
     }
-    const { flags, plain, help } = gitOptions(sub, rest);
+    // A file written by --output (also abbreviated) must name a literal path, and never the kill switch.
+    for (let k = 0; k < rest.length && rest[k].value !== "--"; k++) {
+      const v = rest[k].value;
+      if (!longOption(v, "output", 3)) continue;
+      const out = v.includes("=") ? { ...rest[k], value: v.slice(v.indexOf("=") + 1) } : rest[k + 1];
+      if (!out || !out.value || out.dyn) hit("unknown", "git --output");
+      if (offPath(out.value)) hit("killswitch");
+    }
+    const { flags, plain, help, abbreviated } = gitOptions(sub, rest);
     if (help) return;
+    // An abbreviated option that takes a value moves every later word; on push and clean the guard does not guess.
+    if (abbreviated && (sub === "push" || sub === "clean")) hit("unknown", `abbreviated git ${sub} option`);
     const has = (re, ch) => flags.some((v) => re.test(v) || (ch && /^-[a-zA-Z0-9]$/.test(v) && v[1] === ch));
     // The last of -n / --dry-run / --no-dry-run wins; an abbreviated --no-d… turns dry-run off.
     let dry = false;
@@ -633,7 +721,7 @@ class Detector {
     else if (!(allowDot && (v === "." || v === "./")) && /^(\/|\*|\.\.?\/?\*?)$/.test(v)) return v;
     else if (path.isAbsolute(v)) abs = path.resolve(v);
     else if (!env.cwds) return v;
-    const all = abs ? [abs] : env.cwds.map((d) => path.resolve(d, v));
+    const all = abs ? readings("/", abs) : env.cwds.flatMap((d) => readings(d, v));
     return all.some((a) => this.outside(a)) ? v : "";
   }
 
@@ -643,7 +731,9 @@ class Detector {
    */
   outside(abs) {
     const check = (a, base, h) => a === h || a === "/" || !inside(base, a) || encloses(a, base) || encloses(a, h);
-    return check(abs, this.base, home()) || check(realPath(abs), realPath(this.base), realPath(home()));
+    const real = realPath(abs);
+    // A path that is already physical is compared with the physical repository only.
+    return (real !== abs && check(abs, this.base, home())) || check(real, realPath(this.base), realPath(home()));
   }
 
   confirm(what, targets, o) {
@@ -655,16 +745,21 @@ class Detector {
   }
 }
 
-// Options of git subcommands that take a value: short letters (attached or the next word) and exact long names.
-const GIT_SUB_VALUE = { push: ["o", ["push-option", "repo", "receive-pack", "exec"]], clean: ["e", ["exclude"]] };
+// Options of git subcommands that take a required value: short letters (attached or the next word) and long names.
+const GIT_SUB_VALUE = {
+  push: ["o", ["push-option", "repo", "receive-pack", "exec"]],
+  clean: ["e", ["exclude"]],
+  branch: ["u", ["format", "sort", "points-at", "set-upstream-to"]],
+};
 /**
- * Options of a git subcommand in order, one entry per flag (short bundles split into "-x"), the operands, and whether
- * --help is a real option. Values of known value options are skipped; everything else is read as a flag.
+ * Options of a git subcommand in order, one entry per flag (valid short bundles split into "-x"), the operands,
+ * whether --help is a real option, and whether an abbreviation of a value option was used. A value option also
+ * matches by unambiguous prefix (as git reads it), and its value is skipped; everything else is read as a flag.
  */
 function gitOptions(sub, rest) {
   const [short, long] = GIT_SUB_VALUE[sub] || ["", []];
   const flags = [], plain = [];
-  let help = false;
+  let help = false, abbreviated = false;
   for (let k = 0; k < rest.length; k++) {
     const v = rest[k].value;
     if (v === "--") { plain.push(...rest.slice(k + 1)); break; }
@@ -673,25 +768,72 @@ function gitOptions(sub, rest) {
       const name = v.slice(2).split("=")[0];
       if (v === "--help") help = true;
       flags.push("--" + name);
-      if (!v.includes("=") && long.includes(name)) k++;
+      if (name && long.some((l) => l.startsWith(name))) {
+        if (!long.includes(name)) abbreviated = true;
+        if (!v.includes("=")) k++;
+      }
       continue;
     }
-    for (let j = 1; j < v.length; j++) {
+    // Only letters and digits form a bundle; git stops at anything else with an error.
+    for (let j = 1; j < v.length && /[a-zA-Z0-9]/.test(v[j]); j++) {
       flags.push("-" + v[j]);
       if (short.includes(v[j])) { if (j === v.length - 1) k++; break; }
     }
   }
-  return { flags, plain, help };
+  return { flags, plain, help, abbreviated };
 }
 
 // Interpreter options that take the next word as a value, so that it is not read as the script path.
 const CODE_VALUE = {
-  node: ["rC", ["require", "import", "loader", "experimental-loader", "input-type", "env-file", "conditions", "title", "watch-path", "env-file-if-exists"]],
+  node: ["rC", ["require", "import", "loader", "experimental-loader", "input-type", "env-file", "conditions", "title", "watch-path", "env-file-if-exists",
+    "dns-result-order", "redirect-warnings", "test-reporter", "test-reporter-destination", "test-name-pattern", "test-skip-pattern", "test-concurrency", "test-timeout", "test-shard"]],
   bun: ["rc", ["preload", "cwd", "env-file", "config"]],
-  python: ["WXQm", []], ruby: ["rICEF", []], perl: ["IMm", []], php: ["cdz", []], lua: ["l", []], osascript: ["ls", []],
+  python: ["WXQm", ["check-hash-based-pycs"]], ruby: ["rICEF", []], perl: ["IMm", []], php: ["cdz", []], lua: ["l", []], osascript: ["ls", []],
+};
+// Interpreters whose option list the guard reads: options after which nothing is read as a program, and long
+// options known to take no value. Any other long option is read both ways (flag, or taking the next word).
+const CODE_STRICT = {
+  node: [/^(-v|--version|-h|--help|--test|--run|--v8-options|-c|--check)$/,
+    /^--(no-[\w-]+|test-only|watch|inspect|inspect-brk|inspect-wait|enable-source-maps|expose-gc|trace-warnings|trace-deprecation|trace-uncaught|throw-deprecation|pending-deprecation|abort-on-uncaught-exception|preserve-symlinks|preserve-symlinks-main|experimental-(strip-types|transform-types|vm-modules|test-coverage|detect-module|require-module|sqlite|wasm-modules|import-meta-resolve))$/],
+  python: [/^(-V|--version|-h|--help|--help-env|--help-xoptions|--help-all)$/, /^$/],
+  ruby: [/^(-v|--version|-h|--help)$/, /^--(verbose|yjit|jit|disable-gems|enable-gems)$/],
+  perl: [/^(-v|-V|-h)$/, /^$/],
 };
 
-/** The code an interpreter runs: -e/-c text, an awk program, or stdin when no script file is named. */
+/**
+ * Where each reading of an interpreter command line ends: "done" (nothing is read as a program), "script", or
+ * "stdin". An unknown long option is also read as taking the next word.
+ */
+function codeReadings(key, values) {
+  const [short, long] = CODE_VALUE[key] || ["", []];
+  const [done, flag] = CODE_STRICT[key];
+  const out = new Set();
+  const read = (k, budget) => {
+    while (k < values.length && isOpt(values[k])) {
+      const v = values[k];
+      if (v === "--") { k++; break; }
+      if (done.test(v.split("=")[0])) return out.add("done");
+      if (v.startsWith("--")) {
+        if (v.includes("=") || flag.test(v)) { k++; continue; }
+        if (long.includes(v.slice(2))) { k += 2; continue; }
+        if (budget > 0) read(k + 2, budget - 1);
+        k++;
+        continue;
+      }
+      const sv = shortValue(v, short);
+      if (sv?.ch === "m" && key === "python") return out.add("done"); // -m runs a module
+      k += sv && !sv.rest ? 2 : 1;
+    }
+    out.add(k < values.length && values[k] !== "-" ? "script" : "stdin");
+  };
+  read(0, 8);
+  return out;
+}
+
+/**
+ * The code an interpreter runs: -e/-c text, an awk program, or stdin when no script file is named (or when some
+ * reading of the options names none). null when every reading takes the program from a stdin the guard cannot read.
+ */
 function codeOf(name, values, o) {
   if (/awk$/.test(name)) return values.join(" ");
   const flag = {
@@ -704,7 +846,15 @@ function codeOf(name, values, o) {
     else if (/^--(eval|print)=/.test(values[k])) code.push(values[k].replace(/^--(eval|print)=/, ""));
   }
   if (code.length) return code.join("\n");
-  const [short, long] = CODE_VALUE[/^python/.test(name) ? "python" : name] || ["", []];
+  const key = /^python/.test(name) ? "python" : name;
+  if (CODE_STRICT[key]) {
+    const ends = codeReadings(key, values);
+    if (!ends.has("stdin")) return "";
+    if (o.hasStdin()) return o.stdin();
+    // Every reading takes the program from a stdin the guard cannot see (inside a payload, stdin is the outer one).
+    return ends.size === 1 && !o.depth ? null : "";
+  }
+  const [short, long] = CODE_VALUE[key] || ["", []];
   let k = 0;
   while (k < values.length && isOpt(values[k])) {
     const v = values[k];

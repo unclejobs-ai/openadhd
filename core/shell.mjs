@@ -34,7 +34,7 @@ function word() {
   return { raw: "", value: "", bare: "", quoted: false, dyn: false, glob: false, brace: false, ansi: false, subs: [], doc: null };
 }
 function command(line) {
-  return { words: [], assigns: [], redirs: [], docs: [], strings: [], subs: [], header: "", line, marker: "", sep: "", pipeIn: null, late: false };
+  return { words: [], assigns: [], redirs: [], docs: [], strings: [], subs: [], header: "", line, marker: "", sep: "", pipeIn: null, late: false, shift: false };
 }
 
 const MAX_DEPTH = 16; // deeper substitutions are kept as raw text (and are never allowlisted)
@@ -84,12 +84,13 @@ class Reader {
         cur.words.push(w);
         continue;
       }
-      if (c === "(" && s[i + 1] === "(" && !cur.words.length && !cur.header) {
-        // `(( expr ))` is arithmetic: `<<` in it is a shift, never a heredoc.
+      if (c === "(" && s[i + 1] === "(" && !cur.header && leaderOnly(cur.words)) {
+        // `(( expr ))` is arithmetic in bash and zsh: `<<` in it is a shift, never a heredoc (sh reads one: `shift`).
         const e = arithmeticEnd(s, i + 2);
         if (e > 0) {
           this.unknown = true;
           cur.header = "((";
+          cur.shift = /<</.test(s.slice(i + 2, e - 2));
           // Also read the text as commands, for shells that would run it as nested subshells.
           cur.subs.push(s.slice(i + 2, e - 2), ...substitutionsIn(s.slice(i + 2, e - 2), this.depth + 1));
           i = e;
@@ -346,6 +347,14 @@ class Reader {
     w.value += s.slice(i, j + 1);
     return Math.min(j + 1, n);
   }
+}
+
+/** True when the words so far are only `time [-p] [--]` or `coproc [NAME]`, so a compound command may follow. */
+function leaderOnly(words) {
+  const v = words.map((w) => w.raw);
+  if (!v.length) return true;
+  if (v[0] === "time") return v.slice(1).every((x) => x === "-p" || x === "--");
+  return v[0] === "coproc" && (v.length === 1 || (v.length === 2 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(v[1])));
 }
 
 /**

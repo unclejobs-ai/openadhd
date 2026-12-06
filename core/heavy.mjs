@@ -166,19 +166,23 @@ export function lockedHeavy() {
 /**
  * The lock owner, or else a process whose command line matches the original heavy patterns. The process scan reads
  * argv text, so an agent whose prompt mentions a build also matches; it is kept only for the original patterns.
+ * When ps fails or times out, a running job cannot be ruled out: { unavailable: true }.
  */
 export function runningHeavy(selfPid = process.pid) {
   const lock = lockedHeavy();
   if (lock) return lock;
+  let ps;
   try {
-    const ps = execFileSync("ps", ["-Ao", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 << 20, timeout: 5000 });
-    for (const l of ps.split("\n")) {
-      const m = l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
-      if (!m || Number(m[1]) === selfPid || Number(m[2]) === selfPid) continue;
-      if (/openadhd(\.mjs)?\s+(hook|check)/.test(m[3])) continue;
-      if (LEGACY_HEAVY.some((re) => re.test(m[3]))) return { pid: Number(m[1]), cmd: m[3].slice(0, 120), at: "running" };
-    }
-  } catch {}
+    ps = execFileSync("ps", ["-Ao", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 << 20, timeout: 5000 });
+  } catch {
+    return { pid: 0, cmd: "", at: "unavailable", unavailable: true };
+  }
+  for (const l of ps.split("\n")) {
+    const m = l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
+    if (!m || Number(m[1]) === selfPid || Number(m[2]) === selfPid) continue;
+    if (/openadhd(\.mjs)?\s+(hook|check)/.test(m[3])) continue;
+    if (LEGACY_HEAVY.some((re) => re.test(m[3]))) return { pid: Number(m[1]), cmd: m[3].slice(0, 120), at: "running" };
+  }
   return null;
 }
 
