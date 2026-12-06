@@ -481,7 +481,8 @@ class Detector {
         }
         case "watch": return this.payload(words.slice(skip("ndgq", ["interval", "differences"])).map((x) => x.value).join(" "), env, o.depth, "", o.xargs);
         case "parallel": { const k = words.findIndex((x) => /^:::+$/.test(x.value)); return this.run(words.slice(i + 1, k < 0 ? words.length : k), c, env, { ...o, xargs: true }); }
-        case "xargs": return this.run(words.slice(xargsCommand(words, i + 1)), c, env, { ...o, xargs: xargsReplace(words, i + 1) || true });
+        // An inner xargs never clears the context of an outer one, which still appends its words.
+        case "xargs": return this.run(words.slice(xargsCommand(words, i + 1)), c, env, { ...o, xargs: o.xargs ? true : xargsReplace(words, i + 1) || true });
         case "eval": return this.payload(args.map((x) => x.value).join(" "), env, o.depth, env.dialect);
         case "trap": {
           let k = 0;
@@ -714,19 +715,21 @@ class Detector {
       return this.git([...(lex(alias, true).cmds[0]?.words || []), ...rest], c, env, { ...o, aliasDepth: (o.aliasDepth || 0) + 1 });
     }
     // A file written by --output (also abbreviated) must name a literal path, and never the kill switch. Words are read
-    // left to right; a word is skipped only when it is surely the value of the option before it (a search option such
-    // as `--grep '--output'`, or --output itself). When that option may itself be the value of an option before it,
-    // the binding is unclear and the next word is read too, and a missing value after such an --output is not an
-    // error (git would stop). On subcommands known to have no --output only the kill switch is checked.
-    const searchValue = GIT_SEARCH_SUBS.test(sub || "") ? GIT_SEARCH_VALUE : /$^/;
+    // left to right; a word is skipped only when it is surely the value of the option before it (a value option of the
+    // subcommand such as `--grep '--output'` or `-e '--output'`, or --output itself). When that option follows an
+    // option that is not a known flag, it may itself be a value: the binding is unclear, the next word is read too
+    // (also a `--` after it), and a missing value after such an --output is not an error (git would stop). On
+    // subcommands known to have no --output only the kill switch is checked.
+    const [, valueOpt, flagOpt] = GIT_SCAN.find(([re]) => re.test(sub || "")) || [null, /$^/, /$^/];
     const noOutput = GIT_NO_OUTPUT.test(sub || "");
     let bound = -1;
     for (let k = 0; k < rest.length; k++) {
       if (k === bound) continue;
       const v = rest[k].value, prev = rest[k - 1]?.value || "";
-      if (v === "--") break;
-      const unsure = k > 0 && k - 1 !== bound && isOpt(prev) && !prev.includes("=") && !/^-\d+$/.test(prev);
-      if (searchValue.test(v) && !(sub === "shortlog" && v === "--committer")) { if (!unsure) bound = k + 1; continue; }
+      const pending = k > 0 && k - 1 !== bound && (valueOpt.test(prev) || (longOption(prev, "output", 3) && !prev.includes("=")));
+      if (v === "--") { if (pending) continue; break; }
+      const unsure = k > 0 && k - 1 !== bound && isOpt(prev) && !prev.includes("=") && !/^-\d+$/.test(prev) && !flagOpt.test(prev);
+      if (valueOpt.test(v)) { if (!unsure) bound = k + 1; continue; }
       if (!longOption(v, "output", 3)) continue;
       const out = v.includes("=") ? { ...rest[k], value: v.slice(v.indexOf("=") + 1) } : rest[k + 1];
       if (!v.includes("=") && !unsure) bound = k + 1;
@@ -800,11 +803,33 @@ class Detector {
   }
 }
 
-// Search options whose next word is a value (text), never an option of its own, on the git subcommands that write
-// --output. Checked against git: -e, --format, --sort and --points-at take no next word there, nor does shortlog's
-// --committer.
-const GIT_SEARCH_SUBS = /^(log|show|diff|diff-tree|diff-index|diff-files|format-patch|whatchanged|rev-list|shortlog)$/;
-const GIT_SEARCH_VALUE = /^(-[SG]|--(grep|author|committer))$/;
+// For the --output scan, per subcommand: options whose next word is always their value (text, never an option of its
+// own), and flags that never take the next word (checked against git: `git <sub> <flag> --bogus` still rejects
+// --bogus, or git rejects the flag itself). Any other option may take the next word. On the log family -e, --format,
+// --sort and --points-at take no next word, nor does shortlog's --committer; -n takes one, except in shortlog.
+const GIT_LOG_FLAGS = "-[pusiEFPmcrtzwbRa]|--(" + [
+  "all|oneline|stat|patch|numstat|shortstat|summary|name-only|name-status|raw|graph|decorate|no-decorate|merges",
+  "no-merges|first-parent|reverse|full-history|regexp-ignore-case|fixed-strings|extended-regexp|perl-regexp",
+  "basic-regexp|all-match|invert-grep|pickaxe-all|pickaxe-regex|branches|tags|remotes|source|date-order|topo-order",
+  "author-date-order|left-right|cherry-pick|boundary|abbrev-commit|no-abbrev-commit|color|no-color|no-patch|quiet",
+  "ignore-all-space|ignore-space-change|word-diff|minimal|full-index|binary|no-renames|find-renames|relative",
+  "simplify-by-decoration|use-mailmap|mailmap|show-signature|parents|children|exit-code|check|compact-summary",
+  "dirstat|histogram|patience|follow|no-walk|cached|staged|stdout|cover-letter|count|objects",
+].join("|") + ")";
+const GIT_GREP_FLAGS = "-[nFiEPGwvlLchHIoqzra]+|--(" + [
+  "fixed-strings|line-number|ignore-case|extended-regexp|perl-regexp|basic-regexp|word-regexp|invert-match",
+  "files-with-matches|files-without-match|count|cached|untracked|no-index|recurse-submodules|all-match|and|or|not",
+  "full-name|break|heading|show-function|function-context|column|only-matching|null|quiet|text",
+].join("|") + ")";
+const GIT_REF_FLAGS = "-[lavrin]|-vv|--(list|all|remotes|verbose|no-color|color|column|no-column|omit-empty|ignore-case|" +
+  "show-current|shell|perl|python|tcl)";
+const GIT_SCAN = [
+  [/^shortlog$/, /^(-[SG]|--(grep|author))$/, new RegExp(`^(${GIT_LOG_FLAGS}|-[nsec]+|--(numbered|email|committer))$`)],
+  [/^(log|show|diff|diff-tree|diff-index|diff-files|format-patch|whatchanged|rev-list)$/, /^(-[SG]|--(grep|author|committer))$/,
+    new RegExp(`^(${GIT_LOG_FLAGS})$`)],
+  [/^grep$/, /^-e$/, new RegExp(`^(${GIT_GREP_FLAGS})$`)],
+  [/^(branch|tag|for-each-ref)$/, /^--format$/, new RegExp(`^(${GIT_REF_FLAGS})$`)],
+];
 // Subcommands that reject --output, checked against git (blame, revert, cherry-pick, bundle, archive and the log and
 // diff families accept it).
 const GIT_NO_OUTPUT = /^(grep|branch|tag|for-each-ref|status|ls-files|ls-tree|cat-file|show-ref|rev-parse|describe|cherry|config|notes|remote|worktree|count-objects|commit|merge|add|checkout|switch|restore|apply|am)$/;

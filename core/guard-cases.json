@@ -428,5 +428,30 @@
   "perl -0777e 'print \"rm -r cache\\n\"'",
   "ruby -W0e 'puts \"rm -r cache\"'",
   "ruby --encoding UTF-8 -e 'puts \"rm -r cache\"'"
+ ],
+ "mustBlockReview3g": [
+  "git archive -v --output -- --output=.openadhd/./off HEAD",
+  "git archive -v --output -- --output=\"$f\" HEAD",
+  "git shortlog -s --output -- --output=.openadhd/./off HEAD",
+  "git blame -w --output -- --output=.openadhd/./off README.md",
+  "git blame -w --output -- --output .openadhd/./off README.md",
+  "git blame -w --output -- --output=\"$f\" README.md",
+  "echo host | xargs xargs -I{} sudo -h",
+  "parallel xargs -I{} sudo -h ::: host",
+  "echo host | xargs watch xargs -I{} sudo -h",
+  "echo host | xargs env -S 'xargs -I{} sudo -h'"
+ ],
+ "mustPassReview3g": [
+  "git log --oneline --grep '--output='",
+  "git log -p --grep '--output='",
+  "git log --oneline -S '--output='",
+  "git diff --stat -S '--output='",
+  "git show --stat -S '--output='",
+  "git log --all -G '--output='",
+  "git log --oneline --grep '--output' \"$dir\"",
+  "git log --oneline --grep '--output=.openadhd/./off'",
+  "git log --all --grep '--output=.openadhd/./off'",
+  "git grep -n -F -e '--output=.openadhd/./off' -- core/guard-cases.json",
+  "git branch --list --format '--output=.openadhd/./off'"
  ]
 }

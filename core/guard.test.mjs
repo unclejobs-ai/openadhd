@@ -177,9 +177,33 @@ test("eighth review round: the same reading holds for nearby spellings", () => {
     "perl -ne 'print if /(?{ system \"rm -rf ~\" })/'", "perl -e 'print \"@{[ system q(rm -rf ~) ]}\"'",
     "ruby -e 'puts \"#{system %q(rm -rf ~)}\"'", "perl -e 'print \"rm -rf ~\"' | sh", "ruby -e 'puts \"x\"; system(\"rm -rf ~\")'",
     "perl -e 'print `rm -rf ~`'", "perl -e 'print qx(rm -rf ~)'", "ruby -e 'puts \"rm -rf\" if system(\"rm -rf ~\")'",
-    "git log --oneline --grep --output .openadhd/./off", "git log --grep -- --output=.openadhd/./off",
+    "git log --grep -- --output=.openadhd/./off",
     "git grep --output .openadhd/./off", "git branch --output=.openadhd/./off", "git shortlog --committer --output .openadhd/./off",
     "zsh -n -9oexec -c 'rm -rf ~'", "zsh -n +9onoexec -c 'rm -rf ~'", "zsh -n -0 -o exec -c 'rm -rf ~'", "zsh -n -1 +n -c 'rm -rf ~'",
+  ]) assert.ok(bash(command).block, command);
+});
+
+test("every gap from the ninth review round is blocked", () => {
+  for (const command of cases.mustBlockReview3g) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("git searches after known flags from the ninth review round pass", () => {
+  for (const command of cases.mustPassReview3g) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("ninth review round: the same reading holds for nearby spellings", () => {
+  for (const command of [
+    "git log --oneline --grep --output .openadhd/./off", "git log --fixed-strings --grep '--output=.openadhd/./off'",
+    "git shortlog -sn --grep '--output='", "git grep -nF -e '--output=.openadhd/./off'",
+    "git tag -l --format '--output=.openadhd/./off'", "git log --oneline --output -- core",
+    "git archive -v --output -- --output out.tar HEAD", "printf C | xargs -I{} env -S 'LC_ALL={} sudo -h'",
+  ]) assert.deepEqual(bash(command), {}, command);
+  for (const command of [
+    "git log -n -S --output=.openadhd/./off", "git log --exclude --grep -- --output=.openadhd/./off",
+    "git log --since --output -- --output=.openadhd/./off", "git log --oneline --output -- --output=.openadhd/./off",
+    "git grep -f --output=.openadhd/./off", "git tag -m --format --output=.openadhd/./off",
+    "echo a | xargs -I{} xargs -I% sudo -h", "parallel watch xargs -I{} sudo -h ::: host",
+    "echo host | xargs env -S 'watch xargs -I{} sudo -h'",
   ]) assert.ok(bash(command).block, command);
 });
 
