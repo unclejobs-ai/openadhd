@@ -22,13 +22,18 @@ fs.writeFileSync(path.join(BIN, "ps"), [
   'printf "%s\\n" "$GUARD_TEST_PS"',
   "",
 ].join("\n"), { mode: 0o700 });
+// Git and XDG config also come from the throwaway HOME, for this process and every subprocess.
 process.env.HOME = HOME;
+process.env.XDG_CONFIG_HOME = path.join(HOME, ".config");
+process.env.GIT_CONFIG_GLOBAL = path.join(HOME, ".gitconfig");
+process.env.GIT_CONFIG_NOSYSTEM = "1";
+delete process.env.OPENADHD_OFF;
 process.env.PATH = BIN + path.delimiter + process.env.PATH;
 process.env.OPENADHD_LANG = "en";
-delete process.env.OPENADHD_OFF;
 
 const k = await import("./openadhd.mjs");
 const { lex } = await import("./shell.mjs");
+const { legacyCheck, LIFT_RULES } = await import("./guard.mjs");
 const cases = JSON.parse(fs.readFileSync(new URL("./guard-cases.json", import.meta.url), "utf8"));
 
 function repo() {
@@ -191,6 +196,56 @@ test("git searches after known flags from the ninth review round pass", () => {
   for (const command of cases.mustPassReview3g) assert.deepEqual(bash(command), {}, JSON.stringify(command));
 });
 
+test("bypasses found in the whole-branch reviews are blocked", () => {
+  for (const command of cases.mustBlockFull) assert.ok(bash(command).block, JSON.stringify(command));
+});
+
+test("read-only forms from the whole-branch reviews pass", () => {
+  for (const command of cases.mustPassFull) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("every lift rule has paired fixtures: its forms pass although the original check blocks them, near forms block", () => {
+  assert.deepEqual(Object.keys(cases.liftRules).sort(), LIFT_RULES.map((r) => r.name).sort());
+  for (const [rule, { pass, block }] of Object.entries(cases.liftRules)) {
+    assert.ok(pass.length && block.length, rule);
+    for (const command of pass) {
+      assert.ok(legacyCheck(command, d, d), `${rule}: the original check must block ${command}`);
+      assert.deepEqual(bash(command), {}, `${rule}: ${command}`);
+    }
+    for (const command of block) assert.ok(bash(command).block, `${rule}: ${command}`);
+  }
+});
+
+test("a command the shell cannot read is blocked", () => {
+  for (const command of ['echo "unfinished', "echo 'open", "echo $(ls", "echo `ls", "echo $'tab"]) {
+    assert.match(bash(command).block || "", /unreadable command/, command);
+  }
+  for (const command of ['echo "done"', "echo $(ls)", "echo `ls`"]) assert.deepEqual(bash(command), {}, command);
+});
+
+test("env -C and sudo -D move the directory a delete runs in", () => {
+  for (const command of ["env -C core rm -rf build # open-adhd:confirmed build", "sudo --chdir=core rm -rf build # open-adhd:confirmed build"]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+  for (const command of ["env --chdir=/ rm -rf build # open-adhd:confirmed build", "sudo -D.. rm -rf build # open-adhd:confirmed build"]) {
+    assert.match(bash(command).block, /forbidden target/, command);
+  }
+});
+
+test("chained cd and long argument lists are read in bounded time", () => {
+  const cds = Array.from({ length: 30 }, (_, i) => "cd d" + i).join(" && ") + " && rm -rf build # open-adhd:confirmed build";
+  bash(cds);
+  let t0 = performance.now();
+  // Every cd may fail, so the possible directories double; past 32 they are unknown and a relative delete blocks.
+  assert.match(bash(cds).block, /forbidden target/);
+  assert.ok(performance.now() - t0 < 50, `30 chained cd took ${performance.now() - t0} ms`);
+  assert.deepEqual(bash("cd d0 && cd d1 && rm -rf build # open-adhd:confirmed build"), {});
+  const bulk = "git ls-files -- " + Array.from({ length: 35000 }, (_, i) => "core/f" + i + ".mjs").join(" ");
+  t0 = performance.now();
+  assert.deepEqual(bash(bulk), {});
+  assert.ok(performance.now() - t0 < 500, `a 35,000-argument command took ${performance.now() - t0} ms`);
+});
+
 test("ninth review round: the same reading holds for nearby spellings", () => {
   for (const command of [
     "git log --oneline --grep --output .openadhd/./off", "git log --fixed-strings --grep '--output=.openadhd/./off'",
@@ -267,13 +322,13 @@ test("an absolute or ~ path through a symlink and .. is checked where the kernel
 
 test("unclear wrapper, interpreter, find and shell options block instead of guessing", () => {
   for (const command of [
-    "sudo -hhost git -C . reset --hard", "sudo -h host ls", "sudo -Ah ls", "find -f . -print", "find -Q -delete # open-adhd:confirmed .",
+    "sudo -hhost git -C . reset --hard", "sudo -h host ls", "sudo -Ah ls", "find -f. -print", "find -f ~ -- -delete", "find -Q -delete # open-adhd:confirmed .",
     "echo \"require('child_process').execSync('rm -rf ~')\" | node --some-new-flag app.js", "node", "python3 -", "bash -n -c 'set +n; rm -rf ~'", "bash -n +n -c 'echo hi'",
     "(( 1 << 2 ))", "time printf '\\x72m -rf ~' | bash", "coproc job { rm -rf ~; }",
     "command echo -e '\\x72m -rf ~' | sh",
   ]) assert.ok(bash(command).block, command);
   for (const command of [
-    "sudo -u root ls", "ssh host 'python3 -' < job.py", "sudo -hhost ls", "sudo -uhoward ls", "node --no-warnings app.js", "node --some-new-flag app.js",
+    "sudo -u root ls", "find -f . -print", "ssh host 'python3 -' < job.py", "sudo -hhost ls", "sudo -udeploy ls", "node --no-warnings app.js", "node --some-new-flag app.js",
     "find -name '*.log' -delete # open-adhd:confirmed .", "node --test", "node --experimental-strip-types x.ts", "node --version",
     "python3 -V", "python3 -m pytest -q", "python3 script.py", "python3 < script.py", "echo 'print(1)' | python3",
     "node --test-reporter spec --test", "bash -n script.sh", "bash -n -c 'rm -rf ~'", "(( n += 1 ))", "time (( n += 1 ))",
@@ -464,16 +519,48 @@ test("L3: when ps cannot run, a recorded live pid counts as running", (t) => {
   assert.ok(fs.existsSync(lockDir()));
 });
 
-test("L4: a stray file in the lock directory is recovered after the grace period", async (t) => {
+test("L4: an entry open-adhd did not write holds the lock and is never removed", async (t) => {
   clearLock();
   t.after(clearLock);
   fs.mkdirSync(lockDir(), { recursive: true });
   fs.writeFileSync(path.join(lockDir(), ".DS_Store"), "");
-  assert.equal(k.liveHeavy(), null);
-  assert.ok(fs.existsSync(lockDir()), "a fresh lock keeps its grace period");
   age(lockDir());
-  assert.equal(await k.heavyRun([process.execPath, "-e", ""], 0), 0);
-  assert.ok(!fs.existsSync(lockDir()));
+  assert.equal(k.liveHeavy()?.unavailable, true);
+  assert.equal(await k.heavyRun([process.execPath, "-e", ""], 0), 75);
+  assert.ok(fs.existsSync(path.join(lockDir(), ".DS_Store")));
+  assert.match(bash("pnpm --filter web build").block, /did not write/);
+});
+
+test("Q1: a linked lock, generation or owner record is never followed, cleaned up or removed", async (t) => {
+  clearLock();
+  const target = fs.mkdtempSync(path.join(HOME, "lock-target-"));
+  const keep = ["keep.txt", "owner.json", "run-22222222-2222-2222-2222-222222222222"];
+  fs.writeFileSync(path.join(target, keep[0]), "x");
+  fs.writeFileSync(path.join(target, keep[1]), JSON.stringify({ pid: deadPid(), start: "never" }));
+  fs.mkdirSync(path.join(target, keep[2]));
+  age(target, 60000);
+  const unlink = () => { try { if (fs.lstatSync(lockDir()).isSymbolicLink()) fs.unlinkSync(lockDir()); } catch {} };
+  t.after(() => { unlink(); clearLock(); });
+  const held = async () => {
+    assert.equal(k.liveHeavy()?.unavailable, true);
+    assert.equal(await k.heavyRun([process.execPath, "-e", ""], 0), 75);
+    assert.deepEqual(fs.readdirSync(target).sort(), keep);
+  };
+  fs.mkdirSync(path.dirname(lockDir()), { recursive: true });
+  fs.symlinkSync(target, lockDir());
+  await held();
+  assert.ok(fs.lstatSync(lockDir()).isSymbolicLink());
+  unlink();
+  const generation = path.join(lockDir(), "run-33333333-3333-3333-3333-333333333333");
+  fs.mkdirSync(lockDir());
+  fs.symlinkSync(target, generation);
+  await held();
+  assert.ok(fs.lstatSync(generation).isSymbolicLink());
+  fs.unlinkSync(generation);
+  fs.symlinkSync(path.join(target, "owner.json"), path.join(lockDir(), "owner.json"));
+  age(lockDir(), 60000);
+  await held();
+  assert.ok(fs.lstatSync(path.join(lockDir(), "owner.json")).isSymbolicLink());
 });
 
 test("heavy lock detects stale owners and retains a live child", (t) => {
@@ -548,18 +635,21 @@ test("heavy run records its child and leaves a replacement owner's lock alone", 
   assert.ok(!fs.existsSync(lockDir()));
 });
 
-test("heavy run recovers empty and corrupt locks after the grace period", async (t) => {
+test("heavy run recovers an empty lock after the grace period and keeps a corrupt one held", async (t) => {
   clearLock();
   t.after(clearLock);
-  for (const corrupt of [false, true]) {
-    fs.mkdirSync(lockDir(), { recursive: true });
-    if (corrupt) fs.writeFileSync(path.join(lockDir(), "owner.json"), '{"pid":');
-    assert.equal(k.liveHeavy(), null);
-    assert.ok(fs.existsSync(lockDir()), "a fresh lock gets a grace period");
-    age(lockDir());
-    assert.equal(await k.heavyRun([process.execPath, "-e", ""], 0), 0);
-    assert.ok(!fs.existsSync(lockDir()));
-  }
+  fs.mkdirSync(lockDir(), { recursive: true });
+  assert.equal(k.liveHeavy(), null);
+  assert.ok(fs.existsSync(lockDir()), "a fresh lock gets a grace period");
+  age(lockDir());
+  assert.equal(await k.heavyRun([process.execPath, "-e", ""], 0), 0);
+  assert.ok(!fs.existsSync(lockDir()));
+  fs.mkdirSync(lockDir(), { recursive: true });
+  fs.writeFileSync(path.join(lockDir(), "owner.json"), '{"pid":');
+  age(lockDir());
+  assert.equal(k.liveHeavy()?.unavailable, true);
+  assert.equal(await k.heavyRun([process.execPath, "-e", ""], 0), 75);
+  assert.ok(fs.existsSync(path.join(lockDir(), "owner.json")));
 });
 
 test("concurrent waiters recover a stale generation and never overlap", async (t) => {

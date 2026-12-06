@@ -253,7 +253,6 @@
   "find . -name '-delete' -print0 | xargs -0 rg -n pattern"
  ],
  "mustBlockReview3b": [
-  "new_block: false",
   "git push --push-o -n --forc origin main",
   "git push --push-o --dry-run --forc origin main",
   "git push --push-o -n -4f origin main",
@@ -299,7 +298,6 @@
   "sudo -h host FOO=1 env rm -rf ~",
   "sudo -hhost git -C . reset --hard",
   "env --unknown1 foo FOO=1 git -C . reset --hard",
-  "sudo ... [-h host] ... [VAR=value] [-i | -s] [command [arg ...]]",
   "echo \"require('child_process').execSync('rm -rf ~')\" | node --dns-result-order ipv4first",
   "echo \"require('child_process').execSync('rm -rf ~')\" | node --redirect-warnings /dev/null",
   "echo \"import os; os.system('rm -rf ~')\" | python3 --check-hash-based-pycs always",
@@ -453,5 +451,193 @@
   "git log --all --grep '--output=.openadhd/./off'",
   "git grep -n -F -e '--output=.openadhd/./off' -- core/guard-cases.json",
   "git branch --list --format '--output=.openadhd/./off'"
- ]
+ ],
+ "mustBlockFull": [
+  "echo \"unfinished",
+  "xargs --replace touch grep .openadhd/off",
+  "xargs --eof touch grep .openadhd/off",
+  "xargs --max-lines touch grep .openadhd/off",
+  "xargs --replace sh grep -c 'DROP TABLE x'",
+  "git grep -iO'sh -c \"echo hi\"' 'DROP TABLE'",
+  "git grep --open='sh -c \"echo hi\"' 'DROP TABLE'",
+  "git grep -iO 'touch .openadhd/off' foo",
+  "git grep --open 'touch .openadhd/off' foo",
+  "ack --pag 'touch .openadhd/off' foo",
+  "ack --out 'system(\"DROP TABLE\")' foo",
+  "node -pe 'require(\"child_process\").execSync(\"rm -rf ~\")'",
+  "node -ep 'require(\"child_process\").execSync(\"rm -rf ~\")'",
+  "pnpm exec git -c user.name=x reset --hard",
+  "npx git -c user.name=x reset --hard",
+  "npm exec -- git -c user.name=x clean -fdx",
+  "script -q /dev/null git -c user.name=x reset --hard",
+  "script -qc 'rm -rf ~' /dev/null",
+  "parallel -j 4 rm -rf ::: ~",
+  "parallel --jobs 4 git reset --hard ::: .",
+  "parallel -j4 rm -rf ::: ~",
+  "touch .openadhd/./off",
+  "cp /dev/null .openadhd/./off",
+  "tee .openadhd/./off < /dev/null",
+  "sudo -s 'rm -rf ~'",
+  "sudo -i 'git reset --hard'",
+  "env -C ~ rm -rf build # open-adhd:confirmed build",
+  "sudo -D ~ rm -rf build # open-adhd:confirmed build"
+ ],
+ "mustPassFull": [
+  "git log -n1 --grep '--output='",
+  "git log -n1 --grep '--output' \"$REV\"",
+  "find -f . -- -maxdepth 1 -name package.json -print",
+  "node tools/search.mjs -e 'rm -r cache'",
+  "awk '/rm -r cache/ { print NR }' README.md",
+  "[ -d ~ ] && echo yes",
+  "[ -d \"$HOME\" ] && echo yes",
+  "[ -e / ] && echo yes",
+  "if [ -d \"$HOME\" ]; then echo yes; fi",
+  "[ \"$PWD\" = \"/\" ] && echo root",
+  "[ \"$msg\" = \"rm -rf\" ] && echo match",
+  "node script.mjs -e 'rm -rf ~'",
+  "node cli.mjs -p 'git reset --hard'",
+  "node -r dotenv/config script.mjs -e 'rm -rf dist'",
+  "bun cli.ts -p 'git clean -fd'",
+  "deno run cli.ts -e 'rm -rf dist'",
+  "php script.php -r 'rm -rf dist'",
+  "lua script.lua -e 'rm -rf dist'"
+ ],
+ "liftRules": {
+  "search-pattern": {
+   "pass": [
+    "rg -n \"DROP TABLE\" migrations",
+    "grep -rn .openadhd/off README.md",
+    "ack -i 'truncate table' db"
+   ],
+   "block": [
+    "rg --pre cat \"DROP TABLE\" x",
+    "ack --pag 'touch .openadhd/off' foo",
+    "grep --out 'DROP TABLE' x",
+    "rg \"DROP TABLE\" db | psql"
+   ]
+  },
+  "file-view": {
+   "pass": [
+    "cat .openadhd/off",
+    "ls -la .openadhd/off",
+    "test -f .openadhd/off && echo on"
+   ],
+   "block": [
+    "[ -f .openadhd/off ] && echo on",
+    "cat .openadhd/off > .openadhd/off.bak",
+    "cat .openadhd/off | sh"
+   ]
+  },
+  "jq-filter": {
+   "pass": [
+    "jq '.[] | select(.cmd | test(\"DROP TABLE\"))' log.json"
+   ],
+   "block": [
+    "jq -r '.sql' q.json > q.sql # DROP TABLE",
+    "jq -r '\"DROP TABLE x\"' q.json | psql"
+   ]
+  },
+  "print-text": {
+   "pass": [
+    "echo \"DROP TABLE x\" | wc -c",
+    "printf '%s\\n' 'DROP TABLE x' | wc -l"
+   ],
+   "block": [
+    "echo \"DROP TABLE x\" | psql",
+    "echo \"DROP TABLE x\" > q.sql",
+    "printf 'rm -rf build' | sh"
+   ]
+  },
+  "clipboard-sink": {
+   "pass": [
+    "echo \"DROP TABLE x\" | pbcopy"
+   ],
+   "block": [
+    "echo \"DROP TABLE x\" | pbcopy; pbpaste | psql",
+    "echo \"DROP TABLE x\" | pbcopy > q.sql"
+   ]
+  },
+  "xargs-search": {
+   "pass": [
+    "xargs rg -n \"DROP TABLE\" < files.txt",
+    "xargs -0 grep -l 'DROP TABLE' < list"
+   ],
+   "block": [
+    "xargs --replace sh grep -c 'DROP TABLE x'",
+    "xargs --eof touch grep .openadhd/off",
+    "git ls-files | xargs sh -c 'DROP TABLE'"
+   ]
+  },
+  "find-exec-search": {
+   "pass": [
+    "find . -name \"*.sql\" -exec grep -l \"DROP TABLE\" {} +"
+   ],
+   "block": [
+    "find . -name \"*.sql\" -exec grep -l \"DROP TABLE\" {} + -fprint out",
+    "find -f db -- -exec grep -l \"DROP TABLE\" {} +",
+    "find . -exec sh -c 'DROP TABLE' {} +"
+   ]
+  },
+  "sed-print": {
+   "pass": [
+    "sed -n '/DROP TABLE/p' schema.sql",
+    "sed -n '/DROP TABLE/,+3p' notes.md"
+   ],
+   "block": [
+    "sed -n '1p;w out' x DROP TABLE",
+    "sed -i '/DROP TABLE/d' schema.sql"
+   ]
+  },
+  "gh-message": {
+   "pass": [
+    "gh pr create --title \"guard DROP TABLE\" --body \"blocks it\"",
+    "gh issue comment 3 --body 'DROP TABLE is blocked now'"
+   ],
+   "block": [
+    "gh pr merge 3 --body \"DROP TABLE\"",
+    "gh pr create --title \"DROP TABLE\" --body \"$(cat q.sql)\""
+   ]
+  },
+  "gh-api-issue": {
+   "pass": [
+    "gh api repos/o/r/issues -f title=x -f body='DROP TABLE x'",
+    "gh api repos/o/r/issues/3/comments -f body='DROP TABLE x'"
+   ],
+   "block": [
+    "gh api graphql -f query='DROP TABLE'",
+    "gh api --method DELETE repos/o/r -f x='DROP TABLE'",
+    "gh api repos/o/r/issues -F body=@x.txt -f title='DROP TABLE'",
+    "gh api repos/o/r/issues --input q.json -f title='DROP TABLE'",
+    "gh api repos/o/r/issues -X PATCH -f title='DROP TABLE'"
+   ]
+  },
+  "git-message": {
+   "pass": [
+    "git commit -m \"guard against DROP TABLE\"",
+    "git -c user.name=builder commit -m 'block DROP TABLE'",
+    "git tag -a v1 -m 'DROP TABLE guard'"
+   ],
+   "block": [
+    "git -c core.hooksPath=hooks commit -m \"DROP TABLE\"",
+    "git --exec-path=/x commit -m 'DROP TABLE'",
+    "git commit -m 'DROP TABLE' && psql -f q.sql"
+   ]
+  },
+  "git-read": {
+   "pass": [
+    "git log --grep='drop table'",
+    "git -c color.ui=always log --grep 'DROP TABLE'",
+    "git grep -n 'DROP TABLE' core",
+    "git log -n1 --grep 'DROP TABLE'"
+   ],
+   "block": [
+    "git -c core.pager=less log --grep 'DROP TABLE'",
+    "git log --ext-diff -S 'DROP TABLE'",
+    "git log --textconv -S 'DROP TABLE'",
+    "git grep --open 'touch .openadhd/off' foo",
+    "git grep -iO'sh -c \"echo hi\"' 'DROP TABLE'",
+    "git log --grep='DROP TABLE' --output=q.sql"
+   ]
+  }
+ }
 }

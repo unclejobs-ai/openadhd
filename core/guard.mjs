@@ -30,11 +30,12 @@ export function legacyCheck(cmd, cwd, root) {
 // ---------- allowlist: prose positions of plainly understood commands ----------
 
 const SEARCH = new Set(["grep", "egrep", "fgrep", "rg", "ag", "ack"]);
-const VIEW = new Set(["cat", "head", "tail", "wc", "ls", "stat", "file", "test", "["]);
+const VIEW = new Set(["cat", "head", "tail", "wc", "ls", "stat", "file", "test"]);
 // Commands prose may be piped into: they only print or copy text, and each one has its own allowlist rule.
 const SINK = new Set(["wc", "pbcopy", "head", "tail", "grep", "egrep", "fgrep", "rg", "cat", "jq"]);
 const XARGS_SHORT = "IJLnPsEdaRS";
-const XARGS_LONG = ["max-args", "max-lines", "max-procs", "delimiter", "arg-file", "max-chars", "process-slot-var", "eof", "replace"];
+// Long options that take the next word. --replace, --eof and --max-lines take only an attached =value.
+const XARGS_LONG = ["max-args", "max-procs", "delimiter", "arg-file", "max-chars", "process-slot-var"];
 const GIT_VALUE = /^(-C|-c|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env)$/;
 
 const isOpt = (v) => v.startsWith("-") && v !== "-";
@@ -76,6 +77,26 @@ function skipOptions(words, k, short = "", long = [], alts = null) {
   }
   return k;
 }
+/**
+ * The shell command a wrapper's own option names (`script -c`, `npx --call`), searched only in its leading options
+ * (from k up to `--` or the first operand): short letters in `call`, long names in `callLong`. undefined when none.
+ */
+function wrapperCall(words, k, short, long, call, callLong) {
+  for (; k < words.length; k++) {
+    const v = words[k].value;
+    if (v === "--" || !isOpt(v)) return undefined;
+    if (v.startsWith("--")) {
+      const opt = v.slice(2).split("=")[0];
+      if (callLong.includes(opt)) return v.includes("=") ? v.slice(v.indexOf("=") + 1) : words[k + 1]?.value || "";
+      if (!v.includes("=") && long.includes(opt)) k++;
+      continue;
+    }
+    const sv = shortValue(v, short + call);
+    if (sv && call.includes(sv.ch)) return sv.rest || words[k + 1]?.value || "";
+    if (sv && !sv.rest) k++;
+  }
+  return undefined;
+}
 /** Index of the first word after the options of `xargs` (the command it runs). */
 const xargsCommand = (words, i) => skipOptions(words, i, XARGS_SHORT, XARGS_LONG);
 /**
@@ -110,20 +131,23 @@ const valueAfter = (words, from, re) => range(from, words.length).filter((k) => 
 // find primaries that take one value (two for -fprintf); a value is never read as an action.
 const FIND_ONE = /^-(name|iname|path|ipath|wholename|iwholename|regex|iregex|lname|ilname|type|xtype|user|group|uid|gid|perm|size|[acmB](time|min)|newer|anewer|cnewer|Bnewer|newer[aBcmt][aBcmt]t?|maxdepth|mindepth|links|inum|samefile|fstype|used|context|flags|printf|fprint|fprint0|fls|regextype|files0-from)$/;
 /**
- * Where the start paths of `find` begin, after its leading options (and `--`). Returns { at, startFlag }: startFlag
- * is true when BSD `-f <path>` (also attached, `-f~`, or bundled, `-Lf~`) names a start path; the guard does not read those.
+ * Where the start paths of `find` begin, after its leading options (and `--`). Returns { at, paths, attached }:
+ * paths are the word indexes of start paths named by BSD `-f <path>` (also bundled, `-Lf <path>`); attached is true
+ * when a path is written in the option word itself (`-f~`, `-Lf~`), which the guard does not read.
  */
 function findStart(values, i) {
-  let startFlag = false;
+  const paths = [];
+  let attached = false;
   while (i < values.length) {
     const v = values[i];
     if (v === "--") { i++; break; }
-    if (/^-[HLPEXsxd]*f/.test(v)) { startFlag = true; i += v.endsWith("f") ? 2 : 1; continue; }
+    if (/^-[HLPEXsxd]*f$/.test(v)) { paths.push(i + 1); i += 2; continue; }
+    if (/^-[HLPEXsxd]*f/.test(v)) { attached = true; i++; continue; }
     if (/^-[HLPEXsxd]+$/.test(v) || /^-O\d*$/.test(v)) { i++; continue; }
     if (v === "-D") { i += 2; continue; }
     break;
   }
-  return { at: i, startFlag };
+  return { at: i, paths, attached };
 }
 // find primaries and operators that take no value.
 const FIND_PRIMARY = /^(-(delete|print|print0|prune|quit|ls|exec|execdir|ok|okdir|empty|depth|d|not|o|a|or|and|true|false|xdev|x|mount|follow|nouser|nogroup|readable|writable|executable|noleaf|daystart|ignore_readdir_race|noignore_readdir_race|maxdepth|mindepth)|\(|!)$/;
@@ -149,54 +173,121 @@ function findExpression(values, i) {
   return out;
 }
 
-/** Word indexes of a command that are prose (never run), or null when the command has no allowlist rule. */
-function proseWords(cmds, idx) {
-  const c = cmds[idx];
+// git -c keys that only change how output looks or who is named; any other override may point git at a program.
+const GIT_SAFE_CONFIG = /^(color\.[\w.-]+|core\.quotepath|user\.(name|email))$/i;
+/**
+ * True when a git invocation can start another program: a -c / --config-env override outside GIT_SAFE_CONFIG,
+ * --exec-path, or an external diff or text conversion (--ext-diff, --textconv, also abbreviated).
+ */
+function gitHelper(w, s) {
+  for (let k = 1; k < s; k++) {
+    const v = w[k].value;
+    if (/^--exec-path/.test(v)) return true;
+    const kv = v === "-c" ? w[k + 1]?.value : /^--config-env(=|$)/.test(v) ? (v.includes("=") ? v.slice(13) : w[k + 1]?.value) : /^-c./.test(v) ? v.slice(2) : null;
+    if (kv !== null && !GIT_SAFE_CONFIG.test(String(kv).split("=")[0])) return true;
+  }
+  return w.slice(s + 1).some((x) => longOption(x.value, "ext-diff", 3) || longOption(x.value, "textconv", 5));
+}
+/** git grep -O / --open-files-in-pager (also abbreviated, or in a bundle such as `-iO`): grep runs a pager program. */
+const pagerOpen = (values) => values.some((v) => longOption(v, "open-files-in-pager", 1) || shortValue(v, "OefABCm")?.ch === "O");
+// gh api: only an issue or a comment on one, created by the default POST with literal title/body fields.
+const GH_API_ENDPOINT = /^\/?repos\/[\w.-]+\/[\w.-]+\/issues(\/\d+\/comments)?$/;
+const GH_API_FIELD = /^(title|body)=(?!@)/;
+
+/**
+ * The reviewed lift rules. A lift is granted to a rule family, not to a list of exact inputs: each rule names the
+ * commands it covers and returns the indexes of the words that are prose (never run), or null when this invocation
+ * is outside the rule. Every rule has paired pass/block fixtures in guard-cases.json (liftRules).
+ */
+export const LIFT_RULES = [
+  { name: "search-pattern", commands: SEARCH, prose: (w) => range(1, w.length) },
+  { name: "file-view", commands: VIEW, prose: (w) => range(1, w.length) },
+  { name: "jq-filter", commands: new Set(["jq"]), prose: (w) => range(1, w.length) },
+  { name: "print-text", commands: new Set(["echo", "printf"]), prose: (w) => range(1, w.length) },
+  { name: "clipboard-sink", commands: new Set(["pbcopy"]), prose: () => [] },
+  {
+    name: "xargs-search", commands: new Set(["xargs"]),
+    prose: (w) => { const k = xargsCommand(w, 1); return w[k] && (SEARCH.has(w[k].value) || VIEW.has(w[k].value)) ? range(k + 1, w.length) : null; },
+  },
+  {
+    name: "find-exec-search", commands: new Set(["find"]),
+    prose: (w) => {
+      const values = w.map((x) => x.value);
+      const start = findStart(values, 1);
+      const ex = findExpression(values, start.at);
+      if (start.paths.length || start.attached || ex.del || ex.writes || !ex.execs.length || ex.execs.some((e) => !SEARCH.has(values[e.from]))) return null;
+      return ex.execs.flatMap((e) => range(e.from + 1, e.to));
+    },
+  },
+  {
+    name: "sed-print", commands: new Set(["sed"]),
+    prose: (w) => {
+      const args = w.slice(1).map((x) => x.value);
+      const script = args.filter((v) => !isOpt(v));
+      return args.includes("-n") && args.every((v) => !isOpt(v) || v === "-n") && script.length >= 1
+        && /^(\/[^/\\;]*\/|\d+)(,(\/[^/\\;]*\/|\+?\d+|\$))?p$/.test(script[0]) ? [1 + args.indexOf(script[0])] : null;
+    },
+  },
+  {
+    name: "gh-message", commands: new Set(["gh"]),
+    prose: (w) => {
+      const sub = w[1]?.value;
+      if (!(/^(pr|issue)$/.test(sub) && /^(create|comment|edit)$/.test(w[2]?.value)) && !(sub === "release" && /^(create|edit)$/.test(w[2]?.value))) return null;
+      return [...valueAfter(w, 2, /^(--title|-t|--body|-b|--notes)$/), ...range(2, w.length).filter((k) => /^--(title|body|notes)=/.test(w[k].value))];
+    },
+  },
+  {
+    name: "gh-api-issue", commands: new Set(["gh"]),
+    prose: (w) => {
+      if (w[1]?.value !== "api" || !GH_API_ENDPOINT.test(w[2]?.value || "")) return null;
+      const out = [];
+      for (let k = 3; k < w.length; k++) {
+        const v = w[k].value;
+        if ((v === "-f" || v === "--raw-field") && GH_API_FIELD.test(w[k + 1]?.value || "")) out.push(++k);
+        else if (/^--raw-field=/.test(v) && GH_API_FIELD.test(v.slice(12))) out.push(k);
+        else return null;
+      }
+      return out.length ? out : null;
+    },
+  },
+  {
+    name: "git-message", commands: new Set(["git"]),
+    prose: (w) => {
+      const s = gitSubcommand(w);
+      const sub = w[s]?.value;
+      if (gitHelper(w, s)) return null;
+      const message = () => [
+        ...valueAfter(w, s + 1, /^(-[a-zA-Z]*m|--message)$/),
+        ...range(s + 1, w.length).filter((k) => /^(-m.|--message=)/.test(w[k].value)),
+      ];
+      if (sub === "commit" || sub === "tag") return message();
+      if (sub === "notes" && /^(add|append)$/.test(w[s + 1]?.value)) return message();
+      if (sub === "stash" && /^(push|save)$/.test(w[s + 1]?.value)) return w[s + 1].value === "save" ? range(s + 2, w.length).filter((k) => !isOpt(w[k].value)) : message();
+      return null;
+    },
+  },
+  {
+    name: "git-read", commands: new Set(["git"]),
+    prose: (w) => {
+      const s = gitSubcommand(w);
+      const sub = w[s]?.value;
+      if (!/^(log|show|shortlog|diff|blame|status|grep)$/.test(sub) || gitHelper(w, s)) return null;
+      if (sub === "grep" && pagerOpen(before(w.slice(s + 1)).map((x) => x.value))) return null;
+      return [
+        ...range(s + 1, w.length).filter((k) => !isOpt(w[k].value) || /^(--grep=|--author=|--committer=|-S.|-G.)/.test(w[k].value)),
+        ...valueAfter(w, s + 1, /^(-S|-G|-e|--grep|--author|--committer)$/),
+      ];
+    },
+  },
+];
+
+/** Word indexes of a command that are prose (never run), or null when no lift rule covers the invocation. */
+function proseWords(c) {
   const w = c.words;
-  const name = w[0].value;
-  const all = range(1, w.length);
-  if (SEARCH.has(name) || VIEW.has(name) || name === "jq" || name === "echo" || name === "printf") return all;
-  if (name === "pbcopy") return [];
-  if (name === "xargs") {
-    const k = xargsCommand(w, 1);
-    return w[k] && (SEARCH.has(w[k].value) || VIEW.has(w[k].value)) ? range(k + 1, w.length) : null;
-  }
-  if (name === "find") {
-    const values = w.map((x) => x.value);
-    const start = findStart(values, 1);
-    const ex = findExpression(values, start.at);
-    if (start.startFlag || ex.del || ex.writes || !ex.execs.length || ex.execs.some((e) => !SEARCH.has(values[e.from]))) return null;
-    return ex.execs.flatMap((e) => range(e.from + 1, e.to));
-  }
-  if (name === "sed") {
-    const args = w.slice(1).map((x) => x.value);
-    const script = args.filter((v) => !isOpt(v));
-    return args.includes("-n") && args.every((v) => !isOpt(v) || v === "-n") && script.length >= 1
-      && /^(\/[^/\\;]*\/|\d+)(,(\/[^/\\;]*\/|\+?\d+|\$))?p$/.test(script[0]) ? [1 + args.indexOf(script[0])] : null;
-  }
-  if (name === "gh") {
-    const sub = w[1]?.value;
-    if ((/^(pr|issue)$/.test(sub) && /^(create|comment|edit)$/.test(w[2]?.value)) || (sub === "release" && /^(create|edit)$/.test(w[2]?.value))) return [...valueAfter(w, 2, /^(--title|-t|--body|-b|--notes)$/), ...range(2, w.length).filter((k) => /^--(title|body|notes)=/.test(w[k].value))];
-    if (sub === "api") return [...valueAfter(w, 2, /^(-f|-F|--field|--raw-field)$/), ...range(2, w.length).filter((k) => /^--(field|raw-field)=/.test(w[k].value))];
-    return null;
-  }
-  if (name !== "git") return null;
-  const s = gitSubcommand(w);
-  const sub = w[s]?.value;
-  const rest = range(s + 1, w.length);
-  const message = () => [
-    ...valueAfter(w, s + 1, /^(-[a-zA-Z]*m|--message)$/),
-    ...rest.filter((k) => /^(-m.|--message=)/.test(w[k].value)),
-  ];
-  if (sub === "commit" || sub === "tag") return message();
-  if (sub === "notes" && /^(add|append)$/.test(w[s + 1]?.value)) return message();
-  if (sub === "stash" && /^(push|save)$/.test(w[s + 1]?.value)) return sub === "stash" && w[s + 1].value === "save" ? range(s + 2, w.length).filter((k) => !isOpt(w[k].value)) : message();
-  if (/^(log|show|shortlog|diff|blame|status|grep)$/.test(sub)) {
-    if (sub === "grep" && w.some((x) => /^(-O|--open-files-in-pager)/.test(x.value))) return null;
-    return [
-      ...rest.filter((k) => !isOpt(w[k].value) || /^(--grep=|--author=|--committer=|-S.|-G.)/.test(w[k].value)),
-      ...valueAfter(w, s + 1, /^(-S|-G|-e|--grep|--author|--committer)$/),
-    ];
+  for (const rule of LIFT_RULES) {
+    if (!rule.commands.has(w[0].value)) continue;
+    const prose = rule.prose(w);
+    if (prose) return prose;
   }
   return null;
 }
@@ -204,7 +295,8 @@ function proseWords(cmds, idx) {
 /** True when v is the long option `full`, or (min letters or more) an abbreviation of it as git accepts. */
 const longOption = (v, full, min = full.length) => { const m = /^--([a-z][a-z0-9-]*)(=|$)/.exec(v); return !!m && m[1].length >= min && full.startsWith(m[1]); };
 /** Output that could create or overwrite a file, or run another program: an output option, or a redirect to a file. */
-const writesOrRuns = (c) => c.words.some((w, k) => k > 0 && (/^--(output|pre|pager|hostname-bin)(=|$)/.test(w.value) || (c.words[0].value === "git" && longOption(w.value, "output", 3))
+// Long options are also matched by prefix (git, getopt_long and Getopt::Long accept `--out`, `--pag`).
+const writesOrRuns = (c) => c.words.some((w, k) => k > 0 && (["output", "pre", "pager", "hostname-bin"].some((o) => longOption(w.value, o, 3))
     || (/^-[a-zA-Z0-9]*o/.test(w.value) && !SEARCH.has(c.words[0].value))))
   || c.redirs.some((r) => r.target && /[>]/.test(r.op) && r.target.value !== "/dev/null")
   || c.redirs.some((r) => r.op === "<>");
@@ -215,10 +307,9 @@ const writesOrRuns = (c) => c.words.some((w, k) => k > 0 && (/^--(output|pre|pag
  * original check passes once prose words are replaced, comments other than the marker are dropped, and each marker
  * is read with its own command only.
  */
-export function allowlisted(cmd, cwd, root) {
-  const lx = lex(cmd);
+export function allowlisted(cmd, cwd, root, lx = lex(cmd)) {
   if (lx.unknown || !lx.cmds.length) return false;
-  const rules = lx.cmds.map((c, idx) => (c.words.length ? proseWords(lx.cmds, idx) : null));
+  const rules = lx.cmds.map((c) => (c.words.length ? proseWords(c) : null));
   for (const [idx, c] of lx.cmds.entries()) {
     if (c.header || c.assigns.length || c.docs.length || c.strings.length || c.subs.length || c.late || !c.words.length) return false;
     const w0 = c.words[0];
@@ -325,19 +416,37 @@ function moveTo(w, cwd) {
   return cwd === null ? null : readings(cwd, v);
 }
 
+/**
+ * Directories a command may run in, without repeats. null (unknown, which fails closed) when one is unknown or when
+ * more than 32 are possible: every cd doubles them, as each one may fail.
+ */
+function dirSet(dirs) {
+  if (!dirs || dirs.includes(null)) return null;
+  const out = [...new Set(dirs)];
+  return out.length > 32 ? null : out;
+}
+/** The directories after a cd / chdir to w from each of dirs (only the new ones; a cd may also fail), or null. */
+const movedFrom = (dirs, w) => dirSet(dirs && dirs.flatMap((d) => moveTo(w, d) || [null]));
+
 /** The words after the leaders the lexer also knows (`time [-p|--]`, `!`, `command`, `builtin`, `nohup`). */
 const stripLeaders = (words) => words.slice(afterLeaders(words));
 const COMPOUND = new Set(["{", "(", "((", "if", "while", "until", "for", "select", "case", "[["]);
 
+// GNU parallel options that take the next word (short letters also take an attached value, as in `-j4`).
+const PARALLEL_SHORT = "jPNnSICadE";
+const PARALLEL_LONG = ["jobs", "max-procs", "max-args", "max-replace-args", "sshlogin", "sshloginfile", "slf", "colsep", "tagstring", "arg-file",
+  "delimiter", "results", "res", "joblog", "workdir", "wd", "timeout", "delay", "retries", "tmpdir", "env", "memfree", "load", "halt",
+  "basefile", "bf", "return", "transferfile", "tf", "block", "block-size", "recstart", "recend", "nice", "limit", "termseq", "seqreplace"];
 const SUDO_LONG = ["user", "group", "close-from", "chdir", "host", "prompt", "chroot", "role", "type", "command-timeout", "other-user"];
 
 class Detector {
   constructor(cwd, root) { this.cwd0 = cwd; this.root = root; this._base = undefined; this.alts = 0; }
   get base() { if (this._base === undefined) this._base = this.root || gitRoot(this.cwd0) || this.cwd0; return this._base; }
 
-  walk(text, env, depth = 0) {
+  walk(text, env, depth = 0, lx = lex(text, env.nested)) {
     if (depth > 6) hit("unknown", "nested shell");
-    const lx = lex(text, env.nested);
+    // Text the shell cannot read (a quote or substitution that never closes) is refused, not guessed.
+    if (lx.incomplete) hit("unknown", "unreadable command (a quote or substitution is not closed)");
     for (const c of lx.cmds) {
       // In plainly read input, a command word with a leading "-" or a trailing ":" is pasted text, not a program.
       const w0 = c.words[0];
@@ -418,10 +527,20 @@ class Detector {
       switch (name) {
         case "sudo": {
           // -h<host> names a host; a bare -h is help, or takes the host from the next word: the guard does not guess.
+          // -s / -i hand the operands to a shell as one command line; -D runs it in another directory.
+          let shell = false;
           for (let k = i + 1; k < words.length && isOpt(words[k].value) && words[k].value !== "--"; k++) {
             const v = words[k].value;
-            if (v.startsWith("--")) { if (!v.includes("=") && SUDO_LONG.includes(v.slice(2))) k++; continue; }
+            if (v.startsWith("--")) {
+              const opt = v.slice(2).split("=")[0];
+              if (opt === "shell" || opt === "login") shell = true;
+              if (opt === "chdir") env = this.chdir(env, v.includes("=") ? { ...words[k], value: v.slice(8) } : words[k + 1]);
+              if (!v.includes("=") && SUDO_LONG.includes(opt)) k++;
+              continue;
+            }
             const sv = shortValue(v, "ugCDprtTURh");
+            if (/[si]/.test(v.slice(1, sv ? v.length - sv.rest.length - 1 : v.length))) shell = true;
+            if (sv?.ch === "D") env = this.chdir(env, sv.rest ? { ...words[k], value: sv.rest } : words[k + 1]);
             // Under xargs, parallel or find -exec more words are added when it runs, so -h is never bare there. xargs -I
             // only replaces its string, so -h stays bare when no word from sudo on holds that string.
             const appended = o.xargs === true || (o.xargs && words.slice(i).some((x) => x.value.includes(o.xargs)));
@@ -429,6 +548,7 @@ class Detector {
             if (sv && !sv.rest) k++;
           }
           i = skip("ugCDprtTURh", SUDO_LONG);
+          if (shell) return this.payload(words.slice(i).map((x) => x.value).join(" "), env, o.depth, "", o.xargs);
           continue;
         }
         case "doas": i = skip("aCu"); continue;
@@ -452,9 +572,10 @@ class Detector {
         case "chrt": i = skip() + 1; continue;
         case "sandbox-exec": i = skip("fnpD"); continue;
         case "script": {
-          const k = args.findIndex((x) => /^(-c|--command)$/.test(x.value) || /^--command=/.test(x.value));
-          if (k >= 0) return this.payload(args[k].value.startsWith("--command=") ? args[k].value.slice(10) : args[k + 1]?.value || "", env, o.depth);
-          i = skip("tFTEIOBo", ["log-io", "log-in", "log-out", "log-timing", "timing", "echo", "logging-format", "output-limit"]) + 1;
+          const long = ["log-io", "log-in", "log-out", "log-timing", "timing", "echo", "logging-format", "output-limit"];
+          const call = wrapperCall(words, i + 1, "tFTEIOBo", long, "c", ["command"]);
+          if (call !== undefined) return this.payload(call, env, o.depth);
+          i = skip("tFTEIOBo", long) + 1;
           continue;
         }
         case "timeout": case "gtimeout": i = skip("sk", ["signal", "kill-after"]) + 1; continue;
@@ -469,6 +590,7 @@ class Detector {
               const from = (sv ? !sv.rest : !v.includes("=")) ? k + 2 : k + 1;
               return this.payload([first, ...words.slice(from).map((x) => x.value)].join(" "), env, o.depth, "", o.xargs);
             }
+            if (sv?.ch === "C" || /^--chdir(=|$)/.test(v)) env = this.chdir(env, sv ? (sv.rest ? { ...words[k], value: sv.rest } : words[k + 1]) : v.includes("=") ? { ...words[k], value: v.slice(8) } : words[k + 1]);
             if (sv) { k += sv.rest ? 1 : 2; continue; }
             if (/^--(unset|chdir)$/.test(v)) { k += 2; continue; }
             if (v.startsWith("--") && !v.includes("=")) { alts.push(skipOptions(words, k + 2, "uCP", ["unset", "chdir"])); k++; continue; }
@@ -480,7 +602,14 @@ class Detector {
           continue;
         }
         case "watch": return this.payload(words.slice(skip("ndgq", ["interval", "differences"])).map((x) => x.value).join(" "), env, o.depth, "", o.xargs);
-        case "parallel": { const k = words.findIndex((x) => /^:::+$/.test(x.value)); return this.run(words.slice(i + 1, k < 0 ? words.length : k), c, env, { ...o, xargs: true }); }
+        case "parallel": {
+          // Its own options come first; every reading of an unknown long option is checked.
+          const end = words.findIndex((x) => /^:::+$/.test(x.value));
+          const from = [];
+          from.push(skipOptions(words, i + 1, PARALLEL_SHORT, PARALLEL_LONG, from));
+          for (const k of new Set(from)) this.run(words.slice(k, end < 0 ? words.length : end), c, env, { ...o, xargs: true });
+          return;
+        }
         // An inner xargs never clears the context of an outer one, which still appends its words.
         case "xargs": return this.run(words.slice(xargsCommand(words, i + 1)), c, env, { ...o, xargs: o.xargs ? true : xargsReplace(words, i + 1) || true });
         case "eval": return this.payload(args.map((x) => x.value).join(" "), env, o.depth, env.dialect);
@@ -522,16 +651,16 @@ class Detector {
           return;
         }
         case "npx": case "bunx": {
-          const k = args.findIndex((x) => /^(-c|--call)$/.test(x.value));
-          if (k >= 0) return this.payload(args[k + 1]?.value || "", env, o.depth);
+          const call = wrapperCall(words, i + 1, "pw", ["package", "workspace"], "c", ["call"]);
+          if (call !== undefined) return this.payload(call, env, o.depth);
           i = skip("pw", ["package", "workspace"]);
           continue;
         }
         case "npm": case "pnpm": case "yarn": {
-          let k = skip("CwF", ["prefix", "dir", "workspace", "filter", "cwd"]);
+          const k = skip("CwF", ["prefix", "dir", "workspace", "filter", "cwd"]);
           if (!/^(exec|dlx|x)$/.test(words[k]?.value)) return;
-          const call = words.slice(k + 1).findIndex((x) => /^(-c|--call)$/.test(x.value));
-          if (call >= 0) return this.payload(words[k + 2 + call]?.value || "", env, o.depth);
+          const call = wrapperCall(words, k + 1, "pF", ["package", "filter"], "c", ["call"]);
+          if (call !== undefined) return this.payload(call, env, o.depth);
           i = skip("pF", ["package", "filter"], k + 1);
           continue;
         }
@@ -541,6 +670,12 @@ class Detector {
       }
     }
     also();
+  }
+
+  /** env with the command run from directory w (env -C, sudo -D): unknown when w is unknown or outside the repository. */
+  chdir(env, w) {
+    const to = movedFrom(env.cwds, w);
+    return { ...env, cwds: to && !to.some((d) => this.outside(d)) ? to : null };
   }
 
   /** A command word that is not a literal: scan the whole command and refuse home or root as an argument. */
@@ -554,12 +689,13 @@ class Detector {
 
   final(name, args, c, env, o) {
     const values = args.map((x) => x.value);
-    if (WRITERS.has(name) && values.some((v) => OFF_PATH.test(v) || OFF_ENV.test(v))) hit("killswitch");
+    // Writer operands are normalised like redirect targets, also the path in a named operand (`of=…`, `--target=…`).
+    if (WRITERS.has(name) && values.some((v) => OFF_PATH.test(v) || OFF_ENV.test(v) || offPath(v) || (v.includes("=") && offPath(v.slice(v.indexOf("=") + 1))))) hit("killswitch");
     if (name === "cd" || name === "pushd") {
       // A cd may fail or be skipped, so every directory reached so far stays possible; one unknown or outside makes all unknown.
       const arg = args.find((x) => !isOpt(x.value) || x.value === "-");
-      const next = env.cwds ? env.cwds.flatMap((d) => moveTo(arg, d) || [null]) : [null];
-      env.cwds = next.some((to) => to === null || this.outside(to)) ? null : [...new Set([...env.cwds, ...next])];
+      const next = movedFrom(env.cwds, arg);
+      env.cwds = !next || next.some((to) => this.outside(to)) ? null : dirSet([...env.cwds, ...next]);
       return;
     }
     if (name === "popd") { env.cwds = null; return; }
@@ -602,7 +738,7 @@ class Detector {
   }
 
   shell(name, args, c, env, o) {
-    let i = 0, cmode = false, noexec = false, toggled = false;
+    let i = 0, cmode = false, smode = false, noexec = false, toggled = false;
     const setNoexec = (on) => { if (!on && noexec) toggled = true; noexec = on; };
     // An option name set with -o (sign "-") or +o: case, "_" and "-" are ignored as zsh does, and a "no" prefix negates.
     const option = (raw, sign) => {
@@ -625,6 +761,7 @@ class Detector {
           if (ch === "o" && name === "zsh" && j < v.length - 1) { option(v.slice(j + 1), v[0]); break; }
           if (ch === "o" || (ch === "O" && name !== "zsh")) { option(args[i + 1 + names++]?.value || "", v[0]); continue; }
           if (ch === "c" && v[0] === "-") cmode = true;
+          if (ch === "s" && v[0] === "-") smode = true; // the program is stdin; operands are $1, $2, …
           if (ch === "n" && name !== "busybox") setNoexec(v[0] === "-"); // +n turns execution back on
         }
         i += 1 + names;
@@ -642,8 +779,8 @@ class Detector {
     if (cmode) text = args.slice(i).map((x) => x.value).join(" ");
     else {
       const file = args[i];
-      if (file && !file.dyn && !/^(\/dev\/stdin|-|\/dev\/fd\/\d+)$/.test(file.value)) return;
-      text = [o.stdin(), ...(file ? [file.value, ...file.subs] : [])].join("\n");
+      if (!smode && file && !file.dyn && !/^(\/dev\/stdin|-|\/dev\/fd\/\d+)$/.test(file.value)) return;
+      text = [o.stdin(), ...(file && !smode ? [file.value, ...file.subs] : [])].join("\n");
     }
     // With -n nothing runs, unless the code itself turns execution back on.
     if (noexec && !/\bset\s+(\+[a-zA-Z]*n|\+o\s+noexec)\b/.test(text)) return;
@@ -655,9 +792,11 @@ class Detector {
   find(args, c, env, o) {
     const values = args.map((x) => x.value);
     const start = findStart(values, 0);
-    if (start.startFlag) hit("unknown", "find -f (start paths are not read)");
     const ex = findExpression(values, start.at);
-    const roots = args.slice(start.at, ex.at);
+    if (start.attached) hit("unknown", "find -f<path> (a start path in the option word is not read)");
+    // BSD `-f <path>` start paths come first.
+    if (start.paths.some((k) => k >= args.length)) hit("unknown", "find -f without a path");
+    const roots = [...start.paths.map((k) => args[k]), ...args.slice(start.at, ex.at)];
     let destructive = ex.del;
     for (const e of ex.execs) {
       const sub = args.slice(e.from, e.to);
@@ -689,7 +828,7 @@ class Detector {
       const v = args[i].value;
       if (/^-C/.test(v)) {
         moved = v === "-C" ? args[i + 1] : { ...args[i], value: v.slice(2) };
-        gitCwds = gitCwds && gitCwds.flatMap((d) => moveTo(moved, d) || [null]);
+        gitCwds = movedFrom(gitCwds, moved);
         i += v === "-C" ? 2 : 1;
         continue;
       }
@@ -714,6 +853,14 @@ class Detector {
       if ((o.aliasDepth || 0) > 3) hit("unknown", "git alias");
       return this.git([...(lex(alias, true).cmds[0]?.words || []), ...rest], c, env, { ...o, aliasDepth: (o.aliasDepth || 0) + 1 });
     }
+    // git grep -O<pager> / --open-files-in-pager=<pager> runs the pager it names.
+    if (sub === "grep") {
+      for (const x of before(rest)) {
+        const v = x.value, sv = shortValue(v, "OefABCm");
+        if (sv?.ch === "O") scanCode(sv.rest);
+        else if (longOption(v, "open-files-in-pager", 1) && v.includes("=")) scanCode(v.slice(v.indexOf("=") + 1));
+      }
+    }
     // A file written by --output (also abbreviated) must name a literal path, and never the kill switch. Words are read
     // left to right; a word is skipped only when it is surely the value of the option before it (a value option of the
     // subcommand such as `--grep '--output'` or `-e '--output'`, or --output itself). When that option follows an
@@ -728,7 +875,8 @@ class Detector {
       const v = rest[k].value, prev = rest[k - 1]?.value || "";
       const pending = k > 0 && k - 1 !== bound && (valueOpt.test(prev) || (longOption(prev, "output", 3) && !prev.includes("=")));
       if (v === "--") { if (pending) continue; break; }
-      const unsure = k > 0 && k - 1 !== bound && isOpt(prev) && !prev.includes("=") && !/^-\d+$/.test(prev) && !flagOpt.test(prev);
+      // A short option with its value attached (`-n1`, `-U3`) or a count (`-5`) never takes the next word.
+      const unsure = k > 0 && k - 1 !== bound && isOpt(prev) && !prev.includes("=") && !/^-[a-zA-Z]?\d+$/.test(prev) && !flagOpt.test(prev);
       if (valueOpt.test(v)) { if (!unsure) bound = k + 1; continue; }
       if (!longOption(v, "output", 3)) continue;
       const out = v.includes("=") ? { ...rest[k], value: v.slice(v.indexOf("=") + 1) } : rest[k + 1];
@@ -754,7 +902,7 @@ class Detector {
     if (sub === "branch" && (has(/^-D$/, "D") || (has(/^--del(e(te?)?)?$/, "d") && has(/^--f(o(r(ce?)?)?)?$/, "f")))) { what = "git branch -D"; targets = plain; }
     if (!what) return;
     if (o.xargs) hit("unknown", what);
-    if (moved && (!gitCwds || gitCwds.some((d) => d === null || this.outside(d)))) hit("forbidden-delete", "", moved.value);
+    if (moved && (!gitCwds || gitCwds.some((d) => this.outside(d)))) hit("forbidden-delete", "", moved.value);
     this.confirm(what, targets.map((x) => x.value), o);
   }
 
@@ -906,6 +1054,10 @@ const PRINTS_LITERALS = new RegExp(String.raw`^\s*${PY_PRINT}(?:\s*[;\n]\s*${PY_
 const RP_STRING = String.raw`(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n$@#{}]|\\[^\n])*")`;
 const RP_PRINT = String.raw`(?:print|puts)(?:\s*\(\s*(?:${RP_STRING}(?:\s*,\s*${RP_STRING})*)?\s*\)|\s+${RP_STRING}(?:\s*,\s*${RP_STRING})*)?(?:\s+if\s+\/(?:[^/\\\n$@#{}]|\\[^\n])*\/[imsx]*)?`;
 const RP_PRINTS = new RegExp(String.raw`^\s*${RP_PRINT}(?:\s*[;\n]\s*${RP_PRINT})*\s*;?\s*$`);
+// An awk program that only selects lines with a /regex/ and prints them, or prints line numbers, fields and string
+// literals: no system(), getline, pipe or redirect, so it reads and prints only.
+const AWK_ITEM = String.raw`(?:NR|FNR|NF|FILENAME|\$(?:\d+|NF)|"(?:[^"\\\n]|\\.)*")`;
+const AWK_READS = new RegExp(String.raw`^\s*(?=\S)(?:\/(?:[^/\\\n]|\\.)+\/)?\s*(?:\{\s*print(?:\s+${AWK_ITEM}(?:\s*,?\s*${AWK_ITEM})*)?\s*;?\s*\})?\s*$`);
 
 /**
  * Where each reading of an interpreter command line ends: "done" (nothing is read as a program), "script", or
@@ -947,7 +1099,7 @@ function codeReadings(key, values) {
  * reading of the options names none). null when every reading takes the program from a stdin the guard cannot read.
  */
 function codeOf(name, values, o) {
-  if (/awk$/.test(name)) return values.join(" ");
+  if (/awk$/.test(name)) return AWK_READS.test(values[0] || "") ? "" : values.join(" ");
   const flag = {
     node: /^(-e|--eval|-p|--print)$/, bun: /^(-e|--eval|-p|--print)$/, deno: /^(-e|--eval|eval)$/,
     php: /^-r$/, osascript: /^-e$/, lua: /^-e$/, Rscript: /^-e$/, expect: /^-c$/,
@@ -955,13 +1107,15 @@ function codeOf(name, values, o) {
   const key = /^python/.test(name) ? "python" : name;
   const [short, long] = CODE_VALUE[key] || ["", []];
   const code = [];
-  let inPlace = false;
-  // Words after "-" or "--" are arguments of the program, not interpreter options.
-  for (let k = 0; k < values.length && values[k] !== "-" && values[k] !== "--"; k++) {
+  let inPlace = false, script = null;
+  // Every interpreter reads its options up to the script path (or "-", stdin); later words are the script's argv.
+  for (let k = 0; k < values.length; k++) {
     const v = values[k];
+    if (v === "-") { script = v; break; }
+    if (v === "--") { script = values[k + 1] ?? null; break; }
     if (INLINE[key]) {
-      // python, ruby and perl read options up to the script path; python also stops at its -c code and at -m.
-      if (!isOpt(v)) break;
+      // python, ruby and perl: python also stops at its -c code and at -m.
+      if (!isOpt(v)) { script = v; break; }
       const sv = shortValue(v, INLINE[key].join(""), OPTIONAL[key]);
       if (sv && INLINE[key][0].includes(sv.ch)) {
         if (sv.rest || k + 1 < values.length) code.push(sv.rest || values[++k]);
@@ -974,8 +1128,21 @@ function codeOf(name, values, o) {
       if ((sv && !sv.rest && short.includes(sv.ch)) || (v.startsWith("--") && !v.includes("=") && long.includes(v.slice(2)))) k++;
       continue;
     }
-    if (flag && flag.test(v) && k + 1 < values.length) code.push(values[++k]);
-    else if (/^--(eval|print)=/.test(v)) code.push(v.replace(/^--(eval|print)=/, ""));
+    // node also takes -pe and -ep (print and eval), which run the next word.
+    if (flag && (flag.test(v) || (/^(node|bun)$/.test(key) && /^-(pe|ep)$/.test(v)))) { if (k + 1 < values.length) code.push(values[++k]); continue; }
+    if (/^--(eval|print)=/.test(v)) { code.push(v.replace(/^--(eval|print)=/, "")); continue; }
+    if (!isOpt(v)) {
+      // `deno run` and `bun run` name the script next. After an unknown long option the word may be its value, so the
+      // words after it are still read as options.
+      if (/^(deno|bun)$/.test(key) && v === "run" && !values.slice(0, k).some((x) => !isOpt(x))) continue;
+      const prev = values[k - 1] || "";
+      const strict = CODE_STRICT[key];
+      const unclear = /^--[^=]+$/.test(prev) && !long.includes(prev.slice(2)) && !(strict && (strict[0].test(prev) || strict[1].test(prev)));
+      if (!unclear) { script = v; break; }
+      continue;
+    }
+    const sv = shortValue(v, short);
+    if ((sv && !sv.rest) || (v.startsWith("--") && !v.includes("=") && long.includes(v.slice(2)))) k++;
   }
   if (code.length) return (key === "python" ? PRINTS_LITERALS.test(code[0]) : /^(ruby|perl)$/.test(key) && !inPlace && RP_PRINTS.test(code.join("\n"))) ? "" : code.join("\n");
   if (CODE_STRICT[key]) {
@@ -985,16 +1152,6 @@ function codeOf(name, values, o) {
     // Every reading takes the program from a stdin the guard cannot see (inside a payload, stdin is the outer one).
     return ends.size === 1 && !o.depth ? null : "";
   }
-  let k = 0;
-  while (k < values.length && isOpt(values[k])) {
-    const v = values[k];
-    if (v === "--") { k++; break; }
-    if (v.startsWith("--")) { k += !v.includes("=") && long.includes(v.slice(2)) ? 2 : 1; continue; }
-    const sv = shortValue(v, short);
-    if (sv?.ch === "m" && /^python/.test(name)) return ""; // -m runs a module
-    k += sv && !sv.rest ? 2 : 1;
-  }
-  const script = values[k];
   return !script || script === "-" ? o.stdin() : "";
 }
 
@@ -1027,11 +1184,14 @@ function globName(glob) {
   return KNOWN.find(match) || null;
 }
 
-/** New detections. Returns null or { rule, what, target }; rule is killswitch, forbidden-delete, irreversible or unknown. */
-export function detect(cmd, cwd, root) {
+/**
+ * New detections. Returns null or { rule, what, target }; rule is killswitch, forbidden-delete, irreversible or unknown.
+ * `lx` is the top-level reading of cmd when the caller already has it.
+ */
+export function detect(cmd, cwd, root, lx = lex(cmd)) {
   const d = new Detector(cwd, root);
   try {
-    d.walk(cmd, { cwds: [cwd], nested: false });
+    d.walk(cmd, { cwds: [cwd], nested: false }, 0, lx);
     return null;
   } catch (e) {
     if (e instanceof Hit) return { rule: e.rule, what: e.what, target: e.target };
@@ -1039,16 +1199,16 @@ export function detect(cmd, cwd, root) {
   }
 }
 
-/** Simple commands of a shell text (top level and substitutions), for heavy-job detection. */
-export function commandWords(cmd) {
+/** Simple commands of a shell text (top level, from `lx` when given, and substitutions), for heavy-job detection. */
+export function commandWords(cmd, lx = lex(cmd)) {
   const out = [];
-  const visit = (text, depth) => {
+  const visit = (cmds, depth) => {
     if (depth > 4) return;
-    for (const c of lex(text, true).cmds) {
+    for (const c of cmds) {
       if (c.words.length && !c.header) out.push(c.words);
-      for (const w of c.words) for (const s of w.subs) visit(s, depth + 1);
+      for (const w of c.words) for (const s of w.subs) visit(lex(s, true).cmds, depth + 1);
     }
   };
-  visit(cmd, 0);
+  visit(lx.cmds, 0);
   return out;
 }

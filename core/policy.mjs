@@ -8,23 +8,25 @@ import { STAGES, findRoot, load, isOff, ts, git, lines, logEvent, updateSession,
 import { nowThing, daysSinceDemo } from "./work.mjs";
 import { SHELL_TOOLS, WRITE_TOOLS, PATCH_TOOLS, INSTALL_CMD, segments, expandHome, commandOf, writeTargets } from "./commands.mjs";
 import { insideBets, ALWAYS_OK } from "./scope.mjs";
-import { LEGACY_HEAVY, isHeavyCommand, runningHeavy, lockedHeavy } from "./heavy.mjs";
+import { LEGACY_HEAVY, isHeavyCommand, runningHeavy, lockedHeavy, heavyLockDir } from "./heavy.mjs";
 import { legacyCheck, allowlisted, detect, commandWords } from "./guard.mjs";
+import { lex } from "./shell.mjs";
 
 const READ_ONLY_HEAD = /^\s*(sudo\s+)?(grep|rg|pgrep|pkill|ps|ls|cat|echo|printf|head|tail|sed|awk|which|man|wc|less|kill)\b/;
 
 /**
- * Shell guard verdict: the original text check first (only an allowlist rule can lift its block), then the new
- * detections. Returns null or { rule, what, target }.
+ * Shell guard verdict: the original text check first (only a lift rule can lift its block), then the new
+ * detections, both on one reading of the command (`lx`). Returns null or { rule, what, target }. A command the
+ * guard fails to read is blocked, never passed.
  */
-function shellBlock(cmd, cwd, root) {
+function shellBlock(cmd, cwd, root, lx) {
   const legacy = legacyCheck(cmd, cwd, root);
   try {
-    if (legacy && !allowlisted(cmd, cwd, root)) return legacy;
-    return detect(cmd, cwd, root) || null;
+    if (legacy && !allowlisted(cmd, cwd, root, lx)) return legacy;
+    return detect(cmd, cwd, root, lx) || null;
   } catch (e) {
-    if (legacy) return legacy;
-    throw e;
+    try { logEvent(root, { rule: "guard-error", message: String(e && e.message).slice(0, 200) }); } catch {}
+    return legacy || { rule: "unknown", what: "a command the guard could not read" };
   }
 }
 function blockText(v) {
@@ -78,7 +80,9 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd(), b
     const isPatch = PATCH_TOOLS.test(tName);
     const cmd = !isPatch && (SHELL_TOOLS.test(tName) || !WRITE_TOOLS.test(tName)) ? commandOf(input) : "";
     if (cmd) {
-      const verdict = shellBlock(cmd, cwd, root);
+      let lx = null;
+      try { lx = lex(cmd); } catch {}
+      const verdict = shellBlock(cmd, cwd, root, lx);
       if (verdict) {
         const rule = verdict.rule === "unknown" ? "irreversible" : verdict.rule;
         logEvent(root, rule === "killswitch" ? { rule, tool: tName } : rule === "forbidden-delete" ? { rule, target: verdict.target } : { rule, what: verdict.what });
@@ -86,11 +90,12 @@ export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd(), b
       }
       const legacyHeavy = segments(cmd).parts.some((seg) => !READ_ONLY_HEAD.test(seg) && LEGACY_HEAVY.some((re) => re.test(seg))) && !/\bopen-?adhd(\.mjs)?["']?\s+heavy\s+run\b/.test(cmd);
       // The original forms keep the original check (lock or process list); forms it did not see block only on the lock.
-      const heavySeg = legacyHeavy || commandWords(cmd).some((words) => isHeavyCommand(words));
+      const heavySeg = legacyHeavy || commandWords(cmd, lx).some((words) => isHeavyCommand(words));
       if (heavySeg) {
         const live = legacyHeavy ? runningHeavy() : lockedHeavy();
         if (live) {
           logEvent(root, { rule: "heavy-block" });
+          if (live.lockUnreadable) return { block: t("heavyLockBlock", { path: heavyLockDir() }) };
           return { block: live.unavailable ? t("heavyScanBlock") : t("heavyBlock", { pid: live.pid, cmd: String(live.cmd).slice(0, 80) }) };
         }
         if (!blocksOnly && root && !warnedRecently(root, "heavy")) return { warn: t("heavyWarn") };

@@ -33,25 +33,27 @@ export function ansiC(text) {
 function word() {
   return { raw: "", value: "", bare: "", quoted: false, dyn: false, glob: false, brace: false, ansi: false, subs: [], doc: null };
 }
-function command(line) {
-  return { words: [], assigns: [], redirs: [], docs: [], strings: [], subs: [], header: "", line, marker: "", sep: "", pipeIn: null, late: false, shift: false };
+function command() {
+  return { words: [], assigns: [], redirs: [], docs: [], strings: [], subs: [], header: "", marker: "", sep: "", pipeIn: null, late: false, shift: false };
 }
 
 const MAX_DEPTH = 16; // deeper substitutions are kept as raw text (and are never allowlisted)
 
 class Reader {
-  constructor(s, nested, depth = 0) { this.s = s; this.n = s.length; this.nested = nested; this.depth = depth; this.unknown = ODD.test(s); }
+  // `incomplete`: a quote, backtick or substitution that never closes; the shell would reject the text.
+  constructor(s, nested, depth = 0) { this.s = s; this.n = s.length; this.nested = nested; this.depth = depth; this.unknown = ODD.test(s); this.incomplete = false; }
+  open() { this.unknown = true; this.incomplete = true; }
 
   /** Read commands from i. With `stop`, end at an unmatched ")" and return its index (-1 when unsure). */
   list(i, stop = false) {
     const { s, n } = this;
     const cmds = [];
-    let line = 1, depth = 0, pending = [], cur = command(line), unsure = false;
+    let depth = 0, pending = [], cur = command(), unsure = false;
     const end = (sep) => {
       const prev = cur;
       const pushed = !!(prev.words.length || prev.assigns.length || prev.redirs.length || prev.header);
       if (pushed) { prev.sep = sep; cmds.push(prev); }
-      cur = command(line);
+      cur = command();
       if ((sep === "|" || sep === "|&") && pushed) cur.pipeIn = prev;
       else if (!pushed && sep === "\n" && prev.pipeIn) cur.pipeIn = prev.pipeIn; // `a |` newline `b`
     };
@@ -61,10 +63,7 @@ class Reader {
       if (c === "\\" && s[i + 1] === "\n") { this.unknown = true; i += 2; continue; }
       if (c === "\n") {
         end("\n");
-        const from = i;
         i = this.bodies(pending, i + 1);
-        line += (s.slice(from, i).match(/\n/g) || []).length;
-        cur.line = line;
         pending = [];
         continue;
       }
@@ -104,7 +103,7 @@ class Reader {
         const o = op[1];
         if (o === "(") { depth++; this.unknown = true; end("("); i++; continue; }
         if (o === ")") {
-          if (stop && depth === 0) { end(")"); return { cmds, end: unsure ? -1 : i, unknown: this.unknown }; }
+          if (stop && depth === 0) { end(")"); return { cmds, end: unsure ? -1 : i, unknown: this.unknown, incomplete: this.incomplete }; }
           depth = Math.max(0, depth - 1);
           this.unknown = true; end(")"); i++; continue;
         }
@@ -124,7 +123,8 @@ class Reader {
     }
     end("");
     if (pending.length) this.bodies(pending, n);
-    return { cmds, end: stop ? -1 : n, unknown: this.unknown };
+    if (stop) this.incomplete = true; // no ")" closes the substitution
+    return { cmds, end: stop ? -1 : n, unknown: this.unknown, incomplete: this.incomplete };
   }
 
   place(w, cur) {
@@ -208,7 +208,7 @@ class Reader {
       if (c === "'") {
         const j = s.indexOf("'", i + 1);
         w.quoted = true;
-        if (j < 0) { this.unknown = true; w.value += s.slice(i + 1); i = n; break; }
+        if (j < 0) { this.open(); w.value += s.slice(i + 1); i = n; break; }
         w.value += s.slice(i + 1, j);
         i = j + 1;
         continue;
@@ -230,6 +230,7 @@ class Reader {
       i++;
     }
     w.raw = s.slice(start, i);
+    if (w.raw === "[") w.glob = false; // the test builtin, not a pattern
     if (/\{[^{}]*(,|\.\.)[^{}]*\}/.test(w.bare)) w.brace = true;
     return i;
   }
@@ -281,7 +282,7 @@ class Reader {
       w.value += c;
       i++;
     }
-    if (i >= n) this.unknown = true;
+    if (i >= n) this.open();
     return i + 1;
   }
 
@@ -294,6 +295,7 @@ class Reader {
       w.quoted = true;
       let j = i + 2;
       while (j < n && s[j] !== "'") j += s[j] === "\\" ? 2 : 1;
+      if (j >= n) this.open();
       w.value += ansiC(s.slice(i + 2, Math.min(j, n)));
       return j + 1;
     }
@@ -313,7 +315,7 @@ class Reader {
       this.unknown = true;
       w.dyn = true;
       const e = d === "{" ? braceEnd(s, i + 2, this.depth, inQuotes) : s.indexOf("]", i + 2);
-      if (e < 0) { w.subs.push(s.slice(i + 2)); w.value += s.slice(i); return n; }
+      if (e < 0) { this.open(); w.subs.push(s.slice(i + 2)); w.value += s.slice(i); return n; }
       w.subs.push(...substitutionsIn(s.slice(i + 2, e), this.depth + 1));
       w.value += s.slice(i, e + 1);
       return e + 1;
@@ -330,6 +332,7 @@ class Reader {
     this.unknown = true;
     w.dyn = true;
     const inner = this.depth < MAX_DEPTH ? new Reader(s.slice(i + 1), true, this.depth + 1).list(0, true) : { end: -1 };
+    if (inner.incomplete) this.open();
     if (inner.end < 0) { w.subs.push(s.slice(i + 1)); w.value += s.slice(dollar ? i - 1 : i); return n; }
     const e = i + 1 + inner.end;
     w.subs.push(s.slice(i + 1, e));
@@ -343,6 +346,7 @@ class Reader {
     w.dyn = true;
     let j = i + 1;
     while (j < n && s[j] !== "`") j += s[j] === "\\" ? 2 : 1;
+    if (j >= n) this.open();
     w.subs.push(s.slice(i + 1, Math.min(j, n)).replace(/\\([\\`$])/g, "$1"));
     w.value += s.slice(i, j + 1);
     return Math.min(j + 1, n);
@@ -426,10 +430,11 @@ function substitutionsIn(text, depth) {
  * Split shell text into commands. Each command has words (raw text and value after quote removal), assignments,
  * redirections, heredocs (`docs`), here-strings (`strings`), command substitutions (`subs`), the confirmation
  * marker on its own line (`marker`), and the command feeding it through a pipe (`pipeIn`).
- * `unknown` is true when anything outside the plain subset appears. `nested` text never carries a marker.
+ * `unknown` is true when anything outside the plain subset appears, and `incomplete` when a quote, backtick or
+ * substitution never closes (the shell cannot read the text). `nested` text never carries a marker.
  */
 export function lex(text, nested = false) {
   const r = new Reader(String(text), nested);
   const out = r.list(0, false);
-  return { cmds: out.cmds, unknown: r.unknown };
+  return { cmds: out.cmds, unknown: r.unknown, incomplete: r.incomplete };
 }

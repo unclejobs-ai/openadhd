@@ -133,35 +133,55 @@ function releaseHeavy(dir, generation) {
   if (generation) cleanGeneration(stale);
   else attempt(() => fs.unlinkSync(stale)); // Legacy metadata uses a different path from every new generation.
 }
-/** Stray entries (.DS_Store, an interrupted .owner.tmp) in a lock without a generation or owner. */
-function clearStray(dir, entries) {
-  for (const name of entries) {
-    if (/^run-[a-f0-9-]{36}$/.test(name) || name === OWNER) continue;
-    const stale = `${dir}.stale-${randomUUID()}`;
-    if (attempt(() => { fs.renameSync(path.join(dir, name), stale); return true; })) attempt(() => fs.rmSync(stale, { recursive: true, force: true }));
-  }
+const GENERATION = /^run-[a-f0-9-]{36}$/;
+/** A lock the guard did not write, or cannot read: never cleaned up, and no heavy job may start while it is there. */
+const UNREADABLE = { pid: 0, cmd: "", at: "unavailable", unavailable: true, lockUnreadable: true };
+const lstat = (p) => attempt(() => fs.lstatSync(p));
+/**
+ * True when every entry of dir is a name this module writes, of the type it writes (read without following links):
+ * generation directories (only where `generations` is true) and owner.json / .owner.tmp files.
+ */
+function ownedEntries(dir, entries, generations) {
+  return entries.every((name) => {
+    const st = lstat(path.join(dir, name));
+    if (generations && GENERATION.test(name)) return !!st?.isDirectory();
+    return (name === OWNER || name === OWNER_TMP) && !!st?.isFile();
+  });
+}
+/** An interrupted .owner.tmp in a lock without a generation or owner: only that file and the empty directory go. */
+function clearStray(dir) {
+  attempt(() => fs.unlinkSync(path.join(dir, OWNER_TMP)));
   removeEmpty(dir);
 }
 export function liveHeavy() {
   const dir = heavyLockDir();
+  let st;
+  try { st = fs.lstatSync(dir); } catch (e) { return e.code === "ENOENT" ? null : UNREADABLE; }
+  if (!st.isDirectory()) return UNREADABLE; // a link or a file is never followed or removed
   const entries = attempt(() => fs.readdirSync(dir));
-  if (!entries) return null;
-  const generation = entries.find((name) => /^run-[a-f0-9-]{36}$/.test(name));
+  if (!entries || !ownedEntries(dir, entries, true)) return UNREADABLE;
+  const generation = entries.find((name) => GENERATION.test(name));
+  if (generation) {
+    const inner = attempt(() => fs.readdirSync(path.join(dir, generation)));
+    if (!inner || !ownedEntries(path.join(dir, generation), inner, false)) return UNREADABLE;
+  }
   const location = generation ? path.join(dir, generation) : dir;
   const info = readOwner(location);
+  // An owner record that cannot be read is not guessed at: the lock stays, and stays held.
+  if (!info?.pid && lstat(path.join(location, OWNER))) return UNREADABLE;
   if (info?.pid && recordLive(info.pid, info.start, info.format)) return info;
   if (info?.childPid && recordLive(info.childPid, info.childStart, info.format)) return { ...info, pid: info.childPid };
-  const age = Date.now() - (attempt(() => fs.statSync(location).mtimeMs) ?? Date.now());
+  const age = Date.now() - (lstat(location)?.mtimeMs ?? Date.now());
   if (info?.pid || age >= LOCK_GRACE_MS) {
     if (generation || entries.includes(OWNER)) releaseHeavy(dir, generation);
-    else if (age >= LOCK_GRACE_MS) clearStray(dir, entries);
+    else if (age >= LOCK_GRACE_MS) clearStray(dir);
   }
   return null;
 }
-/** The live owner of the heavy lock, or null. */
+/** The live owner of the heavy lock, or null (an unreadable lock counts as held). */
 export function lockedHeavy() {
   const lock = liveHeavy();
-  return lock ? { pid: lock.pid, cmd: lock.cmd, at: lock.at } : null;
+  return lock ? { pid: lock.pid, cmd: lock.cmd, at: lock.at, ...(lock.lockUnreadable && { unavailable: true, lockUnreadable: true }) } : null;
 }
 /**
  * The lock owner, or else a process whose command line matches the original heavy patterns. The process scan reads
@@ -196,7 +216,7 @@ export async function heavyRun(argv, waitSec = 3600) {
   const info = { pid: process.pid, start: procStart(process.pid), format: FORMAT, cmd: argv.join(" "), at: ts() };
   for (;;) {
     const live = liveHeavy();
-    if (!fs.existsSync(dir)) {
+    if (!lstat(dir)) {
       const staging = fs.mkdtempSync(`${dir}.new-`);
       const staged = path.join(staging, generation);
       try {
@@ -213,7 +233,7 @@ export async function heavyRun(argv, waitSec = 3600) {
     }
     const remaining = deadline - Date.now();
     if (remaining <= 0) { console.error(t("heavyTimeout")); return 75; }
-    if (!told) { console.error(t("heavyQueued", { owner: live ? `pid ${live.pid} ${live.cmd}` : "other job" })); told = true; }
+    if (!told) { console.error(t("heavyQueued", { owner: live?.lockUnreadable ? dir : live ? `pid ${live.pid} ${live.cmd}` : "other job" })); told = true; }
     await sleep(Math.min(remaining, 1000));
   }
   try {
