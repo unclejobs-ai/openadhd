@@ -11,10 +11,10 @@ import { recordToolResult, evaluateToolCall, stopReminders, shellCommand } from 
 
 // The pre-tool hook answers by this time after the process started (the hook allows 5 s), whatever the check is doing.
 const HOOK_MS = 4000;
+// The timed child: any read error, a short or invalid payload or a thrown check exits non-zero with no frame.
 const CHECK = `const m = await import(${JSON.stringify(import.meta.url)});
-const [format] = process.argv.slice(1);
-const out = (format === "agy" ? m.hookResponseAgy : m.hookResponse)("PreToolUse", m.readStdin());
-process.stdout.write(JSON.stringify(out ?? null));`;
+const fs = await import("node:fs");
+process.stdout.write(JSON.stringify(m.checkFrame(process.argv[1], fs.readFileSync(0, "utf8"))));`;
 
 // ---------- hook protocol: Claude Code & Codex ----------
 export function readStdin() {
@@ -62,19 +62,44 @@ export function hookResponse(event, payload = {}) {
 /** True when a PreToolUse payload carries a shell command; read from the payload alone. */
 const isShellCall = (agy, payload) => !!shellCommand(String((agy ? payload.toolCall?.name : payload.tool_name) ?? ""), (agy ? payload.toolCall?.args : payload.tool_input) || {});
 
+/** The PreToolUse answer of a protocol: allow when reason is null, otherwise deny with that reason. */
+const answer = (agy, reason) => reason == null ? (agy ? { decision: "allow" } : null)
+  : agy ? { decision: "deny", reason } : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
+
 /** The PreToolUse answer when the check fails or throws: a shell call is denied, any other call is allowed. */
 export function preToolFallback(format, payload = {}) {
   const agy = format === "agy";
-  try { if (!isShellCall(agy, payload)) return agy ? { decision: "allow" } : null; } catch {}
-  const reason = t("guardTimeoutBlock");
-  return agy ? { decision: "deny", reason } : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
+  try { if (!isShellCall(agy, payload)) return answer(agy, null); } catch {}
+  return answer(agy, t("guardTimeoutBlock"));
+}
+
+/**
+ * The check in the timed child. The text must be the whole JSON payload of a shell call (an empty, cut-off or other
+ * payload throws); the answer is a frame {v: 1, decision: "allow"} or {v: 1, decision: "deny", reason}.
+ */
+export function checkFrame(format, text) {
+  const agy = format === "agy";
+  const payload = JSON.parse(text);
+  if (!payload || typeof payload !== "object" || !isShellCall(agy, payload)) throw new Error("not a shell call");
+  const out = (agy ? hookResponseAgy : hookResponse)("PreToolUse", payload);
+  const reason = agy ? (out.decision === "deny" ? out.reason : null) : (out ? out.hookSpecificOutput.permissionDecisionReason : null);
+  return reason == null ? { v: 1, decision: "allow" } : { v: 1, decision: "deny", reason: String(reason) };
+}
+
+/** The protocol answer for the child's output; throws unless it is exactly one valid frame. */
+function readFrame(agy, text) {
+  const f = JSON.parse(text);
+  const keys = f && typeof f === "object" ? Object.keys(f).sort().join() : "";
+  if (f?.v === 1 && f.decision === "allow" && keys === "decision,v") return answer(agy, null);
+  if (f?.v === 1 && f.decision === "deny" && typeof f.reason === "string" && f.reason && keys === "decision,reason,v") return answer(agy, f.reason);
+  throw new Error("invalid check frame");
 }
 
 /**
  * PreToolUse for the hook command, answered within HOOK_MS of the process start. The whole check of a shell call
  * (project and kill-switch lookup, the original text check, lexing, lock, ps, logging) runs once in a child process,
- * which is killed and not waited for when the time runs out: the call is then denied, as on any error. Other calls
- * are answered here.
+ * which is killed and not waited for when the time runs out: the call is then denied, as on any error (a pipe error,
+ * a non-zero exit, a missing or invalid frame). Other calls are answered here.
  */
 export async function boundedPreToolUse(format, payload = {}) {
   const agy = format === "agy";
@@ -99,10 +124,12 @@ export async function boundedPreToolUse(format, payload = {}) {
     } catch {
       return finish(deny());
     }
-    child.once("error", () => finish(deny()));
+    child.on("error", () => finish(deny()));
+    child.stdin.on("error", () => finish(deny()));
+    child.stdout.on("error", () => finish(deny()));
+    child.stdout.setEncoding("utf8");
     child.stdout.on("data", (d) => { out += d; });
-    child.once("close", (code) => { try { finish(code === 0 ? JSON.parse(out) : deny()); } catch { finish(deny()); } });
-    child.stdin.once("error", () => {});
+    child.once("close", (code) => { try { finish(code === 0 ? readFrame(agy, out) : deny()); } catch { finish(deny()); } });
     child.stdin.end(JSON.stringify(payload));
   });
 }

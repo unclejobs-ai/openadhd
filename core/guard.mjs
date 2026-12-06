@@ -118,8 +118,10 @@ function xargsReplace(words, i) {
   return repl;
 }
 
-// find primaries that take one value (two for -fprintf); a value is never read as an action.
-const FIND_ONE = /^-(name|iname|path|ipath|wholename|iwholename|regex|iregex|lname|ilname|type|xtype|user|group|uid|gid|perm|size|[acmB](time|min)|newer|anewer|cnewer|Bnewer|newer[aBcmt][aBcmt]t?|maxdepth|mindepth|links|inum|samefile|fstype|used|context|flags|printf|fprint|fprint0|fls|regextype|files0-from)$/;
+// find primaries that take one value; a value is never read as an action.
+const FIND_ONE = /^-(name|iname|path|ipath|wholename|iwholename|regex|iregex|lname|ilname|type|xtype|user|group|uid|gid|perm|size|[acmB](time|min)|newer|anewer|cnewer|Bnewer|newer[aBcmt][aBcmt]t?|maxdepth|mindepth|links|inum|samefile|fstype|used|context|flags|printf|regextype|files0-from)$/;
+/** How many values a find primary that writes a file takes (the file first; -fprintf adds a format), or 0. */
+const findOutput = (v) => /^-(fprint|fprint0|fls)$/.test(v) ? 1 : v === "-fprintf" ? 2 : 0;
 /**
  * Where the start paths of `find` begin, after its leading options (and `--`). Returns { at, paths, attached }:
  * paths are the word indexes of start paths named by BSD `-f <path>` (also bundled, `-Lf <path>`); attached is true
@@ -135,7 +137,7 @@ function findStart(values, i) {
     if (v === "--") { i++; break; }
     if (/^-[HLPEXsxd]*f$/.test(v)) { paths.push(i + 1); i += 2; continue; }
     if (/^-[HLPEXsxd]*f/.test(v)) {
-      if (FIND_PRIMARY.test(v) || FIND_ONE.test(v)) { gnu = true; break; }
+      if (FIND_PRIMARY.test(v) || FIND_ONE.test(v) || findOutput(v)) { gnu = true; break; }
       attached = true; i++; continue;
     }
     if (/^-[HLPEXsxd]+$/.test(v) || /^-O\d*$/.test(v)) { i++; continue; }
@@ -162,7 +164,7 @@ function findExpression(values, i) {
       while (e < values.length && !(values[e] === ";" || (values[e] === "+" && values[e - 1] === "{}"))) e++;
       out.execs.push({ from: k + 1, to: e });
       k = e;
-    } else if (/^-(fprint|fprint0|fls|fprintf)$/.test(v)) { out.outputs.push(k + 1); k += v === "-fprintf" ? 2 : 1; }
+    } else if (findOutput(v)) { out.outputs.push(k + 1); k += findOutput(v); }
     else if (FIND_ONE.test(v)) k++;
   }
   return out;
@@ -561,7 +563,8 @@ class Detector {
             if (sv?.ch === "S" || /^--split-string(=|$)/.test(v)) {
               const first = sv ? sv.rest || words[k + 1]?.value || "" : v.includes("=") ? v.slice(v.indexOf("=") + 1) : words[k + 1]?.value || "";
               const from = (sv ? !sv.rest : !v.includes("=")) ? k + 2 : k + 1;
-              return this.payload([first, ...words.slice(from).map((x) => x.value)].join(" "), env, o.depth, "", o.xargs);
+              // env splits only the -S string; the words after it stay whole, as written.
+              return this.payload([first, ...words.slice(from).map((x) => x.raw ?? x.value)].join(" "), env, o.depth, "", o.xargs);
             }
             if (sv?.ch === "C" || /^--chdir(=|$)/.test(v)) env = this.chdir(env, sv ? (sv.rest ? { ...words[k], value: sv.rest } : words[k + 1]) : v.includes("=") ? { ...words[k], value: v.slice(8) } : words[k + 1]);
             if (sv) { k += sv.rest ? 1 : 2; continue; }
@@ -798,7 +801,7 @@ class Detector {
     if (start.gnu) hit("unknown", "find " + values[start.at] + " (a start path BSD find reads, or paths from a file)");
     // No start path: find uses ".", but only when every word before the expression was understood.
     if (!roots.length) {
-      if (!FIND_PRIMARY.test(values[ex.at] || "") && !FIND_ONE.test(values[ex.at] || "")) hit("unknown", "find: start path unclear (" + String(values[ex.at]).slice(0, 40) + ")");
+      if (!FIND_PRIMARY.test(values[ex.at] || "") && !FIND_ONE.test(values[ex.at] || "") && !findOutput(values[ex.at] || "")) hit("unknown", "find: start path unclear (" + String(values[ex.at]).slice(0, 40) + ")");
       roots.push({ value: ".", dyn: false, glob: false, brace: false, subs: [] });
     }
     this.deletes("find -delete", roots, env, o, true);

@@ -365,7 +365,19 @@ test("unclear wrapper, interpreter, find and shell options block instead of gues
     "node --test-reporter spec --test", "bash -n script.sh", "bash -n -c 'rm -rf ~'", "(( n += 1 ))", "time (( n += 1 ))",
     "echo ls | sh", "printf '%s\\n' ls | sh", "sudo -h", "true; : ok", "[ -f x ] && echo yes", "find . -name '*.log' -delete # open-adhd:confirmed .",
     "find -files0-from paths.nul -maxdepth 0 -print", "find -false -print", "find -fstype nfs -print", "find -fls out.txt -name x",
+    "find -fprintf report.txt '%p\\n'", "find -fprint0 list.bin -name x",
   ]) assert.deepEqual(bash(command), {}, command);
+  // The file -fprintf writes is still checked, and a delete led by it is still unclear.
+  for (const command of [`find -fprintf ${".openadhd/" + "off"} '%p'`, "find -fprintf x '%p' -delete # open-adhd:confirmed ."]) assert.ok(bash(command).block, command);
+});
+
+test("env -S splits only its own string; the words after it stay whole", () => {
+  for (const command of [`env -S 'printf %s' "don't"`, `env --split-string='printf %s' "it's"`, `env -S'printf %s\\n' "a b" "don't"`]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+  for (const command of [`env -S 'rm -rf' "$HOME"`, `env -S 'sh -c' 'rm -rf ~'`, `env -S 'git push' --force origin main`, `env -S "bash -c" "git reset --hard"`]) {
+    assert.ok(bash(command).block, command);
+  }
 });
 
 test("a command that writes or runs the text it names is blocked", () => {
@@ -747,11 +759,12 @@ test("the pre-tool check answers within its deadline when ps hangs, and blocks a
   }
 });
 
-/** Runs the PreToolUse hook command for a Bash call; returns its output and how long it took. */
-function hook(command, env = process.env) {
+/** Runs the PreToolUse hook command for a shell call (either protocol); returns its output and how long it took. */
+function hook(command, env = process.env, format = "claude") {
   const t0 = performance.now();
-  const r = spawnSync(process.execPath, [new URL("./openadhd.mjs", import.meta.url).pathname, "hook", "PreToolUse"], {
-    env, encoding: "utf8", timeout: 10000, input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: d }),
+  const payload = format === "agy" ? { toolCall: { name: "run_command", args: { CommandLine: command } }, cwd: d } : { tool_name: "Bash", tool_input: { command }, cwd: d };
+  const r = spawnSync(process.execPath, [new URL("./openadhd.mjs", import.meta.url).pathname, "hook", "--format", format, "PreToolUse"], {
+    env, encoding: "utf8", timeout: 10000, input: JSON.stringify(payload),
   });
   return { out: r.stdout, ms: performance.now() - t0 };
 }
@@ -824,6 +837,43 @@ test("the hook answers before 5 s when finding the project stalls, and denies a 
   assert.equal(k.preToolFallback("agy", { toolCall: { name: "run_command", args: { CommandLine: "ls" } } }).decision, "deny");
   assert.equal(k.preToolFallback("claude", { tool_name: "Write", tool_input: { file_path: "a", content: "" } }), null);
   assert.deepEqual(k.preToolFallback("agy", { toolCall: { name: "write_to_file", args: {} } }), { decision: "allow" });
+});
+
+test("the hook denies a shell call when the check's input or answer fails in transport", () => {
+  // Preloads that act only in the timed child (started with --input-type=module): a read error (EIO) on its stdin,
+  // and an answer that is not a check frame (the old bare protocol output).
+  const child = `process.execArgv.includes("--input-type=module")`;
+  const faults = {
+    eio: `import fs from "node:fs";
+      import { syncBuiltinESMExports } from "node:module";
+      const read = fs.readFileSync;
+      if (${child}) fs.readFileSync = function (p, ...rest) {
+        if (p === 0) throw Object.assign(new Error("EIO: i/o error, read"), { code: "EIO", errno: -5, syscall: "read" });
+        return read.call(this, p, ...rest);
+      };
+      syncBuiltinESMExports();`,
+    frame: `const write = process.stdout.write.bind(process.stdout);
+      if (${child}) process.stdout.write = (s, ...rest) => write(String(s).startsWith('{"v"') ? "null" : s, ...rest);`,
+  };
+  for (const [name, code] of Object.entries(faults)) {
+    const preload = path.join(HOME, `fault-${name}.mjs`);
+    fs.writeFileSync(preload, code);
+    const env = { ...process.env, NODE_OPTIONS: `--import=${preload}` };
+    for (const command of ["git reset --hard", "git status"]) {
+      assert.match(hook(command, env).out, /"permissionDecision":"deny".*did not finish/, `${name}: ${command}`);
+      assert.match(hook(command, env, "agy").out, /"decision":"deny".*did not finish/, `${name} agy: ${command}`);
+    }
+  }
+  // Without a fault the child answers with a frame, and both protocols read it.
+  assert.match(hook("git reset --hard", process.env, "agy").out, /"decision":"deny".*irreversible command: git reset --hard/);
+  assert.equal(hook("git status", process.env, "agy").out, '{"decision":"allow"}');
+  // The child reads its payload strictly: empty, cut-off or non-shell input is an error, never an empty call.
+  const call = JSON.stringify({ tool_name: "Bash", tool_input: { command: "git reset --hard" }, cwd: d });
+  for (const text of ["", "{}", call.slice(0, -1), JSON.stringify({ tool_name: "Write", tool_input: { file_path: "a" }, cwd: d })]) {
+    assert.throws(() => k.checkFrame("claude", text), text);
+  }
+  assert.deepEqual(k.checkFrame("claude", JSON.stringify({ tool_name: "Bash", tool_input: { command: "git status" }, cwd: d })), { v: 1, decision: "allow" });
+  assert.equal(k.checkFrame("claude", call).decision, "deny");
 });
 
 test("the hook answers ordinary calls as before", () => {
