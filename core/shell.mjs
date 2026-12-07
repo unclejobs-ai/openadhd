@@ -283,6 +283,7 @@ class Reader {
       i++;
     }
     w.raw = s.slice(start, i);
+    w.at = start;
     if (w.raw === "[") w.glob = false; // the test builtin, not a pattern
     if (/\{[^{}]*(,|\.\.)[^{}]*\}/.test(w.bare)) w.brace = true;
     return i;
@@ -455,7 +456,8 @@ function substitutionsIn(text, depth) {
 }
 
 /**
- * Split shell text into commands. Each command has words (raw text and value after quote removal), assignments,
+ * Split shell text into commands. Each command has words (raw text, where it starts in the text (`at`, for the words
+ * of top-level commands) and value after quote removal), assignments,
  * redirections, heredocs (`docs`), here-strings (`strings`), command substitutions (`subs`), the confirmation
  * marker on its own line (`marker`), the command feeding it through a pipe (`pipeIn`), and whether its output goes
  * into a pipe (`piped`).

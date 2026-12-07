@@ -212,6 +212,8 @@ export function liveHeavy(deadline) {
   if (info?.pid || age >= LOCK_GRACE_MS) {
     if (generation || entries.includes(OWNER)) releaseHeavy(dir, generation);
     else removeEmpty(dir); // no owner record: only past the grace period
+    // A recovery that failed (or a lock taken again meanwhile) leaves the lock there: it stays held.
+    try { fs.lstatSync(dir); return UNREADABLE; } catch (e) { return e.code === "ENOENT" ? null : UNREADABLE; }
   }
   return null;
 }

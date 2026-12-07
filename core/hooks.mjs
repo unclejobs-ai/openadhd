@@ -7,7 +7,7 @@ import { findRoot, kpath, isOff, logEvent, updateSession, queueNudge, drainNudge
 import { nowThing } from "./work.mjs";
 import { compass, compassHash } from "./compass.mjs";
 import { looksLikePull } from "./commands.mjs";
-import { recordToolResult, evaluateToolCall, stopReminders, shellCommand } from "./policy.mjs";
+import { recordToolResult, evaluateToolCall, stopReminders, shellCommand, GUARD_FAILED } from "./policy.mjs";
 
 // The pre-tool hook answers by this time after the process started (the hook allows 5 s), whatever the check is doing.
 const HOOK_MS = 4000;
@@ -19,6 +19,15 @@ process.stdout.write(JSON.stringify(m.checkFrame(process.argv[1], fs.readFileSyn
 // ---------- hook protocol: Claude Code & Codex ----------
 export function readStdin() {
   try { return JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch { return {}; }
+}
+/** The PreToolUse payload: a JSON object, or null when it cannot be read (a read error, empty, cut-off or other text). */
+export function readPreToolPayload() {
+  try {
+    const p = JSON.parse(fs.readFileSync(0, "utf8"));
+    return p && typeof p === "object" && !Array.isArray(p) ? p : null;
+  } catch {
+    return null;
+  }
 }
 export function hookResponse(event, payload = {}) {
   const cwd = payload.cwd || process.cwd();
@@ -59,31 +68,43 @@ export function hookResponse(event, payload = {}) {
   return null;
 }
 
-/** True when a PreToolUse payload carries a shell command; read from the payload alone. */
-const isShellCall = (agy, payload) => !!shellCommand(String((agy ? payload.toolCall?.name : payload.tool_name) ?? ""), (agy ? payload.toolCall?.args : payload.tool_input) || {});
+/** The shell command a PreToolUse payload object carries, or "". */
+const commandIn = (agy, payload) => shellCommand(String((agy ? payload.toolCall?.name : payload.tool_name) ?? ""), (agy ? payload.toolCall?.args : payload.tool_input) || {});
+/**
+ * True when a PreToolUse payload carries a shell command, read from the payload alone; also when there is no payload
+ * object, or its command cannot be read (it may be a shell call).
+ */
+function isShellCall(agy, payload) {
+  if (!payload || typeof payload !== "object") return true;
+  try { return !!commandIn(agy, payload); } catch { return true; }
+}
 
 /** The PreToolUse answer of a protocol: allow when reason is null, otherwise deny with that reason. */
 const answer = (agy, reason) => reason == null ? (agy ? { decision: "allow" } : null)
   : agy ? { decision: "deny", reason } : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
 
-/** The PreToolUse answer when the check fails or throws: a shell call is denied, any other call is allowed. */
+/** The PreToolUse answer when the check fails or throws: a shell call is denied, any other call is allowed. Never throws. */
 export function preToolFallback(format, payload = {}) {
   const agy = format === "agy";
-  try { if (!isShellCall(agy, payload)) return answer(agy, null); } catch {}
-  return answer(agy, t("guardTimeoutBlock"));
+  if (!isShellCall(agy, payload)) return answer(agy, null);
+  let reason = GUARD_FAILED;
+  try { reason = t("guardTimeoutBlock"); } catch {}
+  return answer(agy, reason);
 }
 
 /**
  * The check in the timed child. The text must be the whole JSON payload of a shell call (an empty, cut-off or other
- * payload throws); the answer is a frame {v: 1, decision: "allow"} or {v: 1, decision: "deny", reason}.
+ * payload throws); the answer is a frame {v: 1, decision: "allow"} or {v: 1, decision: "deny", reason}. An answer
+ * of the check that is neither the protocol's allow nor a deny with a reason throws too: only a pass allows.
  */
 export function checkFrame(format, text) {
   const agy = format === "agy";
   const payload = JSON.parse(text);
-  if (!payload || typeof payload !== "object" || !isShellCall(agy, payload)) throw new Error("not a shell call");
+  if (!payload || typeof payload !== "object" || !commandIn(agy, payload)) throw new Error("not a shell call");
   const out = (agy ? hookResponseAgy : hookResponse)("PreToolUse", payload);
-  const reason = agy ? (out.decision === "deny" ? out.reason : null) : (out ? out.hookSpecificOutput.permissionDecisionReason : null);
-  return reason == null ? { v: 1, decision: "allow" } : { v: 1, decision: "deny", reason: String(reason) };
+  const reason = (agy ? out?.reason : out?.hookSpecificOutput?.permissionDecisionReason) ?? null;
+  if ((reason !== null && (typeof reason !== "string" || !reason)) || JSON.stringify(out) !== JSON.stringify(answer(agy, reason))) throw new Error("not a PreToolUse answer");
+  return reason === null ? { v: 1, decision: "allow" } : { v: 1, decision: "deny", reason };
 }
 
 /** The protocol answer for the child's output; throws unless it is exactly one valid frame. */
@@ -99,24 +120,29 @@ function readFrame(agy, text) {
  * PreToolUse for the hook command, answered within HOOK_MS of the process start. The whole check of a shell call
  * (project and kill-switch lookup, the original text check, lexing, lock, ps, logging) runs once in a child process,
  * which is killed and not waited for when the time runs out: the call is then denied, as on any error (a pipe error,
- * a non-zero exit, a missing or invalid frame). Other calls are answered here.
+ * a non-zero exit, a missing or invalid frame). A payload that could not be read (null) is denied. Other calls are
+ * answered here.
  */
 export async function boundedPreToolUse(format, payload = {}) {
   const agy = format === "agy";
-  if (!isShellCall(agy, payload)) return (agy ? hookResponseAgy : hookResponse)("PreToolUse", payload);
   const deny = () => preToolFallback(format, payload);
+  if (!payload || typeof payload !== "object") return deny();
+  if (!isShellCall(agy, payload)) return (agy ? hookResponseAgy : hookResponse)("PreToolUse", payload);
   return new Promise((resolve) => {
     let out = "", done = false, child = null;
+    // The answer is settled first, so a failing clean-up of the child cannot lose it.
     const finish = (v) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      if (!child) return resolve(v);
-      child.kill("SIGKILL");
-      child.unref();
-      child.stdin.destroy();
-      child.stdout.destroy();
       resolve(v);
+      if (!child) return;
+      try {
+        child.kill("SIGKILL");
+        child.unref();
+        child.stdin.destroy();
+        child.stdout.destroy();
+      } catch {}
     };
     const timer = setTimeout(() => finish(deny()), Math.max(0, HOOK_MS - performance.now()));
     try {

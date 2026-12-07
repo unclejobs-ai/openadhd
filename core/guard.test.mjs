@@ -876,6 +876,98 @@ test("the hook denies a shell call when the check's input or answer fails in tra
   assert.equal(k.checkFrame("claude", call).decision, "deny");
 });
 
+/** A preload that makes `name` in core/`file` throw (or, with `body`, do that instead), in the hook and in its timed child. */
+function faultPreload(file, name, body = "() => { throw new Error('injected fault'); }") {
+  const loader = `export async function load(url, context, next) {
+    const r = await next(url, context);
+    if (url.endsWith(${JSON.stringify("/core/" + file)})) r.source = String(r.source) + ${JSON.stringify(`\n${name} = ${body};\n`)};
+    return r;
+  }`;
+  const preload = path.join(HOME, `fault-${file}-${name.replace(/\W+/g, "-")}.mjs`);
+  fs.writeFileSync(preload, `import { register } from "node:module";\nregister(${JSON.stringify("data:text/javascript," + encodeURIComponent(loader))});\n`);
+  return { ...process.env, NODE_OPTIONS: `--import=${preload}` };
+}
+
+test("a failure in any layer of the shell check denies the call in both protocols; other calls stay open", () => {
+  clearLock();
+  const layers = [
+    ["state lookup", "state.mjs", "findRoot"],
+    ["original check", "guard.mjs", "legacyCheck"],
+    ["lexer", "shell.mjs", "lex"],
+    ["detector", "guard.mjs", "detect"],
+    ["heavy", "heavy.mjs", "isHeavyCommand"],
+    ["child frame", "hooks.mjs", "checkFrame"],
+    // An answer of the check that is neither allow nor a deny with a reason.
+    ["child answer", "hooks.mjs", "hookResponse = hookResponseAgy", "() => ({})"],
+  ];
+  for (const [layer, file, name, body] of layers) {
+    const env = faultPreload(file, name, body);
+    // git status reaches every layer; git reset --hard is stopped by the original check.
+    for (const command of ["git reset --hard", "git status"]) {
+      assert.match(hook(command, env).out, /"permissionDecision":"deny"/, `${layer} (${name}): ${command}`);
+      assert.match(hook(command, env, "agy").out, /"decision":"deny"/, `${layer} (${name}) agy: ${command}`);
+    }
+  }
+  // The direct check (Pi, OpenCode) blocks a shell call when the project lookup fails, and lets a write through.
+  const program = `const { evaluateToolCall } = await import(${JSON.stringify(new URL("./policy.mjs", import.meta.url).href)});
+    process.stdout.write(JSON.stringify(["Bash", "Write"].map((tool) => evaluateToolCall({ tool, input: { command: "git status", file_path: "a.txt" }, cwd: ${JSON.stringify(d)}, blocksOnly: true }))));`;
+  const direct = spawnSync(process.execPath, ["--input-type=module", "-e", program], { env: faultPreload("state.mjs", "findRoot"), encoding: "utf8" });
+  const [shell, write] = JSON.parse(direct.stdout);
+  assert.match(shell.block, /could not check/);
+  assert.deepEqual(write, {});
+  // A call other than a shell call keeps failing open when the lookup fails.
+  const env = faultPreload("state.mjs", "findRoot");
+  const run = (format, payload) => spawnSync(process.execPath, [new URL("./openadhd.mjs", import.meta.url).pathname, "hook", "--format", format, "PreToolUse"], { env, encoding: "utf8", input: JSON.stringify(payload) }).stdout;
+  assert.equal(run("claude", { tool_name: "Write", tool_input: { file_path: "a.txt", content: "" }, cwd: d }), "");
+  assert.equal(run("agy", { toolCall: { name: "write_to_file", args: { TargetFile: "a.txt" } }, cwd: d }), '{"decision":"allow"}');
+});
+
+test("a PreToolUse payload the hook cannot read is denied in both protocols", () => {
+  const cli = new URL("./openadhd.mjs", import.meta.url).pathname;
+  for (const input of ["", "{", "null", "[]", '"Bash"']) {
+    assert.match(spawnSync(process.execPath, [cli, "hook", "PreToolUse"], { encoding: "utf8", input }).stdout, /"permissionDecision":"deny"/, input);
+    assert.match(spawnSync(process.execPath, [cli, "hook", "--format", "agy", "PreToolUse"], { encoding: "utf8", input }).stdout, /"decision":"deny"/, input);
+  }
+  assert.deepEqual(k.preToolFallback("claude", null).hookSpecificOutput.permissionDecision, "deny");
+});
+
+test("a stale lock whose recovery fails stays held", (t) => {
+  clearLock();
+  t.after(clearLock);
+  const rename = fs.renameSync;
+  fs.renameSync = function (from, ...rest) {
+    if (String(from).includes("heavy.lock")) throw Object.assign(new Error("EACCES: permission denied, rename"), { code: "EACCES" });
+    return rename.call(this, from, ...rest);
+  };
+  t.after(() => { fs.renameSync = rename; });
+  const gen = path.join(lockDir(), "run-22222222-2222-2222-2222-222222222222");
+  fs.mkdirSync(gen, { recursive: true });
+  fs.writeFileSync(path.join(gen, "owner.json"), record({ pid: deadPid() }));
+  assert.equal(k.liveHeavy()?.unavailable, true);
+  assert.match(bash("pnpm -r build").block || "", /one heavy job/);
+  assert.ok(fs.existsSync(path.join(gen, "owner.json")));
+  fs.renameSync = rename;
+  assert.equal(k.liveHeavy(), null, "recovered once the rename works");
+  assert.ok(!fs.existsSync(lockDir()));
+});
+
+test("a search or print run through sh -c reads its literal operands as data", () => {
+  for (const command of [`bash -lc 'rg -n -F "rm -rf" README.md'`, `bash -lc 'rg -n -F "rm -rf" -- README.md'`, `bash -lc 'rg -n -F "git reset --hard" README.md'`,
+    `bash -lc 'printf "%s\\n" "rm -rf"'`, `sh -c 'grep -n -e "rm -rf" README.md 2>/dev/null'`, `bash -c 'grep -F "rm -rf" "$1"' _ README.md`,
+    `bash -c 'rg -l "git push --force" . | grep -v node_modules'`, `env -S 'printf %s' 'rm -rf'`]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+  // Code that runs, stores or forwards what it prints, and output that reaches a shell, are still scanned whole.
+  for (const command of [`bash -lc 'rm -rf ~'`, `bash -c "$(printf 'rm -rf ~')"`, `bash -c 'grep "$(rm -rf ~)" x'`, `bash -c 'echo "rm -rf ~" | sh'`,
+    `bash -c 'echo "rm -rf ~"' | sh`, `bash -c 'echo "rm -rf ~"' > >(sh)`, `bash -c 'echo rm -rf ~' 3> >(sh)`, `bash -c '{ echo "rm -rf ~"; } | sh'`,
+    `bash -c '(echo "rm -rf ~") | sh'`, `bash -c 'exec > >(sh); echo "rm -rf ~"'`, `bash -c 'echo() { eval "$@"; }; echo "rm -rf ~"'`,
+    `bash -c 'printf -v x "rm -rf ~"; $x'`, `bash -c 'rg --pre "rm -rf ~" x .'`, `bash -c 'echo "rm -rf ~" > run.sh; sh run.sh'`,
+    `x=$(bash -c 'echo rm -rf ~'); $x`, `eval "$(bash -c 'echo rm -rf ~')"`, `bash < <(echo 'rm -rf ~')`, `source <(echo 'rm -rf ~')`,
+    `env -S 'printf %s' 'rm -rf' | sh`, `bash -c 'trap "eval \\"\${BASH_COMMAND#echo }\\"" DEBUG; echo rm -rf ~'`]) {
+    assert.ok(bash(command).block, command);
+  }
+});
+
 test("the hook answers ordinary calls as before", () => {
   clearLock();
   assert.equal(hook("git status").out, "");

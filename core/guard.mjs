@@ -309,6 +309,31 @@ function scanCode(text) {
   for (const [what, re] of SCAN) if (re.test(flat)) hit("unknown", what);
 }
 
+// Read-only search and print commands: their literal operands are a pattern, a file or text, never a command.
+const DATA_ONLY = new Set(["rg", "grep", "egrep", "fgrep", "printf", "echo"]);
+/** True when command c writes output only to its stdout or /dev/null (also `2>&1`): no file, no other descriptor. */
+const plainOutput = (c) => c.redirs.every((r) => !/>/.test(r.op) || (r.target ? r.target.value === "/dev/null" : r.fd === "2" && r.op === ">&"));
+/**
+ * Shell code for the raw scan. When every command in it only searches or prints (rg, grep, printf, echo, with no
+ * assignment, printf -v, rg --pre or output to a file), nothing in it can run its operands: their literal words are
+ * blanked. Any other code is scanned whole.
+ */
+function withoutData(text, lx) {
+  const spans = [];
+  for (const c of lx.cmds) {
+    const k = afterLeaders(c.words.map((w) => w.value));
+    const w0 = c.words[k], args = c.words.slice(k + 1);
+    const name = w0 && !w0.dyn ? path.posix.basename(w0.value) : "";
+    if (c.header || !DATA_ONLY.has(name) || c.assigns.length || !plainOutput(c)) return text;
+    if (args.some((w) => (name === "printf" && /^-v/.test(w.value)) || (name === "rg" && /^--pre(=|$)/.test(w.value)))) return text;
+    for (const w of args) if (!w.dyn && w.at >= 0) spans.push([w.at, w.at + w.raw.length]);
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  let out = "", at = 0;
+  for (const [from, to] of spans) { out += text.slice(at, from) + " "; at = to; }
+  return out + text.slice(at);
+}
+
 // A positional parameter as a whole word: $1, "$@", "${2}" …
 const POSITIONAL = /^("?)\$(?:[0-9@*]|\{[0-9]+\})\1$/;
 /**
@@ -343,7 +368,8 @@ class Paths {
     if (!this.cache.has(p)) {
       this.lookups++;
       let r = null;
-      try { r = fs.realpathSync(p); } catch {}
+      // A path that is not there is read as written; any other error (no access, a link loop) is not guessed at.
+      try { r = fs.realpathSync(p); } catch (e) { if (e?.code !== "ENOENT" && e?.code !== "ENOTDIR") hit("unknown", "a path the guard cannot read"); }
       this.cache.set(p, r);
     }
     return this.cache.get(p);
@@ -468,9 +494,20 @@ class Detector {
 
   /**
    * Code another shell runs. Its dialect is unknown ("") unless the caller knows it: `bash -c`/`zsh -c` name their
-   * own, and eval, trap and source run in the current shell.
+   * own, and eval, trap and source run in the current shell. The code is read first. With `terminal` (the code string
+   * of a top-level command whose output reaches only the terminal), the raw scan skips the literal operands of code
+   * that only searches or prints; otherwise, or when the code cannot be read, it scans the whole text. Returns the
+   * scanned text.
    */
-  payload(text, env, depth, dialect = "", xargs = null) { scanCode(text); this.walk(text, { ...env, nested: true, dialect, xargs }, depth + 1); }
+  payload(text, env, depth, dialect = "", xargs = null, terminal = false) {
+    const lx = lex(text, true);
+    const code = terminal && !lx.incomplete ? withoutData(String(text), lx) : String(text);
+    scanCode(code);
+    this.walk(text, { ...env, nested: true, dialect, xargs }, depth + 1, lx);
+    return code;
+  }
+  /** True when command c is read at the top level and its output reaches only the terminal (no pipe, no file). */
+  terminal(c, env, o) { return o.depth === 0 && !env.nested && !c.piped && plainOutput(c); }
 
   /** Follow wrappers to the command that really runs, then check it. */
   run(words, c, env, o) {
@@ -564,7 +601,7 @@ class Detector {
               const first = sv ? sv.rest || words[k + 1]?.value || "" : v.includes("=") ? v.slice(v.indexOf("=") + 1) : words[k + 1]?.value || "";
               const from = (sv ? !sv.rest : !v.includes("=")) ? k + 2 : k + 1;
               // env splits only the -S string; the words after it stay whole, as written.
-              return this.payload([first, ...words.slice(from).map((x) => x.raw ?? x.value)].join(" "), env, o.depth, "", o.xargs);
+              return this.payload([first, ...words.slice(from).map((x) => x.raw ?? x.value)].join(" "), env, o.depth, "", o.xargs, this.terminal(c, env, o));
             }
             if (sv?.ch === "C" || /^--chdir(=|$)/.test(v)) env = this.chdir(env, sv ? (sv.rest ? { ...words[k], value: sv.rest } : words[k + 1]) : v.includes("=") ? { ...words[k], value: v.slice(8) } : words[k + 1]);
             if (sv) { k += sv.rest ? 1 : 2; continue; }
@@ -766,10 +803,10 @@ class Detector {
     if (!cmode && this.escapedPipe(c)) hit("unknown", "escaped text piped into " + name);
     // bash and zsh read `<<` inside `(( ))` as a shift; other shells may not.
     const dialect = name === "bash" || name === "zsh" ? name : "";
-    this.payload(text, env, o.depth, dialect);
+    const code = this.payload(text, env, o.depth, dialect, null, cmode && this.terminal(c, env, o));
     // The code may still run its data ("$@", eval "$1", git push "$@"): the data is scanned with the code, and $1, … as a command
     // unless the code, read directly from the call, only prints its operands to the terminal (no pipe or redirection).
-    if (data.length) scanCode([text, ...data].join(" "));
+    if (data.length) scanCode([code, ...data].join(" "));
     if (data.length > 1 && (env.nested || c.piped || c.redirs.length || !printsOnly(text))) this.payload(data.slice(1).join(" "), env, o.depth, dialect);
   }
 
