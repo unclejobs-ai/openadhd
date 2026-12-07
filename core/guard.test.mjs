@@ -957,6 +957,29 @@ test("a search or print run through sh -c reads its literal operands as data", (
     `bash -c 'rg -l "git push --force" . | grep -v node_modules'`, `env -S 'printf %s' 'rm -rf'`]) {
     assert.deepEqual(bash(command), {}, command);
   }
+  // Ordinary glue around a search: filters after a pipe, `|| true`, a leading literal `cd`, git log/show search values.
+  for (const command of [`bash -lc 'rg -n -F "rm -rf" README.md | head -n 20'`, `bash -lc 'rg -n -F "rm -rf" README.md || true'`,
+    `bash -lc 'cd . && rg -n -F "rm -rf" README.md'`, `bash -lc 'git log --oneline --grep="rm -rf"'`, `bash -lc 'rg -n -F "rm -rf" README.md || :'`,
+    `bash -lc 'rg -n -F "rm -rf" README.md; true'`, `bash -lc 'rg -n "rm -rf" . | cut -d: -f1 | sort -u | uniq -c | tail -n 3'`,
+    `bash -lc 'rg -n "rm -rf" . | wc -l'`, `bash -lc 'rg -n "rm -rf" . | cat -n'`, `bash -lc 'git log -S "rm -rf" --oneline | head'`,
+    `bash -lc 'git --no-pager show -G"git reset --hard" HEAD'`]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+  // The same searches with output into a shell, a file or a program, a variable or substitution, or other glue still block.
+  for (const command of [`bash -lc 'rg -n -F "rm -rf" README.md | sh'`, `bash -lc 'rg -n -F "rm -rf" README.md | head -n 20 | sh'`,
+    `bash -lc 'rg x > f; rm -rf ~'`, `bash -lc 'cd "$D" && rm -rf .'`, `bash -lc 'cd "$D" && rg -n -F "rm -rf" README.md'`,
+    `bash -lc 'rg -n -F "rm -rf" README.md | head -n 20 > out.txt'`, `bash -lc 'rg -n -F "rm -rf" README.md | xargs echo'`,
+    `bash -lc 'rg -n -F "rm -rf" README.md | python3'`, `bash -lc 'rg -n -F "rm -rf" README.md | sort -o run.sh; sh run.sh'`,
+    `bash -lc 'rg -n -F "rm -rf" README.md | sort --compress-program=sh'`, `bash -lc 'rg -n -F "rm -rf" README.md | uniq - run.sh'`,
+    `bash -lc 'rg -n -F "rm -rf" README.md | cat - run.sh'`, `bash -lc 'rg -n -F "rm -rf" README.md | ./head'`,
+    `bash -lc 'rg -n -F "rm -rf" README.md | $PAGER'`, `bash -lc 'rg -n -F "rm -rf" README.md | head -n $(rm -rf ~)'`,
+    `bash -lc 'rg -n -F "rm -rf" README.md || rm -rf ~'`, `bash -lc 'rg -n -F "rm -rf" README.md || true x'`,
+    `bash -lc 'cd . ; rg -n -F "rm -rf" README.md'`, `bash -lc 'rg x README.md && cd . && rg -n -F "rm -rf" README.md'`,
+    `bash -lc 'git log --grep="rm -rf" --output=run.sh; sh run.sh'`, `bash -lc 'git -c core.pager="rm -rf ~" log --grep=x'`,
+    `bash -lc 'git log --grep="$X" -- "rm -rf"'`, `bash -lc 'git log --oneline --grep="rm -rf"' | sh`,
+    `bash -lc 'true() { rm -rf ~; }; rg x || true'`]) {
+    assert.ok(bash(command).block, command);
+  }
   // Code that runs, stores or forwards what it prints, and output that reaches a shell, are still scanned whole.
   for (const command of [`bash -lc 'rm -rf ~'`, `bash -c "$(printf 'rm -rf ~')"`, `bash -c 'grep "$(rm -rf ~)" x'`, `bash -c 'echo "rm -rf ~" | sh'`,
     `bash -c 'echo "rm -rf ~"' | sh`, `bash -c 'echo "rm -rf ~"' > >(sh)`, `bash -c 'echo rm -rf ~' 3> >(sh)`, `bash -c '{ echo "rm -rf ~"; } | sh'`,

@@ -313,20 +313,80 @@ function scanCode(text) {
 const DATA_ONLY = new Set(["rg", "grep", "egrep", "fgrep", "printf", "echo"]);
 /** True when command c writes output only to its stdout or /dev/null (also `2>&1`): no file, no other descriptor. */
 const plainOutput = (c) => c.redirs.every((r) => !/>/.test(r.op) || (r.target ? r.target.value === "/dev/null" : r.fd === "2" && r.op === ">&"));
+// Filters that only read stdin (or a file) and print; they may follow a search in a pipeline.
+const FILTERS = new Set(["head", "tail", "wc", "sort", "uniq", "cut", "cat"]);
+const literal = (w) => !w.dyn && !w.glob && !w.brace;
+/** True for a long option that is `full` or an abbreviation of it (GNU tools accept unambiguous prefixes). */
+const longOf = (v, full) => { const n = v.split("=")[0]; return n.length > 2 && full.startsWith(n); };
 /**
- * Shell code for the raw scan. When every command in it only searches or prints (rg, grep, printf, echo, with no
- * assignment, printf -v, rg --pre or output to a file), nothing in it can run its operands: their literal words are
- * blanked. Any other code is scanned whole.
+ * True when filter `name` with literal words args only prints: no output file (sort -o, uniq's second operand), no
+ * program (sort --compress-program), and cat reads only stdin.
+ */
+function filterOnly(name, args) {
+  if (!args.every(literal)) return false;
+  const v = args.map((w) => w.value);
+  if (name === "cat") return v.every((x) => x.startsWith("-"));
+  if (name === "sort") return !v.some((x) => /^-[^-]*o/.test(x) || longOf(x, "--output") || longOf(x, "--compress-program"));
+  if (name === "uniq") {
+    let operands = 0;
+    for (let i = 0; i < v.length; i++) if (/^-[fsw]$/.test(v[i])) i++; else if (!v[i].startsWith("-") || v[i] === "-") operands++;
+    return operands <= 1;
+  }
+  return true;
+}
+/**
+ * The pattern words of `git [--no-pager] log|show` (values of --grep, -S, -G), or null when the words are not all
+ * literal or may write a file (--output).
+ */
+function gitSearchData(words) {
+  if (!words.every(literal)) return null;
+  let k = 0;
+  while (words[k]?.value === "--no-pager") k++;
+  if (!/^(log|show)$/.test(words[k]?.value || "")) return null;
+  const data = [];
+  for (let i = k + 1; i < words.length; i++) {
+    const v = words[i].value;
+    if (v === "--") break;
+    if (longOf(v, "--output")) return null;
+    if (v === "--grep" || v === "-S" || v === "-G") { if (words[i + 1]) data.push(words[++i]); }
+    else if (/^--grep=/.test(v) || /^-[SG]./.test(v)) data.push(words[i]);
+  }
+  return data;
+}
+/**
+ * Shell code for the raw scan. When every command in it only searches or prints, nothing in it can run its operands,
+ * and the literal words that are data are blanked: all operands of rg, grep, printf and echo (no assignment, printf
+ * -v, rg --pre or output to a file), and the --grep/-S/-G values of git log/show. The code may also hold filters
+ * after a pipe (head, tail, wc, sort, uniq, cut, cat with literal words), `true` or `:`, and a leading `cd <literal
+ * path> &&`. Any other code is scanned whole.
  */
 function withoutData(text, lx) {
   const spans = [];
-  for (const c of lx.cmds) {
+  const blank = (w) => { if (!w.dyn && w.at >= 0) spans.push([w.at, w.at + w.raw.length]); };
+  for (const [i, c] of lx.cmds.entries()) {
     const k = afterLeaders(c.words.map((w) => w.value));
     const w0 = c.words[k], args = c.words.slice(k + 1);
     const name = w0 && !w0.dyn ? path.posix.basename(w0.value) : "";
-    if (c.header || !DATA_ONLY.has(name) || c.assigns.length || !plainOutput(c)) return text;
-    if (args.some((w) => (name === "printf" && /^-v/.test(w.value)) || (name === "rg" && /^--pre(=|$)/.test(w.value)))) return text;
-    for (const w of args) if (!w.dyn && w.at >= 0) spans.push([w.at, w.at + w.raw.length]);
+    // The commands added beside the searches are named bare (no path to some other program).
+    const bare = name && w0.value === name && !w0.quoted;
+    if (c.header || c.assigns.length || !plainOutput(c)) return text;
+    if (DATA_ONLY.has(name)) {
+      if (args.some((w) => (name === "printf" && /^-v/.test(w.value)) || (name === "rg" && /^--pre(=|$)/.test(w.value)))) return text;
+      args.forEach(blank);
+    } else if (bare && name === "git") {
+      const data = gitSearchData(args);
+      if (!data) return text;
+      data.forEach(blank);
+    } else if (bare && FILTERS.has(name)) {
+      if (!c.pipeIn || !filterOnly(name, args)) return text;
+    } else if (bare && (name === "true" || name === ":")) {
+      if (args.length || c.redirs.length) return text;
+    } else if (bare && name === "cd") {
+      // Only first, alone, with one literal path, and followed by `&&` and the next command.
+      const next = lx.cmds[i + 1]?.words[0], to = args[0];
+      if (i || k || args.length !== 1 || !literal(to) || to.value.startsWith("-") || c.redirs.length || c.piped || !next
+        || !(to.at >= 0 && next.at >= 0) || !/^\s*&&\s*$/.test(text.slice(to.at + to.raw.length, next.at))) return text;
+    } else return text;
   }
   spans.sort((a, b) => a[0] - b[0]);
   let out = "", at = 0;
