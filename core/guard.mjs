@@ -309,23 +309,65 @@ function scanCode(text) {
   for (const [what, re] of SCAN) if (re.test(flat)) hit("unknown", what);
 }
 
+// SQL that may run text it holds: dynamic statements, a string passed to a function, psql or sqlite meta-commands
+// (\gexec, .system), MySQL executable comments. Dollar quoting ($$ … $$) is checked per part.
+const SQL_RUNS_TEXT = /\\|\/\*[!+]|\b(exec|execute|prepare|do|call|sp_executesql|dblink\w*)\b|\w\s*\([^)]*['"]|(^|\n)\s*\.[a-z]/i;
+/**
+ * SQL with the text of string literals and quoted names ('…', "…", `…`, a doubled quote inside) and of comments
+ * blanked, so that a keyword there is not read as a statement. Line comments differ by dialect: `--` (standard),
+ * `-- ` with `#` (MySQL), or `--` with `#`. A quote or comment that does not close, or a comment holding /*, keeps the
+ * rest.
+ */
+function sqlBlanked(sql, [space, hash]) {
+  let out = "", i = 0;
+  while (i < sql.length) {
+    const ch = sql[i];
+    let end = -1, keep = " ";
+    if (ch === "'" || ch === '"' || ch === "`") {
+      let j = i + 1;
+      for (; j < sql.length; j++) if (sql[j] === ch) { if (sql[j + 1] === ch) j++; else break; }
+      if (j < sql.length) { end = j + 1; keep = ch + ch; }
+    } else if ((sql.startsWith("--", i) && (!space || i + 2 === sql.length || /\s/.test(sql[i + 2]))) || (hash && ch === "#")) {
+      end = sql.indexOf("\n", i);
+      if (end < 0) end = sql.length;
+    } else if (sql.startsWith("/*", i)) {
+      end = sql.indexOf("*/", i + 2);
+      if (end >= 0 && !sql.slice(i + 2, end).includes("/*")) end += 2; else end = -1;
+    } else { out += ch; i++; continue; }
+    if (end < 0) return out + sql.slice(i);
+    out += keep;
+    i = end;
+  }
+  return out;
+}
+/**
+ * The SQL parts (arguments and stdin) as statements: blanked in each dialect reading (see sqlBlanked), the readings
+ * joined. SQL that may run text (SQL_RUNS_TEXT), and a part with dollar quoting, is kept whole.
+ */
+function sqlStatements(parts) {
+  if (SQL_RUNS_TEXT.test(parts.join("\n"))) return parts.join("\n");
+  const readings = [[false, false], [true, true], [false, true]];
+  return parts.map((sql) => (sql.includes("$") ? sql : readings.map((r) => sqlBlanked(sql, r)).join("\n;\n"))).join("\n");
+}
+
 // Read-only search and print commands: their literal operands are a pattern, a file or text, never a command.
 const DATA_ONLY = new Set(["rg", "grep", "egrep", "fgrep", "printf", "echo"]);
 /** True when command c writes output only to its stdout or /dev/null (also `2>&1`): no file, no other descriptor. */
 const plainOutput = (c) => c.redirs.every((r) => !/>/.test(r.op) || (r.target ? r.target.value === "/dev/null" : r.fd === "2" && r.op === ">&"));
 // Filters that only read stdin (or a file) and print; they may follow a search in a pipeline.
-const FILTERS = new Set(["head", "tail", "wc", "sort", "uniq", "cut", "cat"]);
+const FILTERS = new Set(["head", "tail", "wc", "sort", "uniq", "cut", "cat", "sed"]);
 const literal = (w) => !w.dyn && !w.glob && !w.brace;
 /** True for a long option that is `full` or an abbreviation of it (GNU tools accept unambiguous prefixes). */
 const longOf = (v, full) => { const n = v.split("=")[0]; return n.length > 2 && full.startsWith(n); };
 /**
  * True when filter `name` with literal words args only prints: no output file (sort -o, uniq's second operand), no
- * program (sort --compress-program), and cat reads only stdin.
+ * program (sort --compress-program), cat reads only stdin, and sed is `sed -n '<line>[,<line>]p'` (no other command).
  */
 function filterOnly(name, args) {
   if (!args.every(literal)) return false;
   const v = args.map((w) => w.value);
   if (name === "cat") return v.every((x) => x.startsWith("-"));
+  if (name === "sed") return v.length === 2 && v[0] === "-n" && /^(\d+|\$)(,(\d+|\$))?p$/.test(v[1]);
   if (name === "sort") return !v.some((x) => /^-[^-]*o/.test(x) || longOf(x, "--output") || longOf(x, "--compress-program"));
   if (name === "uniq") {
     let operands = 0;
@@ -334,31 +376,49 @@ function filterOnly(name, args) {
   }
   return true;
 }
+/** The name of the option that takes a value in word v under schema s ("grep", "S" for `-pS`), as bindOptions reads it. */
+function valueOption(v, s) {
+  if (v.startsWith("--")) return v.slice(2).split("=")[0];
+  if (s.alone && /[a-zA-Z0-9]/.test(v[1]) && s.alone.includes(v[1])) return v[1];
+  for (const ch of v.slice(1)) { const at = s.short.indexOf(ch); if (at >= 0 && s.short[at + 1] === ":") return ch; }
+  return "";
+}
 /**
- * The pattern words of `git [--no-pager] log|show` (values of --grep, -S, -G), or null when the words are not all
- * literal or may write a file (--output).
+ * The search words of `git [--no-pager] [-C <path>] log|show|grep`, bound with the subcommand's option table: the
+ * values of --grep, -S and -G (`-pS x` too), and the patterns of git grep (-e values, or the first operand). null when
+ * the words are not all literal or may write a file (--output), or, on git grep, when an option is not in the table
+ * (-O / --open-files-in-pager runs a pager, -f reads a file).
  */
 function gitSearchData(words) {
   if (!words.every(literal)) return null;
   let k = 0;
-  while (words[k]?.value === "--no-pager") k++;
-  if (!/^(log|show)$/.test(words[k]?.value || "")) return null;
-  const data = [];
+  for (;;) {
+    if (words[k]?.value === "--no-pager") k++;
+    else if (words[k]?.value === "-C" && words[k + 1] && !isOpt(words[k + 1].value)) k += 2;
+    else break;
+  }
+  const sub = words[k]?.value || "";
+  if (!/^(log|show|grep)$/.test(sub)) return null;
+  const s = gitTable(sub), b = bindOptions(words, k + 1, s), data = [];
+  let pattern = sub === "grep";
   for (let i = k + 1; i < words.length; i++) {
-    const v = words[i].value;
-    if (v === "--") break;
+    const v = words[i].value, role = b.role[i];
+    if (sub === "grep" && (role === "unknown" || b.maybe[i])) return null;
+    if (role === "operand") { if (pattern) data.push(words[i]); pattern = false; continue; }
+    if (role === "end" || (role === "value" && !b.maybe[i])) continue;
     if (longOf(v, "--output")) return null;
-    if (v === "--grep" || v === "-S" || v === "-G") { if (words[i + 1]) data.push(words[++i]); }
-    else if (/^--grep=/.test(v) || /^-[SG]./.test(v)) data.push(words[i]);
+    if (role !== "opt" && role !== "opt=") continue;
+    const name = valueOption(v, s), value = role === "opt" ? words[i + 1] : words[i];
+    if (sub === "grep" ? name === "e" : /^(grep|S|G)$/.test(name)) { if (value) data.push(value); pattern = false; }
   }
   return data;
 }
 /**
  * Shell code for the raw scan. When every command in it only searches or prints, nothing in it can run its operands,
  * and the literal words that are data are blanked: all operands of rg, grep, printf and echo (no assignment, printf
- * -v, rg --pre or output to a file), and the --grep/-S/-G values of git log/show. The code may also hold filters
- * after a pipe (head, tail, wc, sort, uniq, cut, cat with literal words), `true` or `:`, and a leading `cd <literal
- * path> &&`. Any other code is scanned whole.
+ * -v, rg --pre or output to a file), the --grep/-S/-G values of git log/show and the patterns of git grep. The code may
+ * also hold filters after a pipe (head, tail, wc, sort, uniq, cut, cat, a sed -n line range, with literal words), `true`
+ * or `:`, and a leading `cd <literal path> &&`. Any other code is scanned whole.
  */
 function withoutData(text, lx) {
   const spans = [];
@@ -798,8 +858,10 @@ class Detector {
       return;
     }
     if (SQL.has(name)) {
-      const text = [...values, o.stdin()].join("\n").replace(/\/\*[\s\S]*?\*\//g, " ");
-      if (/\b(drop\s+(table|database|schema)|truncate\s+(table\s+)?[A-Za-z_"`][\w"`.]*)/i.test(text)) this.confirm("DB drop/truncate", [], o);
+      const parts = [...values, o.stdin()], text = parts.join("\n").replace(/\/\*[\s\S]*?\*\//g, " ");
+      // A bare TRUNCATE counts only as a statement, not inside a string or a comment.
+      if (/\b(drop\s+(table|database|schema)|truncate\s+table\s+[A-Za-z_"`])/i.test(text)
+        || /\btruncate\s+(table\s+)?[A-Za-z_"`][\w"`.]*/i.test(sqlStatements(parts))) this.confirm("DB drop/truncate", [], o);
       return;
     }
     if (SHELLS.has(name)) return this.shell(name, args, c, env, o);

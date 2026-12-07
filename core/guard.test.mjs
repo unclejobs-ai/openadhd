@@ -991,6 +991,36 @@ test("a search or print run through sh -c reads its literal operands as data", (
   }
 });
 
+test("a sed -n line range, git log/show/grep searches and SQL string text are data; their unsafe forms still block", () => {
+  const pass = [`bash -lc 'rg -n -F "rm -rf" README.md | sed -n "1,20p"'`, `bash -lc 'git log -pS "rm -rf" -- README.md'`,
+    `bash -lc 'git -C . log --oneline --grep="rm -rf"'`, `bash -lc 'git grep -n -F "rm -rf" -- README.md'`,
+    `sqlite3 -noheader data.db "select sql from sqlite_schema where sql like '%truncate log%'"`];
+  for (const command of [...pass, `bash -lc 'rg -n "rm -rf" . | sed -n 5p | head -n 1'`, `bash -lc 'rg -n "rm -rf" . | sed -n '\\''10,$p'\\'''`,
+    `bash -lc 'git --no-pager -C . grep -n -i -e "rm -rf" -e "git reset --hard" | head'`, `bash -lc 'git -C . --no-pager show -G"rm -rf" HEAD'`,
+    `psql -c "select 1 -- truncate users"`, `psql -c "select 'truncate users'"`, "mysql db <<'EOF'\nselect 'truncate users' # note\nEOF", `echo "select 'it''s', \\"truncate x\\"" | psql db`]) {
+    assert.deepEqual(bash(command), {}, command);
+  }
+  const deny = [`bash -lc 'rg -n -F "rm -rf" README.md | sed -n "1,20p" | sh'`, `bash -lc 'git grep -O"rm -rf ~" x'`, `psql -c 'TRUNCATE users'`];
+  for (const command of [...deny, `bash -lc 'rg -n -F "rm -rf" README.md | sed -n "1,20w run.sh"'`,
+    `bash -lc 'rg -n -F "rm -rf" README.md | sed -n "1e rm -rf ~"'`, `bash -lc 'rg -n -F "rm -rf" README.md | sed "1,20p"'`,
+    `bash -lc 'rg -n -F "rm -rf" README.md | sed -i "1,20p" x'`, `bash -lc 'rg -n -F "rm -rf" README.md | sed -n "1,20p" > out.txt'`,
+    `bash -lc 'rg -n -F "rm -rf" README.md | sed -n "1,$N"p'`, `bash -lc 'git grep --open-files-in-pager="rm -rf ~" x'`,
+    `bash -lc 'git grep -f pats "rm -rf"'`, `bash -lc 'git grep -n "rm -rf" --output=run.sh'`, `bash -lc 'git -c core.pager="rm -rf ~" grep x'`,
+    `bash -lc 'git -C "$D" log --grep="rm -rf"'`, `bash -lc 'git -C . log -pS "rm -rf" --output=run.sh'`, `bash -lc 'git log -pS "rm -rf" -- README.md | sh'`,
+    `psql -c "TRUNCATE users;"`, `psql -c "select 'a'; truncate users"`, `psql -c "select 'it''s'; truncate users"`, `psql -c "select 'x; truncate users"`,
+    `psql -c "select /* x */ 1; truncate users"`, `sqlite3 app.db "select '--' ; truncate users"`, `psql -c "DO \\$\\$ BEGIN EXECUTE 'truncate users'; END \\$\\$"`,
+    `mysql -e "PREPARE s FROM 'truncate users'; EXECUTE s"`, `mysql -e "/*!40101 truncate users */"`, `psql -c "select dblink_exec('truncate users')"`,
+    "psql db <<'EOF'\nselect 'a';\nTRUNCATE users;\nEOF", "echo 'TRUNCATE users' | psql db", "mysql db <<'EOF'\nselect 1 # it's\ntruncate users; select 'x';\nEOF",
+    "psql db <<'EOF'\nselect 1 --it's\ntruncate users; select 'x';\nEOF", `psql -c "/* /* */ it's */ truncate users; select 'x'"`]) {
+    assert.ok(bash(command).block, command);
+  }
+  clearLock();
+  for (const format of ["claude", "agy"]) {
+    for (const command of pass) assert.doesNotMatch(hook(command, process.env, format).out, /deny/, format + ": " + command);
+    for (const command of deny) assert.match(hook(command, process.env, format).out, /deny/, format + ": " + command);
+  }
+});
+
 test("the hook answers ordinary calls as before", () => {
   clearLock();
   assert.equal(hook("git status").out, "");
