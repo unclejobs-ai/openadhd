@@ -43,7 +43,7 @@ import SourceLinks from '../../../components/SourceLinks.astro';
     |---|---|---|
     | `heavy run` | `open-adhd heavy run`<br/>`[--wait sec] -- <cmd>` | Waits for <code>~/.openadhd/<wbr/>heavy.lock.d</code> (default 3600s, timeout exit `75`) and runs `<cmd>`. |
     | `stats` | `open-adhd stats [--json]` | Aggregates rule counts from <code>.openadhd/<wbr/>runtime/<wbr/>events.jsonl</code>. |
-    | `hook` | `open-adhd hook [--format claude\|agy] <Event>` | Reads stdin JSON hook payload and outputs protocol response (fail-open). |
+    | `hook` | `open-adhd hook [--format claude\|agy] <Event>` | Reads stdin JSON hook payload and outputs protocol response (fail-open; a shell call, or a pre-tool payload it cannot read, is denied when its check fails). |
     | `version` | `open-adhd version` / `open-adhd --version` | Prints `0.5.0`. |
     | `install.mjs` | `node install.mjs [--apply] [--doctor]`<br/>`[--only <targets>] [--uninstall]` | Dry-run plan by default; targets: `cli`, `agy`, `claude`, `codex`, `opencode`, `pi`. `--doctor` checks Node, links, JSON, and MCP handshake. |
   </TabItem>

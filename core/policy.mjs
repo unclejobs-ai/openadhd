@@ -6,9 +6,51 @@ import { t } from "./i18n.mjs";
 import { normalizeCommandSig } from "./patterns.mjs";
 import { STAGES, findRoot, load, isOff, ts, git, lines, logEvent, updateSession, warnedRecently } from "./state.mjs";
 import { nowThing, daysSinceDemo } from "./work.mjs";
-import { SHELL_TOOLS, WRITE_TOOLS, PATCH_TOOLS, DESTRUCTIVE, INSTALL_CMD, KILL_SWITCH_TOUCH, segments, expandHome, forbiddenTarget, commandOf, writeTargets } from "./commands.mjs";
+import { SHELL_TOOLS, WRITE_TOOLS, PATCH_TOOLS, INSTALL_CMD, segments, expandHome, commandOf, writeTargets } from "./commands.mjs";
 import { insideBets, ALWAYS_OK } from "./scope.mjs";
-import { HEAVY, runningHeavy } from "./heavy.mjs";
+import { LEGACY_HEAVY, isHeavyCommand, runningHeavy, lockedHeavy, heavyLockDir } from "./heavy.mjs";
+import { legacyCheck, detect, commandWords } from "./guard.mjs";
+import { lex } from "./shell.mjs";
+
+const READ_ONLY_HEAD = /^\s*(sudo\s+)?(grep|rg|pgrep|pkill|ps|ls|cat|echo|printf|head|tail|sed|awk|which|man|wc|less|kill)\b/;
+// The pre-tool check answers within this time (the hook allows 5 s); a heavy state still unknown then blocks.
+const CHECK_MS = 3500;
+// A PowerShell escape (`t, `n, `$ …) or line continuation, which a bash reader takes for an unclosed backtick.
+const PS_ESCAPE = /`(?:[0abefnrtv$"'`]|\r?$)/m;
+
+/**
+ * Shell guard verdict: the original text check first (its block always stands and returns before any lexing), then,
+ * for bash grammar, the new detections on one reading of the command (`read()`). `host` is "bash", "powershell" (the
+ * original check only) or "" (unknown: text with PowerShell escapes is not refused as unreadable). Returns null or
+ * { rule, what, target }. A command the guard fails to read, or an error in either check, blocks, never passes.
+ */
+function shellBlock(cmd, cwd, root, host, read) {
+  let legacy = null;
+  try {
+    legacy = legacyCheck(cmd, cwd, root);
+    if (legacy || host === "powershell") return legacy;
+    return detect(cmd, cwd, root, read(), {}, host === "" && PS_ESCAPE.test(cmd)) || null;
+  } catch (e) {
+    try { logEvent(root, { rule: "guard-error", message: String(e && e.message).slice(0, 200) }); } catch {}
+    return legacy || { rule: "unknown", what: "a command the guard could not read" };
+  }
+}
+/** The command text of a shell-like tool call, or "" (writes and patches carry no command). Reads no file. */
+export function shellCommand(tName, input) {
+  return !PATCH_TOOLS.test(tName) && (SHELL_TOOLS.test(tName) || !WRITE_TOOLS.test(tName)) ? commandOf(input) : "";
+}
+function blockText(v) {
+  if (v.rule === "killswitch") return t("killSwitchBlock");
+  if (v.rule === "forbidden-delete") return t("forbiddenDeleteBlock", { target: v.target });
+  if (v.rule === "unknown") return t("unknownTargetBlock", { what: v.what });
+  return t("irreversibleBlock", { what: v.what, target: v.target || "<target>" });
+}
+/** The block of a shell call whose check failed: no error lets a shell call through. Never throws. */
+export const GUARD_FAILED = "open-adhd — the guard failed while checking this command, so it is blocked.";
+function failedShell(cwd, e) {
+  try { logEvent(findRoot(cwd ?? process.cwd()), { rule: "guard-error", message: String(e && e.message).slice(0, 200) }); } catch {}
+  try { return { block: blockText({ rule: "unknown", what: "a command the guard could not check" }) }; } catch { return { block: GUARD_FAILED }; }
+}
 
 export function recordToolResult({ tool = "", input = {}, error = "", cwd = process.cwd() } = {}) {
   try {
@@ -44,94 +86,114 @@ export function recordToolResult({ tool = "", input = {}, error = "", cwd = proc
   }
 }
 
-/** Returns { block?: string, warn?: string } for one tool call. Never throws.
- * Pass `blocksOnly: true` in PreToolUse so soft warnings are not consumed before PostToolUse. */
-export function evaluateToolCall({ tool = "", input = {}, cwd = process.cwd(), blocksOnly = false } = {}) {
+/**
+ * Returns { block?: string, warn?: string } for one tool call. Never throws. The call is classified first, before any
+ * work that can fail: for a shell call any error blocks (only a pass of the checks lets it through); any other call
+ * fails open. A call whose command cannot be read counts as a shell call.
+ * Pass `blocksOnly: true` in PreToolUse so soft warnings are not consumed before PostToolUse.
+ */
+export function evaluateToolCall({ tool = "", input = {}, cwd, blocksOnly = false } = {}) {
+  const deadline = Date.now() + CHECK_MS;
+  let tName, cmd;
   try {
-    const root = findRoot(cwd);
-    if (isOff(root)) return {};
-    const tName = String(tool);
-    const isPatch = PATCH_TOOLS.test(tName);
-    const cmd = !isPatch && (SHELL_TOOLS.test(tName) || !WRITE_TOOLS.test(tName)) ? commandOf(input) : "";
-    if (cmd) {
-      if (KILL_SWITCH_TOUCH.test(cmd)) {
-        logEvent(root, { rule: "killswitch", tool: tName });
-        return { block: t("killSwitchBlock") };
-      }
-      const { confirmed, parts } = segments(cmd);
-      for (const seg of parts) {
-        const hit = DESTRUCTIVE.map((d) => ({ d, m: seg.match(d.re) })).find((x) => x.m);
-        if (!hit) continue;
-        const target = (hit.d.target(hit.m) || "").trim();
-        if (/^rm|find/.test(hit.d.what) || hit.d.what === "xargs rm") {
-          const bad = target ? forbiddenTarget(target, cwd, root, hit.d.what === "find -delete") : "";
-          if (bad) {
-            logEvent(root, { rule: "forbidden-delete", target: bad });
-            return { block: t("forbiddenDeleteBlock", { target: bad }) };
-          }
-        }
-        const ok = confirmed && (target ? target.split(/\s+/).filter((x) => x && !x.startsWith("-")).every((x) => confirmed.includes(x.replace(/^["']|["']$/g, ""))) : confirmed.length >= 3);
-        if (!ok) {
-          logEvent(root, { rule: "irreversible", what: hit.d.what });
-          return { block: t("irreversibleBlock", { what: hit.d.what, target: target || "<target>" }) };
-        }
-      }
-      const READ_ONLY_HEAD = /^\s*(sudo\s+)?(grep|rg|pgrep|pkill|ps|ls|cat|echo|printf|head|tail|sed|awk|which|man|wc|less|kill)\b/;
-      const heavySeg = segments(cmd).parts.some((seg) => !READ_ONLY_HEAD.test(seg) && HEAVY.some((re) => re.test(seg)));
-      if (heavySeg && !/\bopen-?adhd(\.mjs)?["']?\s+heavy\s+run\b/.test(cmd)) {
-        const live = runningHeavy();
-        if (live) {
-          logEvent(root, { rule: "heavy-block" });
-          return { block: t("heavyBlock", { pid: live.pid, cmd: String(live.cmd).slice(0, 80) }) };
-        }
-        if (!blocksOnly && root && !warnedRecently(root, "heavy")) return { warn: t("heavyWarn") };
-      }
-      if (!blocksOnly && INSTALL_CMD.test(cmd) && root && !warnedRecently(root, "install:" + cmd.slice(0, 60))) {
-        logEvent(root, { rule: "install-pull" });
-        return { warn: t("installWarn", { now: nowThing(root) || t("none") }) };
-      }
-      return {};
-    }
-    const targets = writeTargets(tName, input);
-    if (!targets.length) return {};
-    for (const w of targets) {
-      const abs = path.resolve(cwd, expandHome(w.path));
-      if (/(^|\/)\.openadhd\/off$/.test(abs) || abs === path.join(os.homedir(), ".openadhd", "off")) {
-        logEvent(root, { rule: "killswitch", tool: tName });
-        return { block: t("killSwitchBlock") };
-      }
-    }
-    if (!root) return {};
-    const s = load(root);
-    const active = s.bets.filter((b) => b.status === "active");
-    const outside = [];
-    for (const w of targets) {
-      const abs = path.resolve(cwd, expandHome(w.path));
-      const rel = path.relative(root, abs);
-      if (rel.startsWith("..") || ALWAYS_OK.test(rel)) continue;
-      const inside = insideBets(rel, active);
-      const isNew = w.kind === "add" || (w.kind === "write" && !fs.existsSync(abs));
-      if (s.stage === "ship" && s.freezeInShip && inside === false && isNew) {
-        logEvent(root, { rule: "ship-freeze", path: rel });
-        return { block: t("shipFreezeBlock", { rel }) };
-      }
-      if (blocksOnly) continue;
-      if (inside === false) outside.push(rel);
-      if (inside === null && STAGES.indexOf(s.stage) <= 1 && !active.length && !warnedRecently(root, "nobet")) {
-        return { warn: t("noBetWarn") };
-      }
-    }
-    if (blocksOnly) return {};
-    const fresh = outside.filter((rel) => !warnedRecently(root, "scope:" + rel));
-    if (fresh.length) {
-      logEvent(root, { rule: "scope-warn", paths: fresh });
-      return { warn: t("scopeWarn", { paths: fresh.slice(0, 3).join(", "), bets: active.map((b) => b.id).join(", ") }) };
-    }
-    return {};
+    tName = String(tool);
+    cmd = shellCommand(tName, input);
   } catch (e) {
-    try { logEvent(findRoot(cwd), { rule: "guard-error", message: String(e && e.message).slice(0, 200) }); } catch {}
+    return failedShell(cwd, e);
+  }
+  if (cmd) {
+    try {
+      return shellCall(tName, cmd, cwd ?? process.cwd(), blocksOnly, deadline);
+    } catch (e) {
+      return failedShell(cwd, e);
+    }
+  }
+  try {
+    return otherCall(tName, input, cwd ?? process.cwd(), blocksOnly);
+  } catch (e) {
+    try { logEvent(findRoot(cwd ?? process.cwd()), { rule: "guard-error", message: String(e && e.message).slice(0, 200) }); } catch {}
     return {};
   }
+}
+
+/** A shell call: block, warn or {} (pass). Any error it throws blocks the call (evaluateToolCall). */
+function shellCall(tName, cmd, cwd, blocksOnly, deadline) {
+  const root = findRoot(cwd);
+  if (isOff(root)) return {};
+  const host = /^powershell$/i.test(tName) ? "powershell" : /^bash$/i.test(tName) ? "bash" : "";
+  // One reading of the command, made when first needed; a reader error is thrown to the check that asked for it.
+  let lx;
+  const read = () => (lx ??= lex(cmd));
+  const verdict = shellBlock(cmd, cwd, root, host, read);
+  if (verdict) {
+    const rule = verdict.rule === "unknown" ? "irreversible" : verdict.rule;
+    logEvent(root, rule === "killswitch" ? { rule, tool: tName } : rule === "forbidden-delete" ? { rule, target: verdict.target } : { rule, what: verdict.what });
+    return { block: blockText(verdict) };
+  }
+  // Until a command is known not to be heavy, an error blocks it, as the original check could have.
+  try {
+    const legacyHeavy = segments(cmd).parts.some((seg) => !READ_ONLY_HEAD.test(seg) && LEGACY_HEAVY.some((re) => re.test(seg))) && !/\bopen-?adhd(\.mjs)?["']?\s+heavy\s+run\b/.test(cmd);
+    // The original forms keep the original check (lock or process list); forms only the new reader sees block only on the lock.
+    if (legacyHeavy || (host !== "powershell" && commandWords(cmd, read()).some((words) => isHeavyCommand(words)))) {
+      const live = legacyHeavy ? runningHeavy(process.pid, deadline) : lockedHeavy(deadline);
+      if (live) {
+        logEvent(root, { rule: "heavy-block" });
+        if (live.lockUnreadable) return { block: t("heavyLockBlock", { path: heavyLockDir() }) };
+        return { block: live.unavailable ? t("heavyScanBlock") : t("heavyBlock", { pid: live.pid, cmd: String(live.cmd).slice(0, 80) }) };
+      }
+      if (!blocksOnly && root && !warnedRecently(root, "heavy")) return { warn: t("heavyWarn") };
+    }
+  } catch (e) {
+    try { logEvent(root, { rule: "guard-error", message: String(e && e.message).slice(0, 200) }); } catch {}
+    return { block: t("heavyScanBlock") };
+  }
+  if (!blocksOnly && INSTALL_CMD.test(cmd) && root && !warnedRecently(root, "install:" + cmd.slice(0, 60))) {
+    logEvent(root, { rule: "install-pull" });
+    return { warn: t("installWarn", { now: nowThing(root) || t("none") }) };
+  }
+  return {};
+}
+
+/** A write, patch or other call: block (kill switch, ship freeze), warn or {}. Errors fail open (evaluateToolCall). */
+function otherCall(tName, input, cwd, blocksOnly) {
+  const root = findRoot(cwd);
+  if (isOff(root)) return {};
+  const targets = writeTargets(tName, input);
+  if (!targets.length) return {};
+  for (const w of targets) {
+    const abs = path.resolve(cwd, expandHome(w.path));
+    if (/(^|\/)\.openadhd\/off$/.test(abs) || abs === path.join(os.homedir(), ".openadhd", "off")) {
+      logEvent(root, { rule: "killswitch", tool: tName });
+      return { block: t("killSwitchBlock") };
+    }
+  }
+  if (!root) return {};
+  const s = load(root);
+  const active = s.bets.filter((b) => b.status === "active");
+  const outside = [];
+  for (const w of targets) {
+    const abs = path.resolve(cwd, expandHome(w.path));
+    const rel = path.relative(root, abs);
+    if (rel.startsWith("..") || ALWAYS_OK.test(rel)) continue;
+    const inside = insideBets(rel, active);
+    const isNew = w.kind === "add" || (w.kind === "write" && !fs.existsSync(abs));
+    if (s.stage === "ship" && s.freezeInShip && inside === false && isNew) {
+      logEvent(root, { rule: "ship-freeze", path: rel });
+      return { block: t("shipFreezeBlock", { rel }) };
+    }
+    if (blocksOnly) continue;
+    if (inside === false) outside.push(rel);
+    if (inside === null && STAGES.indexOf(s.stage) <= 1 && !active.length && !warnedRecently(root, "nobet")) {
+      return { warn: t("noBetWarn") };
+    }
+  }
+  if (blocksOnly) return {};
+  const fresh = outside.filter((rel) => !warnedRecently(root, "scope:" + rel));
+  if (fresh.length) {
+    logEvent(root, { rule: "scope-warn", paths: fresh });
+    return { warn: t("scopeWarn", { paths: fresh.slice(0, 3).join(", "), bets: active.map((b) => b.id).join(", ") }) };
+  }
+  return {};
 }
 
 export function stopReminders(cwd = process.cwd()) {

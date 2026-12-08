@@ -1,3 +1,4 @@
+import "./fixture-env.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -6,6 +7,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import * as k from "./openadhd.mjs";
 import { analyzePatterns, normalizeCommandSig } from "./patterns.mjs";
+
 
 function repo() {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-pat-")));

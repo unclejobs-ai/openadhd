@@ -8,7 +8,28 @@ import { check, gate, gateTick, stageNext } from "./check.mjs";
 import { compass, statusSnapshot } from "./compass.mjs";
 import { gitRoot } from "./commands.mjs";
 import { heavyRun } from "./heavy.mjs";
-import { readStdin, hookResponse, hookResponseAgy } from "./hooks.mjs";
+import { readStdin, readPreToolPayload, hookResponse, hookResponseAgy, boundedPreToolUse, preToolFallback } from "./hooks.mjs";
+
+/**
+ * `open-adhd hook [--format claude|agy] <Event>`. PreToolUse: a shell call, or a payload that cannot be read, is denied
+ * on any failure (boundedPreToolUse); other calls and events fail open.
+ */
+function hook(args) {
+  const format = str(flag(args, "format", "claude")).toLowerCase();
+  const event = args.shift();
+  const write = (out) => { if (out) process.stdout.write(JSON.stringify(out)); return 0; };
+  if (event === "PreToolUse") {
+    const payload = readPreToolPayload();
+    return boundedPreToolUse(format, payload).then(write, () => write(preToolFallback(format, payload)));
+  }
+  let out = null;
+  try {
+    out = format === "agy" ? hookResponseAgy(event, readStdin()) : hookResponse(event, readStdin());
+  } catch {
+    out = format === "agy" ? {} : null;
+  }
+  return write(out);
+}
 
 function flag(args, name, def = undefined) {
   const i = args.indexOf("--" + name);
@@ -27,6 +48,8 @@ const str = (v) => (typeof v === "string" ? v : "");
 export function main(argv = process.argv.slice(2)) {
   const args = [...argv];
   const cmd = args.shift();
+  // The hook reads neither the working directory nor the language first: a pre-tool call is classified before any lookup.
+  if (cmd === "hook") return hook(args);
   const cwd = process.cwd();
   const lang = resolveLang();
   const ko = lang === "ko";
@@ -208,18 +231,6 @@ export function main(argv = process.argv.slice(2)) {
         for (const e of ev) by[e.rule] = (by[e.rule] || 0) + 1;
         if (flag(args, "json")) { console.log(JSON.stringify({ total: ev.length, byRule: by }, null, 2)); return 0; }
         console.log(Object.keys(by).length ? Object.entries(by).map(([k, v]) => `${k}\t${v}`).join("\n") : (ko ? "아직 기록 없음" : "No events yet"));
-        return 0;
-      }
-      case "hook": {
-        const format = str(flag(args, "format", "claude")).toLowerCase();
-        const event = args.shift();
-        let out = null;
-        try {
-          out = format === "agy" ? hookResponseAgy(event, readStdin()) : hookResponse(event, readStdin());
-        } catch {
-          out = format === "agy" ? (event === "PreToolUse" ? { decision: "allow" } : {}) : null;
-        }
-        if (out) process.stdout.write(JSON.stringify(out));
         return 0;
       }
       case "version":

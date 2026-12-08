@@ -22,4 +22,7 @@ export * from "./cli.mjs";
 const isMain = (() => {
   try { return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; }
 })();
-if (isMain) process.exitCode = main();
+if (isMain) Promise.resolve(main()).then(
+  (code) => { process.exitCode = code; },
+  (error) => { console.error(error.message); process.exitCode = 1; },
+);
