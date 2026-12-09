@@ -4,6 +4,7 @@ import path from "node:path";
 import { resolveLang, t } from "./i18n.mjs";
 import { QUEUE_MAX, DEFAULT_BET_WEEKS, LESSON_BLOCK_MAX, VERDICTS, kpath, load, save, appendJsonl, readJsonl, ts, days, updateSession } from "./state.mjs";
 import { CLOSE_HOW, setThread, closeThread, currentThread, targetThread } from "./thread.mjs";
+import { parkIdea, dropIdea, resumeParked } from "./parked.mjs";
 
 // ---------- bets / parking / decisions / lessons / demos ----------
 export function betAdd(root, title, paths = [], weeks = DEFAULT_BET_WEEKS) {
@@ -36,8 +37,9 @@ export function betDone(root, id, status = "done") {
   save(root, s);
   return next?.status === "active" ? next.id : null;
 }
-export function notNow(root, idea) {
-  fs.appendFileSync(kpath(root, "notnow.md"), `- ${ts().slice(0, 10)} ${idea}\n`);
+/** NOT NOW is a parked item (parked.mjs), kept in the home folder per repo; .openadhd/notnow.md is no longer written. */
+export function notNow(target, idea, why = "", source = "cli") {
+  return parkIdea(target, idea, { why, source });
 }
 export function decide(root, d) {
   const rec = { at: ts(), ...d };
@@ -84,6 +86,8 @@ export function demo(root, what) {
 export function setNow(target, thing) {
   const th = setThread(target, thing, "explicit");
   if (!th) throw new Error("open-adhd: could not save the thread (switched off, or ~/.openadhd is not writable)");
+  // Setting a parked idea as the thread takes it out of Parked.
+  resumeParked(target, th.text);
   return th;
 }
 /** Close the current thread: how is done | not | drop (true / false mean done / not). Throws when there is none. */
@@ -100,8 +104,11 @@ export function nowThing(target) {
 export function triage(root, what, v, why = "") {
   if (!["now", "notnow", "never"].includes(v)) throw new Error(t("triageInvalid"));
   if (!what) throw new Error(t("triageUsage"));
-  appendJsonl(kpath(root, "triage.jsonl"), { at: ts(), what, verdict: v, why, now: nowThing(root) });
-  if (v === "notnow") notNow(root, what + (why ? ` — ${why}` : ""));
+  // NOT NOW parks the pull and NEVER drops it (parked.mjs); the receipt names the dropped item, so it is not imported twice.
+  const now = nowThing(root);
+  if (v === "notnow") notNow(root, what, why, "triage");
+  const dropped = v === "never" ? dropIdea(root, what, why || "NEVER (triage)", { source: "triage" }).id : "";
+  appendJsonl(kpath(root, "triage.jsonl"), { at: ts(), what, verdict: v, why, now, ...(dropped ? { dropped } : {}) });
   if (v === "now") setNow(root, what);
 }
 export function daysSinceDemo(root) {

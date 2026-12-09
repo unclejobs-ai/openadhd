@@ -6,7 +6,8 @@ import { t } from "./i18n.mjs";
 import { kpath, isOff, updateSession, queueNudge, drainNudges, scopeOf, fire, settle } from "./state.mjs";
 import { threadOnPrompt, lastThread, threadShown, endSessionThreads, daysAgo, oneLine } from "./thread.mjs";
 import { compass, compassHash } from "./compass.mjs";
-import { looksLikePull } from "./commands.mjs";
+import { looksLikePull, isTypedRequest, ownText } from "./commands.mjs";
+import { recallDropped } from "./parked.mjs";
 import { recordToolResult, evaluateToolCall, stopReminders, shellCommand, GUARD_FAILED } from "./policy.mjs";
 
 // The pre-tool hook answers by this time after the process started (the hook allows 5 s), whatever the check is doing.
@@ -59,12 +60,31 @@ function threadNotes(scope, { prompt, text, subagent = false, source }) {
       threadShown(scope, last, "session-start");
     }
   }
-  if (prompt && !captured && thread && looksLikePull(text)) {
+  // A typed request (never a brief, notification, hand-back or sub-agent prompt) naming an idea dropped in this repo.
+  const recall = prompt && !subagent && isTypedRequest(text) ? recallDropped(scope, ownText(text), "prompt") : null;
+  if (recall) {
+    notes.push(recall.model);
+    user = recall.user;
+  }
+  if (prompt && !captured && !subagent && thread && looksLikePull(text)) {
     fire(scope, "pull", { rule: "pull-prompt" });
     threadShown(scope, thread, "pull-note");
     notes.push(t("pullNote", { now: oneLine(thread.text) }));
+    if (!user) user = t("pullPark", { thread: oneLine(thread.text) });
   }
   return { notes, user, captured };
+}
+/**
+ * A new prompt settles what the session left open: a block never re-run is "abandoned"; a pull note or dropped recall
+ * nothing acted on is "ignored" one prompt later, since the person's answer to it ("park it") is usually the next
+ * prompt and the command it leads to runs after that prompt.
+ */
+function settleOnPrompt(scope) {
+  settle(scope, ["pull", "block", "recall"], (item) => {
+    if (item.kind === "block") return "abandoned";
+    item.prompts = (Number(item.prompts) || 0) + 1;
+    return item.prompts >= 2 ? "ignored" : "";
+  });
 }
 /**
  * True when the compass with hash `h` was already given: to this session (kept in its session file, so sessions with
@@ -100,8 +120,8 @@ export function hookResponse(event, payload = {}) {
   }
   if (event === "SessionStart" || event === "UserPromptSubmit") {
     const prompt = event === "UserPromptSubmit";
-    // A new prompt settles what this session left open: pull notes nothing acted on, blocks never re-run.
-    if (prompt) settle(scope, ["pull", "block"], (item) => item.kind === "pull" ? "ignored" : "abandoned");
+    // A new prompt settles what this session left open (settleOnPrompt).
+    if (prompt) settleOnPrompt(scope);
     const { notes, user, captured } = threadNotes(scope, { prompt, text: payload.prompt, subagent: !!payload.agent_id, source: payload.source });
     const reply = (lines) => lines.length || user ? { ...(user ? { systemMessage: user } : {}), ...(lines.length ? { hookSpecificOutput: { hookEventName: event, additionalContext: lines.join("\n") } } : {}) } : null;
     if (!root) return reply(notes);
@@ -244,7 +264,7 @@ export function hookResponseAgy(event, payload = {}) {
   }
   if (event === "PreInvocation") {
     const isFirstInvocation = payload.invocationNum === undefined || Number(payload.invocationNum) <= 1;
-    if (isFirstInvocation) settle(scope, ["pull", "block"], (item) => item.kind === "pull" ? "ignored" : "abandoned");
+    if (isFirstInvocation) settleOnPrompt(scope);
     // The thread and the pull note on the first invocation of a turn; a repeated input in the same conversation is
     // not noted twice.
     const pullKey = `${payload.conversationId || ""}:${String(payload.lastUserInput || "").trim()}`;

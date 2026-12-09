@@ -5,6 +5,7 @@ import { analyzePatterns } from "./patterns.mjs";
 import { VERSION, STAGES, kpath, load, days } from "./state.mjs";
 import { nowThing } from "./work.mjs";
 import { currentThread } from "./thread.mjs";
+import { openParked } from "./parked.mjs";
 import { check, gate } from "./check.mjs";
 
 // ---------- compass (facts, short, KV-cache friendly) ----------
@@ -13,7 +14,7 @@ export function compass(root, { lang = resolveLang(), includePattern = true, ses
   const ns = s.northStar?.sentence || "";
   const active = s.bets.filter((b) => b.status === "active");
   const queued = s.bets.filter((b) => b.status === "queued").length;
-  const parked = (fs.existsSync(kpath(root, "notnow.md")) ? fs.readFileSync(kpath(root, "notnow.md"), "utf8").match(/^- /gm) || [] : []).length;
+  const parked = openParked({ root, cwd: root, session }).length;
   const bet = active.map((b) => {
     const left = b.due ? Math.ceil(days(new Date(b.due) - Date.now())) : null;
     const due = left === null ? "" : left < 0 ? ` · ${t("dueOverdue", { n: -left }, lang)}` : ` · ${t("dueLeft", { n: left }, lang)}`;

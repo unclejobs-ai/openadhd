@@ -3,7 +3,8 @@ import { resolveLang, stageLabel, verdictLabel, t } from "./i18n.mjs";
 import { analyzePatterns } from "./patterns.mjs";
 import { VERSION, STAGES, DEFAULT_BUDGET, DEFAULT_BET_WEEKS, findRoot, load, save, init, readEvents, repoOf } from "./state.mjs";
 import { betAdd, betDone, notNow, decide, verdict, lesson, demo, setNow, closeNow, nowThing, triage } from "./work.mjs";
-import { lastThread, daysAgo, oneLine } from "./thread.mjs";
+import { lastThread, currentThread, daysAgo, oneLine } from "./thread.mjs";
+import { openParked, findParked, dropIdea } from "./parked.mjs";
 import { check, gate, gateTick, stageNext } from "./check.mjs";
 import { compass, statusSnapshot } from "./compass.mjs";
 import { gitRoot } from "./commands.mjs";
@@ -154,6 +155,17 @@ export function main(argv = process.argv.slice(2)) {
         const scope = { root: findRoot(cwd), cwd, session: process.env.CLAUDE_CODE_SESSION_ID || "" };
         const asJson = !!flag(args, "json");
         const id = str(flag(args, "thread", ""));
+        // `drop "<idea>" --why "<reason>"` drops an idea (parked.mjs); `drop ["<why>"] [--thread <id>]` closes the thread.
+        const why = cmd === "drop" && !id ? flag(args, "why") : undefined;
+        if (why !== undefined) {
+          if (typeof why !== "string" || !why.trim() || !args.length) throw new Error(t("dropUsage"));
+          const d = dropIdea(scope, args.join(" "), why);
+          if (asJson) console.log(JSON.stringify({ dropped: d.text, why: d.why, id: d.id }, null, 2));
+          else console.log(t("droppedSaved", { text: oneLine(d.text) }));
+          return 0;
+        }
+        // `now <id>` with the id of a parked idea sets that idea as the thread (setNow takes it out of Parked).
+        if (cmd === "now" && args.length === 1) { const p = findParked(scope, args[0]); if (p && p.id === args[0]) args[0] = p.text; }
         const out = str(flag(args, "output", ""));
         const how = cmd !== "now" ? cmd : (args[0] === "done" || args[0] === "not") ? args.shift() : "";
         if (how) {
@@ -178,10 +190,24 @@ export function main(argv = process.argv.slice(2)) {
         }
         return 0;
       }
+      case "park":
       case "notnow": {
-        const root = need(findRoot(cwd));
-        notNow(root, args.join(" "));
-        console.log(ko ? `NOT NOW에 적었습니다. NOW로 돌아가세요: ${nowThing(root) || "(없음)"}` : `Parked in NOT NOW. Return to NOW: ${nowThing(root) || "(none)"}`);
+        // Works with no init: parked ideas (NOT NOW) of this repo in ~/.openadhd. `notnow` is the old name.
+        const scope = { root: findRoot(cwd), cwd, session: process.env.CLAUDE_CODE_SESSION_ID || "" };
+        const asJson = !!flag(args, "json");
+        const it = notNow(scope, args.join(" "));
+        const th = currentThread(scope);
+        if (asJson) console.log(JSON.stringify({ parked: it.text, id: it.id, thread: th?.text || null }, null, 2));
+        else console.log(t("parkedSaved", { text: oneLine(it.text), back: th ? t("parkedBack", { thread: oneLine(th.text) }) : "" }));
+        return 0;
+      }
+      case "parked": {
+        const scope = { root: findRoot(cwd), cwd, session: "" };
+        const items = openParked(scope);
+        if (flag(args, "json")) { console.log(JSON.stringify(items.map((it) => ({ id: it.id, text: it.text, why: it.why || null, at: it.at })), null, 2)); return 0; }
+        if (!items.length) { console.log(t("parkedNone")); return 0; }
+        for (const it of items) { const n = daysAgo(it.at); console.log(t("parkedLine", { id: it.id, age: n === 0 ? t("ageToday") : n === 1 ? t("ageYesterday") : t("ageDays", { n }), text: oneLine(it.text) })); }
+        console.log(t("parkedHint", { n: items.length }));
         return 0;
       }
       case "triage": {
@@ -259,7 +285,8 @@ export function main(argv = process.argv.slice(2)) {
   open-adhd patterns [--json]
   open-adhd now ["<one thing>"] [--json] · works in any repo, no init
   open-adhd done ["<artifact>"] | not | drop ["<why>"] [--thread <id>] [--json]
-  open-adhd notnow "<parked idea>"
+  open-adhd park "<idea>" · open-adhd parked [--json] · any repo, no init (notnow is the old name)
+  open-adhd drop "<idea>" --why "<reason>" · remembered: a later prompt or install naming it says so
   open-adhd triage "<pull>" --verdict now|notnow|never --why "..."
   open-adhd set north|who|pain|promise|nongoal|channel|budget|stage|freeze <val>
   open-adhd bet add "<title>" --paths "src/a/**" [--weeks 2] | done|drop <id> [--json]

@@ -227,7 +227,9 @@ export function warnedRecently(target, key) {
 //   block: a later guarded call of the same command — "confirmed-rerun" (with the confirm marker) or "retried";
 //          other calls in between leave it open; the next prompt settles it "abandoned" (pi has no prompt hook).
 //   loop:  the next shell result — "repeated" (same command failed), "recovered" (same command ran), "changed".
-//   pull:  "acted" (an open-adhd now / notnow / triage command ran), else "ignored" at the next prompt.
+//   pull:  "parked" (open-adhd park / notnow ran), "dropped" (open-adhd drop), "acted" (now / triage), else "ignored"
+//          at the second prompt after it (the first is usually the answer to the note).
+//   recall (a dropped idea named again): settled the same way as a pull.
 const OPEN_MAX = 5;
 export function fire(target, kind, ev, key = "") {
   try {
