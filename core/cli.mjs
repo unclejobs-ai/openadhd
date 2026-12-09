@@ -3,7 +3,7 @@ import { resolveLang, stageLabel, verdictLabel, t } from "./i18n.mjs";
 import { analyzePatterns } from "./patterns.mjs";
 import { VERSION, STAGES, DEFAULT_BUDGET, DEFAULT_BET_WEEKS, findRoot, load, save, init, readEvents, repoOf } from "./state.mjs";
 import { betAdd, betDone, notNow, decide, verdict, lesson, demo, setNow, closeNow, nowThing, triage } from "./work.mjs";
-import { lastThread, currentThread, daysAgo, oneLine } from "./thread.mjs";
+import { lastThread, currentThread, targetThread, keepThread, daysAgo, oneLine } from "./thread.mjs";
 import { openParked, findParked, dropIdea } from "./parked.mjs";
 import { check, gate, gateTick, stageNext } from "./check.mjs";
 import { compass, statusSnapshot } from "./compass.mjs";
@@ -193,6 +193,19 @@ export function main(argv = process.argv.slice(2)) {
         }
         return 0;
       }
+      case "keep": {
+        // Keep the thread for next time (the answer to a close-ask): it stays open and is shown at the next session start.
+        const scope = { root: findRoot(cwd), cwd, session: hostSession() };
+        const asJson = !!flag(args, "json");
+        const id = flag(args, "thread", "");
+        if (id === true) throw new Error("open-adhd keep [--thread <id>]");
+        const th = targetThread(scope, str(id));
+        if (!th) throw new Error(t("nowMissing"));
+        if (!keepThread(scope, th)) throw new Error("open-adhd is switched off");
+        if (asJson) console.log(JSON.stringify({ kept: th.text, thread: th.id }, null, 2));
+        else console.log(t("threadKept", { text: oneLine(th.text) }));
+        return 0;
+      }
       case "park":
       case "notnow": {
         // Works with no init: parked ideas (NOT NOW) of this repo in ~/.openadhd. `notnow` is the old name.
@@ -288,6 +301,7 @@ export function main(argv = process.argv.slice(2)) {
   open-adhd patterns [--json]
   open-adhd now ["<one thing>"] [--json] · works in any repo, no init
   open-adhd done ["<artifact>"] | not | drop ["<why>"] [--thread <id>] [--json]
+  open-adhd keep [--thread <id>] [--json] · keep the thread for next time
   open-adhd park "<idea>" · open-adhd parked [--json] · any repo, no init (notnow is the old name)
   open-adhd drop "<idea>" --why "<reason>" · remembered: a later prompt or install naming it says so
   open-adhd triage "<pull>" --verdict now|notnow|never --why "..."

@@ -4,13 +4,18 @@
 //   { op: "end",   id, repo, at }                 the session ended with the thread still undecided
 //   { op: "resume", id, repo, at }                its session came back (a prompt after the end)
 //   { op: "close", id, repo, how, output?, at }   how: done | not | drop | replaced
+//   { op: "ask",   id, repo, ev, at }             the person was asked once to close it (close-ask, slice 6)
+//   { op: "keep",  id, repo, at }                 the person chose to keep it for next time
 // A thread is undecided until a close row. An ended thread is listed at the next session start; it stays current only
 // for its own session (a resume). Records (events.jsonl) carry thread ids only, never the text: "thread-set" is the fired row (its id is
-// the thread's `ev`), the close is its outcome row, and "thread-shown" / "thread-ended" are plain rows.
+// the thread's `ev`), the close is its outcome row, and "thread-shown" / "thread-ended" are plain rows. "close-ask" is
+// a fired row too (its id is the ask row's `ev`), with exactly one outcome: done / not / dropped / replaced when the
+// thread is closed, kept, or unanswered when its session ends first.
 import path from "node:path";
 import crypto from "node:crypto";
-import { homeDir, appendJsonl, readJsonl, ts, logEvent, repoOf, isOff, kpath, hash, asScope } from "./state.mjs";
+import { homeDir, appendJsonl, readJsonl, ts, logEvent, repoOf, isOff, kpath, hash, asScope, readSession, updateSession } from "./state.mjs";
 import { isTypedRequest, ownText } from "./commands.mjs";
+import { t } from "./i18n.mjs";
 
 export const threadsFile = () => path.join(homeDir(), "threads.jsonl");
 export const CLOSE_HOW = ["done", "not", "drop"];
@@ -19,6 +24,8 @@ const TEXT_MAX = 100;
 const ACK = /^(hi|hello|hey|ok(ay)?|yes|yep|no|nope|y|n|thanks?( you)?|ty|continue|go( on)?|proceed|keep going|계속(해|하자)?|ㄱㄱ|응|네|예|ㅇㅇ|좋아|고마워|안녕)[\s.!?~]*$/i;
 const newId = () => crypto.randomBytes(4).toString("hex");
 const undecided = (th) => !th.closed;
+// The close-ask outcome a close records.
+const ASK_OUTCOME = { done: "done", not: "not", drop: "dropped", replaced: "replaced" };
 
 /** The local calendar day of a time ("YYYY-MM-DD"): "today" turns at local midnight, not at UTC midnight. */
 export function localDay(at = Date.now()) {
@@ -52,10 +59,16 @@ function fold(rows, repo) {
   for (const r of rows) {
     if (!r || r.repo !== repo || typeof r.id !== "string") continue;
     const th = byId.get(r.id);
-    if (r.op === "open" && !th) byId.set(r.id, { id: r.id, session: String(r.session || ""), text: String(r.text || ""), source: r.source, ev: r.ev, at: r.at, ended: false, closed: "" });
-    else if (r.op === "end" && th) th.ended = true;
-    else if (r.op === "resume" && th) th.ended = false;
-    else if (r.op === "close" && th && !th.closed) Object.assign(th, { closed: String(r.how || ""), closedAt: r.at, output: r.output });
+    if (r.op === "open" && !th) byId.set(r.id, { id: r.id, session: String(r.session || ""), text: String(r.text || ""), source: r.source, ev: r.ev, at: r.at, ended: false, closed: "", ask: "", answer: "" });
+    else if (!th) continue;
+    else if (r.op === "ask" && !th.ask && !th.closed) th.ask = String(r.ev || "");
+    else if (r.op === "keep" && th.ask && !th.answer) th.answer = "kept";
+    else if (r.op === "end") { th.ended = true; if (th.ask && !th.answer) th.answer = "unanswered"; }
+    else if (r.op === "resume") th.ended = false;
+    else if (r.op === "close" && !th.closed) {
+      Object.assign(th, { closed: String(r.how || ""), closedAt: r.at, output: r.output });
+      if (th.ask && !th.answer) th.answer = ASK_OUTCOME[th.closed] || th.closed;
+    }
   }
   const at = (th) => Date.parse(th.at) || 0;
   return [...byId.values()].sort((a, b) => at(a) - at(b));
@@ -158,7 +171,58 @@ export function closeThread(target, th, how, output = "") {
   if (!th || isOff(s.root)) return null;
   appendJsonl(threadsFile(), { op: "close", id: th.id, repo: repoOf(s), how, ...(output ? { output: String(output) } : {}), at: ts() });
   logEvent(s, { rule: "outcome", of: th.ev, fired: "thread-set", outcome: how, thread: th.id });
+  askAnswered(s, th, ASK_OUTCOME[how] || how);
   return { ...th, closed: how };
+}
+/** The one outcome row of a close-ask, when the thread was asked and not yet answered. */
+function askAnswered(s, th, outcome) {
+  if (th.ask && !th.answer) logEvent(s, { rule: "outcome", of: th.ask, fired: "close-ask", outcome, thread: th.id });
+}
+/** Keep the thread for next time (`open-adhd keep`): it stays undecided and is shown at the next session start. */
+export function keepThread(target, th) {
+  const s = asScope(target);
+  if (!th || isOff(s.root)) return null;
+  appendJsonl(threadsFile(), { op: "keep", id: th.id, repo: repoOf(s), at: ts() });
+  askAnswered(s, th, "kept");
+  return th;
+}
+/**
+ * The close-ask (slice 6): when a turn of an attended session ends, its own undecided thread is offered for closing,
+ * once per thread (an "ask" row in the store, so no later stop, resume or process asks again). Only after something
+ * was done for it: a git commit that succeeded in this session after the thread was set (recordToolResult marks it).
+ * Never for a session with no id or a sub-agent; a headless run (attended false) has no person to answer. The person
+ * gets one line; the session's next prompt tells the model how to record the answer (closeAskNote). Returns the
+ * person's line or "". Never throws.
+ */
+export function askClose(target, { attended = false } = {}) {
+  try {
+    const s = asScope(target);
+    if (!attended || !s.session || isOff(s.root)) return "";
+    const th = threadsOf(s).findLast((x) => undecided(x) && x.session === s.session && !x.ended);
+    if (!th || th.ask) return "";
+    const committed = Date.parse(readSession(s).committedAt) || 0;
+    if (committed < (Date.parse(th.at) || 0)) return "";
+    const ev = newId();
+    appendJsonl(threadsFile(), { op: "ask", id: th.id, repo: repoOf(s), ev, at: ts() });
+    logEvent(s, { rule: "close-ask", id: ev, thread: th.id });
+    updateSession(s, (ses) => { ses.closeAsked = th.id; });
+    return t("closeAskUser", { text: oneLine(th.text) });
+  } catch {
+    return "";
+  }
+}
+/** On the first prompt after a close-ask: the line telling the model how to record the person's answer, or "". */
+export function closeAskNote(target) {
+  try {
+    const s = asScope(target);
+    if (!s.session) return "";
+    let id = "";
+    updateSession(s, (ses) => { id = ses.closeAsked || ""; delete ses.closeAsked; });
+    const th = id ? threadsOf(s).find((x) => x.id === id && undecided(x)) : null;
+    return th ? t("closeAskModel", { text: oneLine(th.text), id: th.id }) : "";
+  } catch {
+    return "";
+  }
 }
 export function threadShown(target, th, where) {
   if (th) logEvent(target, { rule: "thread-shown", thread: th.id, where });
@@ -198,6 +262,7 @@ export function endSessionThreads(target) {
     for (const th of mine) {
       appendJsonl(threadsFile(), { op: "end", id: th.id, repo: repoOf(s), at: ts() });
       logEvent(s, { rule: "thread-ended", thread: th.id });
+      askAnswered(s, th, "unanswered");
     }
     return mine.length;
   } catch {

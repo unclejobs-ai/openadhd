@@ -1,11 +1,11 @@
-// open-adhd core · tool-call policy: decide block / warn for one call, count failures, stop reminders (shared by every adapter).
+// open-adhd core · tool-call policy: decide block / warn for one call, count failures (shared by every adapter).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { t } from "./i18n.mjs";
 import { normalizeCommandSig } from "./patterns.mjs";
-import { STAGES, findRoot, load, isOff, ts, git, lines, logEvent, updateSession, warnedRecently, scopeOf, hash, fire, settle } from "./state.mjs";
-import { nowThing, daysSinceDemo } from "./work.mjs";
+import { STAGES, load, isOff, ts, logEvent, updateSession, warnedRecently, scopeOf, hash, fire, settle } from "./state.mjs";
+import { nowThing } from "./work.mjs";
 import { recallDropped } from "./parked.mjs";
 import { SHELL_TOOLS, WRITE_TOOLS, PATCH_TOOLS, INSTALL_CMD, segments, expandHome, commandOf, writeTargets } from "./commands.mjs";
 import { insideBets, ALWAYS_OK } from "./scope.mjs";
@@ -82,6 +82,8 @@ export function recordToolResult({ tool = "", input = {}, error = "", cwd = proc
       ses.toolCallsSinceCommit = (Number(ses.toolCallsSinceCommit) || 0) + 1;
       if (cmd && /\bgit\s+commit\b/.test(cmd) && !hasError) {
         ses.toolCallsSinceCommit = 0;
+        // Something was done in this session: the close-ask (thread.mjs askClose) waits for it.
+        ses.committedAt = ts();
       }
       if (cmd) {
         const sig = normalizeCommandSig(cmd) || tName;
@@ -231,23 +233,4 @@ function otherCall(tName, input, cwd, blocksOnly, session) {
     return { warn: t("scopeWarn", { paths: fresh.slice(0, 3).join(", "), bets: active.map((b) => b.id).join(", ") }) };
   }
   return {};
-}
-
-export function stopReminders(cwd = process.cwd(), session = "") {
-  try {
-    const root = findRoot(cwd);
-    if (!root || isOff(root)) return "";
-    const out = [];
-    const s = load(root);
-    const dirty = lines(git(root, ["status", "--porcelain"])).length;
-    if (dirty > 50) out.push(t("stopDirty", { n: dirty }));
-    if (!s.northStar?.sentence) out.push(t("stopNoNorth"));
-    const overdue = s.bets.filter((b) => b.status === "active" && b.due && new Date(b.due) < new Date());
-    if (overdue.length) out.push(t("stopOverdue", { ids: overdue.map((b) => b.id).join(", ") }));
-    if (!nowThing({ root, cwd, session })) out.push(t("stopNoNow"));
-    if (["prove", "ship"].includes(s.stage) && daysSinceDemo(root) > 7) out.push(t("stopNoDemo"));
-    return out.length ? "[open-adhd] " + out.join(" ") : "";
-  } catch {
-    return "";
-  }
 }

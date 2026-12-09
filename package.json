@@ -33,7 +33,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test core/openadhd.test.mjs core/thread.test.mjs core/parked.test.mjs core/pi.test.mjs core/guard.test.mjs core/patterns.test.mjs core/openadhd-mcp.test.mjs && node scripts/validate-skills.mjs",
+    "test": "node --test core/openadhd.test.mjs core/thread.test.mjs core/parked.test.mjs core/pi.test.mjs core/close.test.mjs core/guard.test.mjs core/patterns.test.mjs core/openadhd-mcp.test.mjs && node scripts/validate-skills.mjs",
     "test:core": "node --test core/openadhd.test.mjs core/guard.test.mjs core/patterns.test.mjs",
     "test:mcp": "node --test core/openadhd-mcp.test.mjs",
     "test:skills": "node scripts/validate-skills.mjs"

@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveLang, t } from "./i18n.mjs";
-import { QUEUE_MAX, DEFAULT_BET_WEEKS, LESSON_BLOCK_MAX, VERDICTS, kpath, load, save, appendJsonl, readJsonl, ts, days, updateSession } from "./state.mjs";
+import { QUEUE_MAX, DEFAULT_BET_WEEKS, LESSON_BLOCK_MAX, VERDICTS, kpath, load, save, appendJsonl, readJsonl, ts, updateSession } from "./state.mjs";
 import { CLOSE_HOW, setThread, closeThread, currentThread, targetThread } from "./thread.mjs";
 import { parkIdea, dropIdea, resumeParked } from "./parked.mjs";
 
@@ -110,8 +110,4 @@ export function triage(root, what, v, why = "") {
   const dropped = v === "never" ? dropIdea(root, what, why || "NEVER (triage)", { source: "triage" }).id : "";
   appendJsonl(kpath(root, "triage.jsonl"), { at: ts(), what, verdict: v, why, now, ...(dropped ? { dropped } : {}) });
   if (v === "now") setNow(root, what);
-}
-export function daysSinceDemo(root) {
-  const d = readJsonl(kpath(root, "demos.jsonl")).pop();
-  return d ? days(Date.now() - new Date(d.at)) : Infinity;
 }

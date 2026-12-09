@@ -22,6 +22,7 @@ import SourceLinks from '../../../components/SourceLinks.astro';
     | `status` | `open-adhd status` <code class="nowrap">{'[--json]'}</code> *(alias: `compass`)* | Prints the 3–4 line compass (or a JSON status snapshot with patterns). |
     | `patterns` | `open-adhd patterns` <code class="nowrap">{'[--json]'}</code> | Shows active mode (`focus/recover/narrow/verify/sweep`), signals, and 14-day rhythm. |
     | `now` | `open-adhd now "<one thing>"`<br/>`open-adhd now done\|not` `[--output "..."]` | Shows, sets, or closes the active `NOW` entry (`--json`). |
+    | `keep` | `open-adhd keep` <code class="nowrap">{'[--thread <id>] [--json]'}</code> | Keeps the thread for next time (an answer to the close-ask): it stays open and shows at the next session start. |
     | `park` | `open-adhd park "<idea>"` *(old name: `notnow`)* | Parks an idea for this repo in `~/.openadhd/parked.jsonl` (no init) and names the thread to go back to. |
     | `parked` | `open-adhd parked` <code class="nowrap">{'[--json]'}</code> | Lists this repo's parked ideas; `open-adhd now <id>` resumes one. |
     | `drop` (idea) | `open-adhd drop "<idea\|id>" --why "..."` | Remembers a dropped idea in `~/.openadhd/dropped.jsonl`; a later prompt or install naming it gets a one-line recall. Without `--why`, `drop` closes the thread. |

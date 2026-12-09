@@ -1,5 +1,5 @@
 {
-  "description": "open-adhd: the session's thread from its first request, compass at start and on change, guards on irreversible and heavy commands, scope warnings, stop reminders.",
+  "description": "open-adhd: the session's thread from its first request, compass at start and on change, guards on irreversible and heavy commands, scope warnings, and once per thread at a turn end after a commit, a question to close it.",
   "hooks": {
     "SessionStart": [
       {

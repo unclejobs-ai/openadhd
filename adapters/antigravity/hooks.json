@@ -37,13 +37,6 @@
           }
         ]
       }
-    ],
-    "Stop": [
-      {
-        "type": "command",
-        "command": "node \"__OPENADHD_ROOT__/core/openadhd.mjs\" hook --format agy Stop",
-        "timeout": 5
-      }
     ]
   }
 }
