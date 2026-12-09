@@ -149,6 +149,27 @@ test("a resumed session keeps its thread and is not captured again", () => {
   say(d, "s-R", "now the coupon field");
   assert.equal(opened(d).length, 1);
   assert.match(ctx(say(d, "s-R", "잠깐 이 새 툴 끌린다")), /Fix the tax line/, "the resumed thread is still current");
+  assert.notEqual(cli(d, ["done"]).code, 0, "once resumed it is live again: a terminal cannot close it");
+  hook("SessionEnd", d, "s-R", { reason: "other" });
+  assert.equal(threadRows(d).filter((x) => x.op === "end").length, 2, "and the next end is recorded again");
+});
+
+test("a live thread set before midnight stays protected; an explicit now that cannot be saved fails", (t) => {
+  const d = plainRepo();
+  // Set at 23:59 yesterday (local) by a session that has not ended: an earlier day, but under 24 hours ago (the last
+  // minute of a day is the one moment this cannot be set up).
+  const at = new Date();
+  at.setHours(0, 0, 0, 0);
+  at.setTime(at.getTime() - 60000);
+  if (Date.now() - at.getTime() >= 86400000) return t.skip("last minute of the day");
+  fs.mkdirSync(path.join(os.homedir(), ".openadhd"), { recursive: true });
+  fs.appendFileSync(path.join(os.homedir(), ".openadhd", "threads.jsonl"), JSON.stringify({ op: "open", id: "late1", repo: d, session: "s-late", text: "Night fix", source: "auto", ev: "e-late1", at: at.toISOString() }) + "\n");
+  assert.notEqual(cli(d, ["done"]).code, 0);
+  assert.deepEqual(threadRows(d).filter((x) => x.op === "close"), []);
+  const file = path.join(os.tmpdir(), "open-adhd-thread-home-is-a-file");
+  fs.writeFileSync(file, "");
+  const r = spawnSync(process.execPath, [CLI, "now", "Fix the tax line"], { cwd: d, env: { ...process.env, HOME: file, OPENADHD_LANG: "en" }, encoding: "utf8" });
+  assert.notEqual(r.status, 0, "not reported as saved");
 });
 
 test("the compass is re-sent per session, not every prompt, when two sessions in one repo have different threads", () => {
@@ -180,13 +201,14 @@ test("old .openadhd/now.jsonl rows are brought in once, without loss, and the ol
   const today = k.localDay ? k.localDay() : new Date().toISOString().slice(0, 10);
   fs.writeFileSync(file, [
     { date: "2026-12-01", thing: "ship the parser", at: "2026-12-01T01:00:00.000Z", did: true, output: "v0.4", closedAt: "2026-12-01T09:00:00.000Z" },
+    { date: "2026-12-01", thing: "ship the parser", at: "2026-12-01T10:00:00.000Z" },
     { date: "2000-01-01", thing: "older", at: "2000-01-01T00:00:00.000Z" },
     { date: today, thing: "today's thing", at: new Date().toISOString() },
   ].map((x) => JSON.stringify(x)).join("\n") + "\n");
   const bytes = fs.readFileSync(file, "utf8");
   assert.equal(cli(d, ["now"]).out, "today's thing");
   assert.equal(cli(d, ["now"]).out, "today's thing");
-  assert.deepEqual(opened(d).map((r) => [r.text, r.source]), [["ship the parser", "migrated"], ["older", "migrated"], ["today's thing", "migrated"]]);
+  assert.deepEqual(opened(d).map((r) => [r.text, r.source]), [["ship the parser", "migrated"], ["ship the parser", "migrated"], ["older", "migrated"], ["today's thing", "migrated"]], "a same-day repeat stays its own thread");
   assert.deepEqual(threadRows(d).filter((r) => r.op === "close").map((r) => [r.how, r.output]), [["done", "v0.4"]]);
   assert.equal(fs.readFileSync(file, "utf8"), bytes);
 });

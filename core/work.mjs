@@ -82,7 +82,9 @@ export function demo(root, what) {
 // NOW is the thread (thread.mjs): kept in the home folder per repo and session, so it works with no init. `target` is a
 // root path or a scope ({ root, cwd, session }). Old .openadhd/now.jsonl rows are brought in once and never rewritten.
 export function setNow(target, thing) {
-  return setThread(target, thing, "explicit");
+  const th = setThread(target, thing, "explicit");
+  if (!th) throw new Error("open-adhd: could not save the thread (switched off, or ~/.openadhd is not writable)");
+  return th;
 }
 /** Close the current thread: how is done | not | drop (true / false mean done / not). Throws when there is none. */
 export function closeNow(target, how, output = "", id = "") {

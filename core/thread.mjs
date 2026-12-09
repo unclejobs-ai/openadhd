@@ -2,6 +2,7 @@
 // it works in any repo with no init. Rows are only appended, never rewritten:
 //   { op: "open",  id, repo, session, text, source: auto|explicit|migrated, ev, at }
 //   { op: "end",   id, repo, at }                 the session ended with the thread still undecided
+//   { op: "resume", id, repo, at }                its session came back (a prompt after the end)
 //   { op: "close", id, repo, how, output?, at }   how: done | not | drop | replaced
 // A thread is undecided until a close row. An ended thread is listed at the next session start; it stays current only
 // for its own session (a resume). Records (events.jsonl) carry thread ids only, never the text: "thread-set" is the fired row (its id is
@@ -53,6 +54,7 @@ function fold(rows, repo) {
     const th = byId.get(r.id);
     if (r.op === "open" && !th) byId.set(r.id, { id: r.id, session: String(r.session || ""), text: String(r.text || ""), source: r.source, ev: r.ev, at: r.at, ended: false, closed: "" });
     else if (r.op === "end" && th) th.ended = true;
+    else if (r.op === "resume" && th) th.ended = false;
     else if (r.op === "close" && th && !th.closed) Object.assign(th, { closed: String(r.how || ""), closedAt: r.at, output: r.output });
   }
   const at = (th) => Date.parse(th.at) || 0;
@@ -60,7 +62,8 @@ function fold(rows, repo) {
 }
 /**
  * Old .openadhd/now.jsonl rows become threads once (source "migrated"; a closed row is closed the same way). The old
- * file is read only, never changed. A row is known by its repo, day and text, so it is brought in only once.
+ * file is read only, never changed. A row is known by its repo, position, day and text (the old code only appended
+ * or edited rows in place), so it is brought in only once, and two same-day rows with the same text stay two threads.
  */
 function importOldNow(s, repo, list) {
   if (!s.root || isOff(s.root)) return false;
@@ -68,9 +71,9 @@ function importOldNow(s, repo, list) {
   if (!rows.length) return false;
   const byId = new Map(list.map((th) => [th.id, th]));
   let wrote = false;
-  for (const r of rows) {
+  for (const [i, r] of rows.entries()) {
     if (!r || typeof r.thing !== "string" || !r.thing.trim()) continue;
-    const id = "m-" + hash(`${repo}\0${r.date}\0${r.thing}`);
+    const id = "m-" + hash(`${repo}\0${i}\0${r.date}\0${r.thing}`);
     let th = byId.get(id);
     if (!th) {
       th = { id, session: "", text: r.thing, source: "migrated", ev: newId(), at: r.at || `${r.date}T00:00:00.000Z`, closed: "" };
@@ -120,8 +123,11 @@ export function lastThread(target, list) {
   const others = (list || threadsOf(s)).filter((th) => undecided(th) && (!s.session || th.session !== s.session));
   return { last: others.at(-1) || null, open: others.length };
 }
-/** True when another session may still be pushing this thread: it has a session that has not ended, set today. */
-const liveElsewhere = (th, session) => !!th.session && th.session !== session && !th.ended && localDay(th.at) === localDay();
+/**
+ * True when another session may still be pushing this thread: it has a session that has not ended, and was set in the
+ * last 24 hours (a session that runs past midnight stays protected; hosts with no session end stop being live a day on).
+ */
+const liveElsewhere = (th, session) => !!th.session && th.session !== session && !th.ended && Date.now() - (Date.parse(th.at) || 0) < 86400000;
 /**
  * The thread a close or replace acts on: the given id; else the session's current thread (currentThread); with no
  * session, the newest undecided thread no live session is pushing. Another session's live thread is touched only by id.
@@ -172,7 +178,13 @@ export function threadOnPrompt(target, prompt, { subagent = false } = {}) {
       const th = text ? openThread(s, text, "auto") : null;
       if (th) return { thread: th, captured: true };
     }
-    return { thread: currentThread(s, list), captured: false };
+    const thread = currentThread(s, list);
+    // A prompt from a session whose thread was marked ended means the session came back: it is live again.
+    if (thread && thread.ended && s.session && thread.session === s.session && !subagent) {
+      appendJsonl(threadsFile(), { op: "resume", id: thread.id, repo: repoOf(s), at: ts() });
+      thread.ended = false;
+    }
+    return { thread, captured: false };
   } catch {
     return { thread: null, captured: false };
   }
