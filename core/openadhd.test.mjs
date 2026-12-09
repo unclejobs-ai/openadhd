@@ -282,6 +282,23 @@ test("patterns and closing NOW use the same last active row", () => {
   assert.equal(signal?.evidence.thing, "fourth");
 });
 
+test("pull detection: the corpus of pulls is caught, and briefs, hand-backs, notifications and our own output are not", () => {
+  const corpus = JSON.parse(fs.readFileSync(new URL("./pull-cases.json", import.meta.url), "utf8"));
+  const missed = corpus.pulls.filter((p) => !k.looksLikePull(p));
+  const misfired = corpus.notPulls.filter((p) => k.looksLikePull(p));
+  assert.deepEqual(missed, [], "every pull is caught");
+  assert.deepEqual(misfired, [], "no false pull (precision 1.0 on the corpus)");
+  // End to end: a harness notification on UserPromptSubmit gives no pull note and logs no pull.
+  const d = repo();
+  k.hookResponse("SessionStart", { cwd: d });
+  k.notNow(d, "x");
+  const note = corpus.notPulls.find((p) => p.includes("<task-notification>"));
+  const r = k.hookResponse("UserPromptSubmit", { cwd: d, prompt: note });
+  assert.doesNotMatch(r?.hookSpecificOutput?.additionalContext || "", /끌린 것/);
+  const pulls = k.readLogs(d, "events", 500).filter((e) => e.rule === "pull-prompt");
+  assert.equal(pulls.length, 0);
+});
+
 test("pull detection on prompts and install commands", () => {
   const d = repo();
   assert.ok(k.looksLikePull("이거 해볼까? https://github.com/x/y"));

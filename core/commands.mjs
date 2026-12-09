@@ -20,11 +20,31 @@ export const DESTRUCTIVE = [
   { what: "infra destroy", re: /\b(terraform|tofu|pulumi)\s+destroy\b|\bkubectl\s+delete\s+(ns|namespace)\b/, target: () => "" },
 ];
 function pushRefs(seg) { return seg.replace(/^\s*git\s+push\s*/, "").split(/\s+/).filter((x) => x && !x.startsWith("-")).join(" "); }
-const PULL_PROMPT = /(끌린다|끌려|잠깐|이거 (해볼까|써볼까|넣을까|도입)|새로 (만들|시작)|설치해 ?(볼까|줘)|도입(해|할까)|let'?s try|should (i|we) (try|add|use)|new (tool|app|skill|plugin|idea))/i;
+// A pull is the user wanting to start something new. Bare "잠깐" (wait), "새로 시작/만들어" (restart / make one),
+// "let's try again" and a link next to a verb are everyday in-task wording, so they do not count on their own.
+const PULL_PROMPT = /(끌린다|끌려|이거 (해볼까|써볼까|넣을까|도입)|새로 (만들까|만들어 ?볼까|시작할까|시작해 ?볼까)|설치해 ?(볼까|줘)|도입(해|할까)|let'?s try (?!(it |that |this )?again\b)|should (i|we) (try|add|use)\b|(found|check out|saw|discovered) (a|this|another) new (tool|app|skill|plugin|framework|library))/i;
+// Text the user did not type as a request: harness notifications, sub-agent hand-backs, injected reminders, slash
+// command echoes and command output. Such a prompt is never a pull.
+const HARNESS_PROMPT = /^\s*\[SYSTEM NOTIFICATION\b|<task-notification>|<agent-message\b|\[Subagent hand-back\]|<system-reminder>|<command-(name|message|args)>|<local-command-(stdout|stderr)>/i;
+// open-adhd's own output (compass, notes, stop reminders) echoed back.
+const OWN_OUTPUT = /^\s*(\[open-adhd\]|open-adhd\s*(—|:|상태)|이 요청은 새 것에 끌린 것일 수 있다|This prompt may be a new pull)/;
 export const INSTALL_CMD = /\b(brew\s+(install|tap)|npm\s+(i|install)\s+-g|pnpm\s+add\s+-g|bun\s+add\s+-g|pipx?\s+install|cargo\s+install|gh\s+skill\s+install|claude\s+plugin\s+install|mas\s+install)\b/;
+/**
+ * True when a user prompt looks like a pull toward something new. Not a pull: harness text (notifications,
+ * hand-backs, reminders, command echoes), our own output, and documents — a brief or report (two Markdown headings,
+ * or one in a prompt over 200 characters) or any prompt over 2000. Pasted blocks, code fences and quoted lines are
+ * not read.
+ */
 export function looksLikePull(prompt = "") {
   const p = String(prompt);
-  return PULL_PROMPT.test(p) || (/https?:\/\//.test(p) && /(써|도입|설치|넣|만들|해볼|try|add|use)/i.test(p));
+  if (HARNESS_PROMPT.test(p) || OWN_OUTPUT.test(p)) return false;
+  const headings = (p.match(/^#{1,6}\s/gm) || []).length;
+  if (p.length > 2000 || headings >= 2 || (headings && p.length > 200)) return false;
+  const own = p
+    .replace(/<pasted_content\b[\s\S]*?<\/pasted_content>/gi, " ")
+    .replace(/```[\s\S]*?(```|$)/g, " ")
+    .replace(/^\s*>.*$/gm, " ");
+  return PULL_PROMPT.test(own);
 }
 export const KILL_SWITCH_TOUCH = /(\.openadhd\/off\b|OPENADHD_OFF\s*=\s*1)/;
 const CONFIRM = /#\s*open-adhd:confirmed\s+(.+)$/;
