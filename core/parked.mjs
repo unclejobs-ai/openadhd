@@ -3,7 +3,8 @@
 //   parked.jsonl   { op: "park",  id, repo, session, text, why?, source: cli|triage|migrated, ev, at }
 //                  { op: "close", id, repo, how: resumed|dropped, at }
 //   dropped.jsonl  { op: "drop",  id, repo, session, text, why, source: cli|triage|migrated, at }
-// Only explicit commands write them (park, notnow, drop --why, triage); no hook ever does. Records (events.jsonl)
+// Only explicit commands write new items (park, notnow, drop --why, triage); a hook never does, except that the first
+// read of a repo (which can happen inside a hook) brings in its old notnow.md / triage.jsonl rows once. Records (events.jsonl)
 // carry ids only, never the text: "park" is a fired row (id = the item's `ev`) whose outcome row is the close; "drop"
 // is a plain row; "drop-recall" is a fired row (kind "recall") settled like a pull note.
 import fs from "node:fs";
@@ -19,6 +20,8 @@ const newId = () => crypto.randomBytes(4).toString("hex");
 const norm = (s) => oneLine(s).toLowerCase();
 // A name shorter than this is never matched in a prompt or command (too many accidental hits).
 const NAME_MIN = 2;
+// A recall is not repeated within this time in one session file (also the repo's file when a host passes no session).
+const RECALL_MS = 6 * 3600000;
 
 function foldParked(rows, repo) {
   const byId = new Map();
@@ -169,8 +172,8 @@ export function mentionsName(text, name) {
   return new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(n).replace(/ /g, "\\s+")}${tail}`, "iu").test(String(text ?? ""));
 }
 /**
- * The first dropped item of this repo that `text` names and that this session was not yet told about. It is marked
- * told and a fired "drop-recall" row is written. Returns { model, user } lines, or null. Never throws.
+ * The first dropped item of this repo that `text` names and that this session was not told about in the last 6 hours.
+ * It is marked told and a fired "drop-recall" row is written. Returns { model, user } lines, or null. Never throws.
  */
 export function recallDropped(target, text, where) {
   try {
@@ -180,9 +183,11 @@ export function recallDropped(target, text, where) {
     if (!hits.length) return null;
     let hit = null;
     updateSession(s, (ses) => {
-      const told = Array.isArray(ses.recalled) ? ses.recalled : [];
-      hit = hits.findLast((it) => !told.includes(norm(it.text))) || null;
-      if (hit) ses.recalled = [...told, norm(hit.text)].slice(-50);
+      const now = Date.now();
+      const told = Object.fromEntries(Object.entries(ses.recalled && typeof ses.recalled === "object" && !Array.isArray(ses.recalled) ? ses.recalled : {}).filter(([, at]) => now - at < RECALL_MS));
+      hit = hits.findLast((it) => !told[norm(it.text)]) || null;
+      if (hit) told[norm(hit.text)] = now;
+      ses.recalled = told;
     });
     if (!hit) return null;
     fire(s, "recall", { rule: "drop-recall", dropped: hit.id, where });

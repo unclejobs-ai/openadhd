@@ -87,6 +87,12 @@ test("a dropped idea is remembered: a later prompt or install naming it says so,
   assert.equal(r.systemMessage, "open-adhd · you dropped redis here today: sqlite is enough for one user");
   assert.match(ctx(r), /^open-adhd · thread for this session: .*\nopen-adhd · redis was dropped in this repo today \(why: sqlite is enough for one user\) · tell the user in one line before acting on it/);
   assert.equal(say(d, "s-1", "redis로 캐시 넣어줘"), null, "told once per session");
+  // Six hours on, the same session (or a host with no session id, which shares one file per repo) is told again.
+  const ses = path.join(home("sessions"), "s-s-1.json");
+  const j = JSON.parse(fs.readFileSync(ses, "utf8"));
+  j.recalled = Object.fromEntries(Object.keys(j.recalled).map((key) => [key, Date.now() - 7 * 3600000]));
+  fs.writeFileSync(ses, JSON.stringify(j));
+  assert.ok(say(d, "s-1", "redis로 캐시 넣어줘").systemMessage, "told again after 6 hours");
   assert.ok(say(d, "s-2", "redis로 캐시 넣어줘").systemMessage, "another session is told too");
 
   // Install: the PostToolUse note (Claude Code) and the evaluateToolCall warning the pi tool_result path appends.
@@ -98,13 +104,13 @@ test("a dropped idea is remembered: a later prompt or install naming it says so,
 
   // Records: one fired row per recall, settled like a pull note; no idea text.
   const recalls = eventRows(d).filter((e) => e.rule === "drop-recall");
-  assert.deepEqual(recalls.map((e) => [e.session, e.where]), [["s-1", "prompt"], ["s-2", "prompt"], ["s-3", "install"], ["s-4", "install"]]);
+  assert.deepEqual(recalls.map((e) => [e.session, e.where]), [["s-1", "prompt"], ["s-1", "prompt"], ["s-2", "prompt"], ["s-3", "install"], ["s-4", "install"]]);
   say(d, "s-1", "ok");
   say(d, "s-1", "next");
   assert.deepEqual(outcomesOf(d, recalls[0].id), ["ignored"]);
   say(d, "s-2", "fine, park that");
   ran(d, "s-2", 'open-adhd park "redis cache"');
-  assert.deepEqual(outcomesOf(d, recalls[1].id), ["parked"]);
+  assert.deepEqual(outcomesOf(d, recalls[2].id), ["parked"]);
   assert.ok(!/redis|sqlite/i.test(JSON.stringify(eventRows(d))), "no idea or reason text in the records");
 });
 
