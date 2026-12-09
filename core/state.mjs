@@ -85,13 +85,8 @@ export function init(dir, { name, northStar = "", stage = "frame" } = {}) {
     gates: {},
     createdAt: ts(),
   });
+  // NOT NOW lives in the home store (parked.mjs); an older notnow.md is read once and never written.
   const lang = resolveLang();
-  fs.writeFileSync(
-    kpath(root, "notnow.md"),
-    lang === "ko"
-      ? "# NOT NOW\n\n지금은 아닌 것. 적어 두고 NOW로 돌아온다. 주간 정리(/open-adhd:triage) 때 다시 판정한다.\n\n"
-      : "# NOT NOW\n\nParked ideas and pulls. Write them here and return to NOW. Review during the weekly sweep (/open-adhd:triage).\n\n",
-  );
   for (const f of ["decisions.jsonl", "lessons.jsonl", "demos.jsonl", "triage.jsonl"]) fs.writeFileSync(kpath(root, f), "");
   fs.writeFileSync(
     kpath(root, "refs.md"),
@@ -227,7 +222,9 @@ export function warnedRecently(target, key) {
 //   block: a later guarded call of the same command — "confirmed-rerun" (with the confirm marker) or "retried";
 //          other calls in between leave it open; the next prompt settles it "abandoned" (pi has no prompt hook).
 //   loop:  the next shell result — "repeated" (same command failed), "recovered" (same command ran), "changed".
-//   pull:  "acted" (an open-adhd now / notnow / triage command ran), else "ignored" at the next prompt.
+//   pull:  "parked" (open-adhd park / notnow ran), "dropped" (open-adhd drop), "acted" (now / triage), else "ignored"
+//          at the second prompt after it (the first is usually the answer to the note).
+//   recall (a dropped idea named again): settled the same way as a pull.
 const OPEN_MAX = 5;
 export function fire(target, kind, ev, key = "") {
   try {

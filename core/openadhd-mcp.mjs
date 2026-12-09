@@ -100,6 +100,8 @@ function requireRoot(cwd) {
 // The thread scope of an MCP call: the Claude Code session it runs in, when the host passes one in the environment,
 // so a call never replaces or closes another session's live thread (thread.mjs).
 const nowScope = (root) => ({ root, cwd: root, session: process.env.CLAUDE_CODE_SESSION_ID || "" });
+// NOT NOW = the repo's open parked items (parked.mjs), one "- <day> <idea>" line each, as notnow.md used to list them.
+const notNowLines = (root) => core.openParked({ root, cwd: root, session: "" }).map((it) => `- ${String(it.at || "").slice(0, 10)} ${it.text}`);
 function appendAudit(root, entry) {
   core.logEvent(root, entry);
 }
@@ -177,7 +179,7 @@ export function runCodeMode({ cwd = process.cwd(), code = "", timeoutMs = 1000 }
     check: needCheck ? core.check(root) : null,
     gates: gatesByStage,
     logs: logsData,
-    notnow: readTextSafe(path.join(root, ".openadhd", "notnow.md")).split("\n").filter((l) => /^- (?!\[[xX]\])/.test(l)),
+    notnow: notNowLines(root),
     refs: readTextSafe(path.join(root, ".openadhd", "refs.md")),
     git: {
       status: statusLines,
@@ -393,7 +395,7 @@ export function handleRequest(req) {
       if (uri === "open-adhd://compass") { text = core.compass(root); mimeType = "text/plain"; }
       else if (uri === "open-adhd://patterns") { text = JSON.stringify(core.analyzePatterns(root), null, 2); }
       else if (uri === "open-adhd://state") { text = JSON.stringify(core.statusSnapshot(root, { includePatterns: true }), null, 2); }
-      else if (uri === "open-adhd://notnow") { text = readTextSafe(path.join(root, ".openadhd", "notnow.md")); mimeType = "text/markdown"; }
+      else if (uri === "open-adhd://notnow") { text = ["# NOT NOW", "", ...notNowLines(root)].join("\n") + "\n"; mimeType = "text/markdown"; }
       else return { jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown resource URI: ${uri}` } };
       return { jsonrpc: "2.0", id, result: { contents: [{ uri, mimeType, text }] } };
     }

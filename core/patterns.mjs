@@ -7,6 +7,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { resolveLang } from "./i18n.mjs";
 import { threadsOf, currentThread } from "./thread.mjs";
+import { openParked } from "./parked.mjs";
 import { readEvents, readSession } from "./state.mjs";
 
 const HOUR = 3600000;
@@ -27,8 +28,7 @@ function readJsonl(file) {
 }
 function countNotNow(root) {
   try {
-    const text = fs.readFileSync(path.join(root, ".openadhd", "notnow.md"), "utf8");
-    return (text.match(/^- (?!\[[xX]\])/gm) || []).length;
+    return openParked({ root, cwd: root, session: "" }).length;
   } catch {
     return 0;
   }

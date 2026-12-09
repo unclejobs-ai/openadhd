@@ -283,7 +283,7 @@ test("records: two sessions share neither a failure streak nor a warning dedupe;
   assert.ok(install("s-2"), "another session still gets the warning once");
 });
 
-test("records: a pull note is paired with acted or ignored in the same session", () => {
+test("records: a pull note is paired with parked, acted or ignored in the same session", () => {
   const d = repo();
   const prompt = (session, text) => k.hookResponse("UserPromptSubmit", { cwd: d, session_id: session, prompt: text });
   k.hookResponse("SessionStart", { cwd: d, session_id: "s-p" });
@@ -291,12 +291,20 @@ test("records: a pull note is paired with acted or ignored in the same session",
   prompt("s-p", "잠깐 이 새 툴 끌린다");
   const p1 = homeRows(d).filter((r) => r.rule === "pull-prompt").at(-1);
   assert.ok(p1?.id);
+  // The next prompt is usually the answer to the note, so a pull is "ignored" only at the second prompt after it.
   prompt("s-p", "fix the parser");
+  assert.deepEqual(outcomeOf(d, p1), []);
+  prompt("s-p", "and the lexer");
   assert.deepEqual(outcomeOf(d, p1), ["ignored"]);
   prompt("s-p", "잠깐 이 새 툴 끌린다");
   const p2 = homeRows(d).filter((r) => r.rule === "pull-prompt").at(-1);
+  prompt("s-p", "응 미뤄 둬");
   k.hookResponse("PostToolUse", { cwd: d, session_id: "s-p", tool_name: "Bash", tool_input: { command: "open-adhd notnow \"new tool\"" }, tool_response: { stdout: "ok" } });
-  assert.deepEqual(outcomeOf(d, p2), ["acted"]);
+  assert.deepEqual(outcomeOf(d, p2), ["parked"]);
+  prompt("s-p", "잠깐 이 새 툴 끌린다");
+  const p3 = homeRows(d).filter((r) => r.rule === "pull-prompt").at(-1);
+  k.hookResponse("PostToolUse", { cwd: d, session_id: "s-p", tool_name: "Bash", tool_input: { command: "open-adhd now \"new tool\"" }, tool_response: { stdout: "ok" } });
+  assert.deepEqual(outcomeOf(d, p3), ["acted"]);
 });
 
 test("records: an unwritable home never changes a guard verdict", (t) => {
@@ -343,7 +351,10 @@ test("NOW / NOT NOW / NEVER: one thing held, one verdict per pull, NOT NOW is li
   assert.match(k.compass(d), /NOW: 결제 연동 끝내기/);
   assert.throws(() => k.triage(d, "새 터미널 앱", "maybe"), /판정은 하나/);
   k.triage(d, "새 터미널 앱", "notnow", "1단계 증거 없음");
-  assert.match(fs.readFileSync(path.join(d, ".openadhd", "notnow.md"), "utf8"), /새 터미널 앱/);
+  // NOT NOW is a parked item in the home store now; the old notnow.md is no longer written.
+  assert.deepEqual(k.openParked(d).map((it) => [it.text, it.why]), [["새 터미널 앱", "1단계 증거 없음"]]);
+  assert.ok(!fs.existsSync(path.join(d, ".openadhd", "notnow.md")), "init and triage no longer write notnow.md");
+  assert.match(k.compass(d), /NOT NOW 1/);
   k.triage(d, "다른 걸로 바꾸기", "now", "더 급함");
   assert.equal(k.nowThing(d), "다른 걸로 바꾸기");
   k.setNow(d, "결제 연동 끝내기");

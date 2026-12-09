@@ -6,14 +6,16 @@ import { t } from "./i18n.mjs";
 import { normalizeCommandSig } from "./patterns.mjs";
 import { STAGES, findRoot, load, isOff, ts, git, lines, logEvent, updateSession, warnedRecently, scopeOf, hash, fire, settle } from "./state.mjs";
 import { nowThing, daysSinceDemo } from "./work.mjs";
+import { recallDropped } from "./parked.mjs";
 import { SHELL_TOOLS, WRITE_TOOLS, PATCH_TOOLS, INSTALL_CMD, segments, expandHome, commandOf, writeTargets } from "./commands.mjs";
 import { insideBets, ALWAYS_OK } from "./scope.mjs";
 import { LEGACY_HEAVY, isHeavyCommand, runningHeavy, lockedHeavy, heavyLockDir } from "./heavy.mjs";
 import { legacyCheck, detect, commandWords } from "./guard.mjs";
 import { lex } from "./shell.mjs";
 
-// An open-adhd command that answers a pull note (now, notnow, triage).
-const PULL_ACTION = /\bopen-?adhd(\.mjs)?["']?\s+(now|notnow|triage)\b/;
+// An open-adhd command that answers a pull note or a dropped recall, and the outcome it records.
+const PULL_ACTION = /\bopen-?adhd(\.mjs)?["']?\s+(now|notnow|triage|park|drop)\b/;
+const PULL_OUTCOME = { park: "parked", notnow: "parked", drop: "dropped" };
 const CONFIRM_MARK = /#\s*open-adhd:confirmed\s+.+$/;
 const READ_ONLY_HEAD = /^\s*(sudo\s+)?(grep|rg|pgrep|pkill|ps|ls|cat|echo|printf|head|tail|sed|awk|which|man|wc|less|kill)\b/;
 // The pre-tool check answers within this time (the hook allows 5 s); a heavy state still unknown then blocks.
@@ -71,7 +73,8 @@ export function recordToolResult({ tool = "", input = {}, error = "", cwd = proc
     const sigNow = cmd ? normalizeCommandSig(cmd) || tName : "";
     if (cmd) {
       settle(scope, ["loop"], (item) => item.key === sigNow ? (hasError ? "repeated" : "recovered") : "changed");
-      if (!hasError && PULL_ACTION.test(cmd)) settle(scope, ["pull"], () => "acted");
+      const act = hasError ? null : cmd.match(PULL_ACTION);
+      if (act) settle(scope, ["pull", "recall"], () => PULL_OUTCOME[act[2]] || "acted");
     }
 
     let loopWarn = "", fired = null;
@@ -176,6 +179,9 @@ function shellCall(tName, cmd, cwd, blocksOnly, deadline, session) {
     try { logEvent(scope, { rule: "guard-error", message: String(e && e.message).slice(0, 200) }); } catch {}
     return { block: t("heavyScanBlock") };
   }
+  // An install naming an idea dropped in this repo says so, in any repo (once per session and idea).
+  const recall = !blocksOnly && INSTALL_CMD.test(cmd) ? recallDropped(scope, cmd, "install") : null;
+  if (recall) return { warn: recall.model };
   if (!blocksOnly && INSTALL_CMD.test(cmd) && root && !warnedRecently(scope, "install:" + cmd.slice(0, 60))) {
     fire(scope, "pull", { rule: "install-pull" });
     return { warn: t("installWarn", { now: nowThing(scope) || t("none") }) };
