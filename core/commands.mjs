@@ -25,7 +25,7 @@ function pushRefs(seg) { return seg.replace(/^\s*git\s+push\s*/, "").split(/\s+/
 const PULL_PROMPT = /(끌린다|끌려|이거 (해볼까|써볼까|넣을까|도입)|새로 (만들까|만들어 ?볼까|시작할까|시작해 ?볼까)|설치해 ?(볼까|줘)|도입(해|할까)|let'?s try (?!(it |that |this )?again\b)|should (i|we) (try|add|use)\b|(found|check out|saw|discovered) (a|this|another) new (tool|app|skill|plugin|framework|library))/i;
 // Text the user did not type as a request: harness notifications, sub-agent hand-backs, injected reminders, slash
 // command echoes and command output. Such a prompt is never a pull.
-const HARNESS_PROMPT = /^\s*\[SYSTEM NOTIFICATION\b|<task-notification>|<agent-message\b|\[Subagent hand-back\]|<system-reminder>|<command-(name|message|args)>|<local-command-(stdout|stderr)>/i;
+const HARNESS_PROMPT = /\[SYSTEM NOTIFICATION\b|<task-notification>|<agent-message\b|\[Subagent hand-back\]|<system-reminder\b|<command-(name|message|args)>|<local-command-(stdout|stderr)>/i;
 // open-adhd's own output (compass, notes, stop reminders) echoed back.
 const OWN_OUTPUT = /^\s*(\[open-adhd\]|open-adhd\s*(—|:|상태)|이 요청은 새 것에 끌린 것일 수 있다|This prompt may be a new pull)/;
 export const INSTALL_CMD = /\b(brew\s+(install|tap)|npm\s+(i|install)\s+-g|pnpm\s+add\s+-g|bun\s+add\s+-g|pipx?\s+install|cargo\s+install|gh\s+skill\s+install|claude\s+plugin\s+install|mas\s+install)\b/;

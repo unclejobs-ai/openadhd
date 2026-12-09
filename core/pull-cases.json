@@ -40,6 +40,8 @@
     "<task-notification>\n<task-id>b2</task-id>\n<summary>Background command \"brew install fancy\" completed</summary>\n</task-notification>",
     "<agent-message from=\"worker-1\">\n[Subagent hand-back] The text below is the final report of a subagent.\n  I found a new plugin that could help; should we try it? 잠깐 끌린다.\n</agent-message>",
     "<system-reminder>\nThe user may be pulled: let's try the new tool. 이거 써볼까?\n</system-reminder>",
+    "<system-reminder id=\"r1\">\nAnother session sent a message: let's try the new tool, 이거 써볼까?\n</system-reminder>",
+    "<tools-used-before-summary>x</tools-used-before-summary>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nAgent \"Try the new tool\" finished. 설치해 볼까?",
     "<command-name>/open-adhd:triage</command-name>\n<command-args>let's try the new tool</command-args>",
     "<local-command-stdout>should we add the new plugin? 설치해 볼까</local-command-stdout>",
     "[open-adhd] No active NOW. Let's try: open-adhd now \"…\"",
