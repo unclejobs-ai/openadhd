@@ -33,15 +33,21 @@ export const INSTALL_CMD = /\b(brew\s+(install|tap)|npm\s+(i|install)\s+-g|pnpm\
 export function looksLikePull(prompt = "") {
   return isTypedRequest(prompt) && PULL_PROMPT.test(ownText(prompt));
 }
+// A brief for an agent: it opens by giving a role or pointing at a brief, or (over 300 characters) lists three or more
+// numbered or bulleted items.
+const BRIEF_OPENER = /^\s*(you are|you're|your (task|job|role|goal) is|act as|follow the brief|당신은|너는 [^\n]{0,40}(이다|야)[.\s])/i;
+const LIST_ITEM = /^\s*(\d{1,2}[.)]|[-*•])\s+\S/gm;
 /**
  * True when a prompt is something a person typed as a request: not harness text (notifications, hand-backs, reminders,
  * command echoes), not our own output, and not a document — a brief or report (two Markdown headings, or one in a
- * prompt over 200 characters) or any prompt over 2000 characters.
+ * prompt over 200 characters; a role opener; three list items in a prompt over 300 characters) or any prompt over
+ * 2000 characters.
  */
 export function isTypedRequest(prompt = "") {
   const p = String(prompt ?? "");
-  if (HARNESS_PROMPT.test(p) || OWN_OUTPUT.test(p)) return false;
+  if (HARNESS_PROMPT.test(p) || OWN_OUTPUT.test(p) || BRIEF_OPENER.test(p)) return false;
   const headings = (p.match(/^#{1,6}\s/gm) || []).length;
+  if (p.length > 300 && (ownText(p).match(LIST_ITEM) || []).length >= 3) return false;
   return !(p.length > 2000 || headings >= 2 || (headings && p.length > 200));
 }
 /** The part of a prompt the person wrote: pasted blocks, code fences and quoted lines are left out. */

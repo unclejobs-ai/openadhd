@@ -97,7 +97,7 @@ Running `open-adhd init` creates `.openadhd/` at the repository root along with 
 | `lessons.jsonl` | Tracked · `lesson` | Append-only mistake/rule log; latest 15 entries sync into the root `AGENTS.md` block. |
 | `demos.jsonl` | Tracked · `demo` | Visible demo log used for the `demo_drought` (`>7d`) detector. |
 | `triage.jsonl` | Tracked · `triage` | 30-second triage verdicts (`what`, `verdict`, `why`, `now`) for `pull_storm` and `pullToNowRatio`. |
-| `now.jsonl` | Tracked · `now`, `now done\|not` | Daily `NOW` open/close history for `unclosed_now` and `nowCompletionRate`. |
+| `now.jsonl` | Legacy · read only | Old daily `NOW` rows, brought once into `~/.openadhd/threads.jsonl` (the thread store, no init needed) and never changed. |
 | `refs.md` | Tracked · `init`, `/open-adhd:stack` | Candidate open-source libraries and templates read by `adhd.refs()`. |
 | `.gitignore` | Tracked · `init` | Ignores `runtime/` and `off`. |
 | `runtime/events.jsonl` | Ignored · `logEvent`, `appendAudit` | Hook audit log (`irreversible`, `forbidden-delete`, `heavy-block`, `ship-freeze`, `scope-warn`, `install-pull`, `pull-prompt`, `killswitch`, `tool-failure`, `codemode`). |

@@ -193,14 +193,15 @@ export function endSessionThreads(target) {
   }
 }
 /**
- * Set the thread explicitly (`open-adhd now "<line>"`): the current thread (currentThread) is closed "replaced"; an
- * older undecided one is left for an explicit close. With no session (a terminal), the new thread has none either.
+ * Set the thread explicitly (`open-adhd now "<line>"`): the current thread (currentThread) is closed "replaced",
+ * unless another live session is pushing it; an older undecided one is left for an explicit close. With no session (a terminal), the new thread has none either.
  * The same text again changes nothing.
  */
 export function setThread(target, text, source = "explicit") {
   const s = asScope(target);
   const line = String(text ?? "").trim();
-  const cur = currentThread(s);
+  const found = currentThread(s);
+  const cur = found && !liveElsewhere(found, s.session) ? found : null;
   if (cur && cur.text === line) return cur;
   const th = openThread(s, line, source, s.session);
   if (th && cur) closeThread(s, cur, "replaced");

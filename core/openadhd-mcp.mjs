@@ -97,6 +97,9 @@ function requireRoot(cwd) {
   return root;
 }
 
+// The thread scope of an MCP call: the Claude Code session it runs in, when the host passes one in the environment,
+// so a call never replaces or closes another session's live thread (thread.mjs).
+const nowScope = (root) => ({ root, cwd: root, session: process.env.CLAUDE_CODE_SESSION_ID || "" });
 function appendAudit(root, entry) {
   core.logEvent(root, entry);
 }
@@ -285,12 +288,12 @@ function handleAct({ cwd = process.cwd(), action, params = {} } = {}) {
     }
     case "now": {
       if (!params.thing) throw new Error("params.thing is required");
-      core.setNow(root, String(params.thing));
-      result = { now: core.nowThing(root) };
+      core.setNow(nowScope(root), String(params.thing));
+      result = { now: core.nowThing(nowScope(root)) };
       break;
     }
     case "now_close": {
-      core.closeNow(root, Boolean(params.did), String(params.output || ""));
+      core.closeNow(nowScope(root), Boolean(params.did), String(params.output || ""), String(params.thread || ""));
       result = { closed: true, did: Boolean(params.did), output: String(params.output || "") };
       break;
     }
