@@ -10,15 +10,15 @@
 
 ## 워크플로 & 4계층 구조 (`v0.5.0`)
 ```text
-/open-adhd:aim ─▶ /open-adhd:probe ─▶ /open-adhd:stack ─▶ /open-adhd:trace ─▶ /open-adhd:deliver
-   조준            시험              설계              관통              내보내기
+/open-adhd:aim ─▶ /open-adhd:probe ─▶ /open-adhd:stack ─▶ /open-adhd:deliver
+   조준            시험              설계              내보내기
 
-언제든: /open-adhd:triage (NOW · NOT NOW · NEVER · 패턴 회복 · 주간 정리)
+언제든: /open-adhd:focus  (지금 하는 한 가지 · 끌림 정리 · 막힘 · 마무리)
         /open-adhd:learn  (예측 우선 능동 학습 · 내 말로 설명)
 ```
 - **Layer 1 (상시 계약 + 적응형 나침반):** 얇은 `AGENTS.md`와 3줄 나침반(+ 감지된 행동 패턴 1줄)을 시작 시점과 상태 변경 시점에만 주입한다(KV 캐시 보존).
 - **Layer 2 (격리된 역할 에이전트):** `agents/sharpener.md`(사전 재정의·실험/취향 분리), `agents/verifier.md`(독립 읽기전용 검증 — 만든 에이전트가 스스로 채점하지 않는다), `agents/coach.md`(행동 패턴 진단·주간 정리).
-- **Layer 3 (자체 Code-Mode MCP + 7개 표준 스킬):** 무의존성 로컬 MCP(`openadhd_state`, `openadhd_act`, `openadhd_codemode`)와 `agentskills.io` 6키 표준 7개 스킬, `/run-workflow` 템플릿.
+- **Layer 3 (자체 Code-Mode MCP + 6개 표준 스킬):** 무의존성 로컬 MCP(`openadhd_state`, `openadhd_act`, `openadhd_codemode`)와 `agentskills.io` 6키 표준 6개 스킬, `/run-workflow` 템플릿.
 - **Layer 4 (6개 하네스 결정적 훅):** Antigravity, Claude Code, Codex, OpenCode, Pi / Oh My Pi에서 되돌릴 수 없는 명령, 기기 과부하, 출시 동결, 범위 이탈, 3회 연속 실패 루프를 잡는다.
 
 ## 왜 만들었나 — 반복되는 실패 패턴

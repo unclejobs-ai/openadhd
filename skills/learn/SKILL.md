@@ -1,6 +1,6 @@
 ---
 name: learn
-description: Active learning mode — understand a concept, article, paper, codebase, or library by predicting first, trying by hand, explaining in your own words, and connecting; one point per session. Use when the builder says "learn", "teach me", "explain this", "공부하자", "읽어 보자", shares an article or code to study, or wants to truly understand agent-written code. Not for deciding whether to adopt a tool (/open-adhd:triage).
+description: Active learning mode — understand a concept, article, paper, codebase, or library by predicting first, trying by hand, explaining in your own words, and connecting; one point per session. Use when the builder says "learn", "teach me", "explain this", "공부하자", "읽어 보자", shares an article or code to study, or wants to truly understand agent-written code. Not for deciding whether to adopt a tool (/open-adhd:focus).
 license: MIT
 compatibility: "Requires Node >= 20 and open-adhd CLI or open-adhd-mcp"
 allowed-tools: "openadhd_state openadhd_act openadhd_codemode"

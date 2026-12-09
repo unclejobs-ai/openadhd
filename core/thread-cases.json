@@ -54,7 +54,7 @@
     "Your task is to find why the hook fires twice and report the cause in one line.",
     "[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n\n<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent \"Fetch Claude Code hooks doc facts\" finished</summary>\n</task-notification>",
     "<agent-message from=\"worker-1\">\n[Subagent hand-back] The text below is the final report of a subagent.\n  Fixed the parser; tests pass.\n</agent-message>",
-    "<command-name>/open-adhd:triage</command-name>\n<command-args>new tool</command-args>",
+    "<command-name>/open-adhd:focus</command-name>\n<command-args>new tool</command-args>",
     "/clear",
     "open-adhd · last thread here (2d ago): Inbox empty state · continue, done, or drop?",
     "ok",

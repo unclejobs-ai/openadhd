@@ -1,6 +1,6 @@
 ---
-title: The Seven Skills
-description: Five steps in order, two you can use at any time.
+title: The Six Skills
+description: Four steps in order, two you can use at any time.
 ---
 
 import PaperSvgDefs from '../../../components/PaperSvgDefs.astro';
@@ -36,17 +36,8 @@ export const orderedSkills = [
 		showStem: true,
 	},
 	{
-		id: 'skill-trace',
-		step: 4,
-		command: '/open-adhd:trace',
-		useWhen: 'You start building, or there is no visible progress.',
-		itDoes: 'Pushes one thin slice end to end, screen to storage, and has it verified independently.',
-		youLeaveWith: 'A daily NOW and a weekly demo.',
-		showStem: true,
-	},
-	{
 		id: 'skill-deliver',
-		step: 5,
+		step: 4,
 		command: '/open-adhd:deliver',
 		useWhen: 'The product is “almost done”, before a first release.',
 		itDoes: 'Finishes the last mile: signing, payments, updates, a clean-machine rehearsal. New features are frozen here.',
@@ -57,11 +48,11 @@ export const orderedSkills = [
 
 export const anytimeSkills = [
 	{
-		id: 'skill-triage',
-		command: '/open-adhd:triage',
-		useWhen: 'You are pulled toward a new tool, idea, or link mid-task.',
-		itDoes: 'Walks you to a NOW / NOT NOW / NEVER verdict in 30 seconds. Also bets and the weekly sweep.',
-		youLeaveWith: 'A verdict and a decision receipt.',
+		id: 'skill-focus',
+		command: '/open-adhd:focus',
+		useWhen: 'You are lost, stuck, or pulled toward a new tool, idea, or link mid-task.',
+		itDoes: 'Restates the one thing you are doing and settles the pull: carry on, park it, drop it, or switch.',
+		youLeaveWith: 'One thread, with the pull parked, dropped, or made the thread.',
 	},
 	{
 		id: 'skill-learn',
@@ -72,7 +63,7 @@ export const anytimeSkills = [
 	},
 ];
 
-<p class="page-lead">Five steps in order, two you can use at any time. OpenAdhd caps skills at seven and grows capabilities through role agents, MCP tools, and progressive reference files.</p>
+<p class="page-lead">Four steps in order, two you can use at any time. OpenAdhd caps skills at seven and grows capabilities through role agents, MCP tools, and progressive reference files.</p>
 
 <SourceLinks placement="top" items={[{ path: 'skills', kind: 'tree', label: 'skills/' }]} />
 
@@ -103,9 +94,8 @@ Each skill ships as a concise `SKILL.md` (under 120 lines, `agentskills.io` 6-ke
 | `/open-adhd:aim` | `frame` | `sharpener.md` | — |
 | `/open-adhd:probe` | `frame` *(prove gates)* | `sharpener.md` | — |
 | `/open-adhd:stack` | `prove` | `sharpener.md` | `FOUNDATIONS.md`, `STACKS.md`, `DESIGN-SYSTEM.md`, `UIUX.md`, `BACKEND-INFRA.md` |
-| `/open-adhd:trace` | `prove` | `sharpener.md`, `verifier.md` | `sharpen-and-verify.md` |
 | `/open-adhd:deliver` | `ship` | `verifier.md` | — |
-| `/open-adhd:triage` | `any` | `coach.md` | `pattern-playbook.md` |
+| `/open-adhd:focus` | `any` | `verifier.md` | `sharpen-and-verify.md`, `signals.md` |
 | `/open-adhd:learn` | `any` | `verifier.md` | `LIBRARY.md` |
 
 <SourceLinks
@@ -114,9 +104,8 @@ Each skill ships as a concise `SKILL.md` (under 120 lines, `agentskills.io` 6-ke
 		{ path: 'skills/aim/SKILL.md' },
 		{ path: 'skills/probe/SKILL.md' },
 		{ path: 'skills/stack/SKILL.md' },
-		{ path: 'skills/trace/SKILL.md' },
 		{ path: 'skills/deliver/SKILL.md' },
-		{ path: 'skills/triage/SKILL.md' },
+		{ path: 'skills/focus/SKILL.md' },
 		{ path: 'skills/learn/SKILL.md' },
 	]}
 />

@@ -22,7 +22,7 @@ Each slice moves through three isolated roles while deterministic hooks and the 
 
 ## Mid-task pulls & shiny objects
 
-When a prompt sounds like a new pull (`"let's try"`, `"should we add"`, `"new tool"`) or runs a global install command (`brew install`, `npm install -g`, `cargo install`), the hook surfaces your active `NOW`. Run `/open-adhd:triage` to pass the idea through the 30-second five-step filter (Doubt, Delete, Simplify, Speed, Automate) and record `NOW`, `NOT NOW`, or `NEVER`.
+When a prompt sounds like a new pull (`"let's try"`, `"should we add"`, `"new tool"`) or runs a global install command (`brew install`, `npm install -g`, `cargo install`), the hook surfaces your active `NOW`. Run `/open-adhd:focus` to pass the idea through the 30-second five-question filter (Doubt, Delete, Simplify, Speed, Automate) and park it, drop it, or switch.
 
 <Aside type="tip" title="Park by default">
   Strong pulls often fade by tomorrow. `open-adhd park "<idea>"` keeps the idea for this repo so you can return to `NOW` without losing it.
@@ -54,7 +54,7 @@ If a heavy build or full test suite is already running on the machine, a second 
 
 ## Failure loops & context rot rescue
 
-`core/patterns.mjs` watches local `.openadhd/` logs and git status for seven signals, including three consecutive failures of the same command within 30 minutes (`failure_loop`), 20 dirty files or 40 tool calls without a commit (`marathon_rot`), and three pulls in 24 hours (`pull_storm`). When a signal fires, it adds one line to the compass so you can switch to recovery mode in `/open-adhd:trace` or run `agents/coach.md`. See <a href={withBase('/use-cases/triage-and-patterns/')}>Triage &amp; Pattern Recovery</a>.
+`core/patterns.mjs` watches local `.openadhd/` logs and git status for seven signals, including three consecutive failures of the same command within 30 minutes (`failure_loop`), 20 dirty files or 40 tool calls without a commit (`marathon_rot`), and three pulls in 24 hours (`pull_storm`). When a signal fires, it adds one line to the compass so you can switch to recovery mode in `/open-adhd:focus` or run `agents/coach.md`. See <a href={withBase('/use-cases/triage-and-patterns/')}>Triage &amp; Pattern Recovery</a>.
 
 ## Getting started
 

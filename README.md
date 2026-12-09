@@ -75,7 +75,7 @@ open-adhd now "Ship the thinnest end-to-end slice"
 open-adhd bet add "Inbox v1" --paths "src/inbox/**" --weeks 2
 ```
 
-## The seven skills
+## The six skills
 
 Five steps in order, two you can use at any time.
 
@@ -83,7 +83,7 @@ Five steps in order, two you can use at any time.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/flow-loop-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/flow-loop-light.svg">
-    <img alt="aim, probe, stack, trace, deliver in order; triage and learn at any time" src="assets/flow-loop-dark.svg" width="720">
+    <img alt="aim, probe, stack, deliver; focus and learn at any time" src="assets/flow-loop-dark.svg" width="720">
   </picture>
 </p>
 
@@ -92,9 +92,8 @@ Five steps in order, two you can use at any time.
 | `/open-adhd:aim` | Name the person, their pain, the promise, and what you will not build. |
 | `/open-adhd:probe` | Test demand cheaply and set a deadline and kill criteria. |
 | `/open-adhd:stack` | Pick a boring, borrowed stack and write a one-page architecture. |
-| `/open-adhd:trace` | Push one thin slice end to end and demo it. |
 | `/open-adhd:deliver` | Finish the last mile: signing, payments, updates, a clean-machine rehearsal. |
-| `/open-adhd:triage` | Decide NOW / NOT NOW / NEVER in 30 seconds. Also bets and the weekly sweep. |
+| `/open-adhd:focus` | Keep the one thing you are doing in view; settle a pull, a stuck spot or a close. |
 | `/open-adhd:learn` | Understand a concept or a piece of code: predict first, then try it. |
 
 ## Guards
@@ -149,7 +148,7 @@ For real protection, rely on your agent's permission system and sandbox.
 |---|---|---|
 | 1 · Compass | Three lines of state (stage, north star, bet, NOW), injected at session start and when the state changes. | `core/openadhd.mjs` |
 | 2 · Role agents | `open-adhd-sharpener` (before building), `open-adhd-verifier` (independent check), `open-adhd-coach` (weekly sweep). | `agents/` |
-| 3 · Skills and MCP | Seven skills and a local MCP server with three tools: `openadhd_state`, `openadhd_act`, `openadhd_codemode`. | `skills/` · `core/openadhd-mcp.mjs` |
+| 3 · Skills and MCP | Six skills and a local MCP server with three tools: `openadhd_state`, `openadhd_act`, `openadhd_codemode`. | `skills/` · `core/openadhd-mcp.mjs` |
 | 4 · Hooks | Deterministic guards before and after tool calls. | `hooks/` · `adapters/` |
 
 The pattern engine (`core/patterns.mjs`) reads your local `.openadhd/` logs and git state and looks for seven signals: `pull_storm`, `scope_drift`, `failure_loop`, `marathon_rot`, `unclosed_now`, `demo_drought`, and `notnow_graveyard`. When one fires, it adds a single line to the compass. Nothing leaves your machine.

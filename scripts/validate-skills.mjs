@@ -6,7 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// The tree to check: the repository this script lives in, or a directory given as the first argument (the tests use it).
+const ROOT = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// The skills the plugin ships. Adding or removing one is a decision, so this list is exact (and also under the cap of 7).
+const EXPECTED_SKILLS = ["aim", "deliver", "focus", "learn", "probe", "stack"];
 const ALLOWED_SKILL_KEYS = new Set(["name", "description", "license", "compatibility", "allowed-tools", "metadata"]);
 const REQUIRED_SKILL_KEYS = ["name", "description", "license"];
 const REQUIRED_AGENTS = ["sharpener.md", "verifier.md", "coach.md"];
@@ -48,6 +51,8 @@ if (skillDirs.length > 7) {
 if (skillDirs.length === 0) {
   errors.push("skills/: no SKILL.md files found");
 }
+for (const n of EXPECTED_SKILLS) if (!skillDirs.includes(n)) errors.push(`skills/${n}: expected skill is missing`);
+for (const n of skillDirs) if (!EXPECTED_SKILLS.includes(n)) errors.push(`skills/${n}: not in the expected skill set (${EXPECTED_SKILLS.join(", ")})`);
 
 for (const name of skillDirs) {
   const file = path.join(skillsDir, name, "SKILL.md");
