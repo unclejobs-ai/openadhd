@@ -193,12 +193,13 @@ test("hook protocol (Claude/Codex): compass only at start and on change; deny sh
 test("hook protocol (Antigravity): SessionStart, PreInvocation, PreToolUse, PostToolUse failure streak, non-blocking Stop", () => {
   const d = repo();
   // SessionStart
-  const s0 = k.hookResponseAgy("SessionStart", { cwd: d });
+  const s0 = k.hookResponseAgy("SessionStart", { cwd: d, conversationId: "c-0" });
   assert.ok(Array.isArray(s0.injectSteps) && s0.injectSteps[0].systemMessage.systemMessage.includes("open-adhd"));
-  // PreInvocation unchanged -> empty
-  assert.deepEqual(k.hookResponseAgy("PreInvocation", { cwd: d, lastUserInput: "fix parser bug" }), {});
-  // PreInvocation with pull prompt -> injects pull note
-  const pull = k.hookResponseAgy("PreInvocation", { cwd: d, lastUserInput: "잠깐 이 새 툴 끌린다" });
+  // The first request of the conversation becomes its thread; the compass's NOW line names it
+  const first = k.hookResponseAgy("PreInvocation", { cwd: d, conversationId: "c-0", lastUserInput: "fix parser bug" });
+  assert.match(first.injectSteps[0].systemMessage.systemMessage, /fix parser bug/);
+  // PreInvocation with pull prompt -> injects pull note (a thread exists)
+  const pull = k.hookResponseAgy("PreInvocation", { cwd: d, conversationId: "c-0", lastUserInput: "잠깐 이 새 툴 끌린다" });
   assert.match(pull.injectSteps[0].systemMessage.systemMessage, /끌린 것/);
   // PreToolUse blocks destructive run_command with AGY CommandLine arg
   const deny = k.hookResponseAgy("PreToolUse", { cwd: d, toolCall: { name: "run_command", args: { CommandLine: "rm -rf build" } } });
@@ -211,12 +212,13 @@ test("hook protocol (Antigravity): SessionStart, PreInvocation, PreToolUse, Post
   for (let i = 0; i < 3; i++) {
     const post = k.hookResponseAgy("PostToolUse", {
       cwd: d,
+      conversationId: "c-0",
       toolCall: { name: "run_command", args: { CommandLine: "npm test" } },
       error: "exit status 1",
     });
     assert.deepEqual(post, {}, "PostToolUse must never set overwriteResult");
   }
-  const afterFail = k.hookResponseAgy("PreInvocation", { cwd: d, lastUserInput: "try again" });
+  const afterFail = k.hookResponseAgy("PreInvocation", { cwd: d, conversationId: "c-0", lastUserInput: "try again" });
   assert.match(afterFail.injectSteps[0].systemMessage.systemMessage, /반복 실패/);
   // Stop is non-blocking (never returns decision:"continue") and guards continuationActive
   assert.deepEqual(k.hookResponseAgy("Stop", { cwd: d, continuationActive: false }), {});
@@ -285,6 +287,7 @@ test("records: a pull note is paired with acted or ignored in the same session",
   const d = repo();
   const prompt = (session, text) => k.hookResponse("UserPromptSubmit", { cwd: d, session_id: session, prompt: text });
   k.hookResponse("SessionStart", { cwd: d, session_id: "s-p" });
+  prompt("s-p", "결제 버그 고쳐줘");
   prompt("s-p", "잠깐 이 새 툴 끌린다");
   const p1 = homeRows(d).filter((r) => r.rule === "pull-prompt").at(-1);
   assert.ok(p1?.id);
@@ -345,38 +348,41 @@ test("NOW / NOT NOW / NEVER: one thing held, one verdict per pull, NOT NOW is li
   assert.equal(k.nowThing(d), "다른 걸로 바꾸기");
   k.setNow(d, "결제 연동 끝내기");
   k.closeNow(d, true, "결제 테스트 1건");
-  const row = fs.readFileSync(path.join(d, ".openadhd", "now.jsonl"), "utf8");
-  assert.match(row, /"did":true/);
+  assert.equal(k.nowThing(d), "");
+  const closed = k.threadsOf(d).filter((th) => th.closed === "done").map((th) => [th.text, th.output]);
+  assert.deepEqual(closed, [["결제 연동 끝내기", "결제 테스트 1건"]]);
+  assert.ok(!fs.existsSync(path.join(d, ".openadhd", "now.jsonl")), "the thread lives in the home folder, not the repo");
 });
 
-test("NOW keeps closed entries from the same day and only closes open entries", () => {
+test("NOW keeps closed threads from the same day and only closes undecided ones", () => {
   const d = repo();
-  const rows = () => k.readJsonl(k.kpath(d, "now.jsonl"));
+  const rows = () => k.threadsOf(d).map(({ text, closed }) => [text, closed]);
   k.setNow(d, "first");
   k.closeNow(d, true, "shipped");
-  const [first] = rows();
   assert.throws(() => k.closeNow(d, false, "overwrite"), /NOW/);
-  assert.deepEqual(rows(), [first]);
+  assert.deepEqual(rows(), [["first", "done"]]);
   k.setNow(d, "second");
   k.setNow(d, "replacement");
   assert.equal(k.nowThing(d), "replacement");
   k.closeNow(d, false);
-  assert.deepEqual(rows().map(({ thing, did }) => [thing, did]), [["first", true], ["replacement", false]]);
-  assert.deepEqual(rows()[0], first);
+  assert.deepEqual(rows(), [["first", "done"], ["second", "replaced"], ["replacement", "not"]]);
   assert.equal(k.nowThing(d), "");
   assert.throws(() => k.closeNow(d, true), /NOW/);
 });
 
-test("patterns and closing NOW use the same last active row", () => {
+test("an old NOW from an earlier day is not today's NOW; patterns and closing NOW use the same thread", () => {
   const d = repo();
   const file = k.kpath(d, "now.jsonl");
   k.appendJsonl(file, { date: "2000-01-01", thing: "older", at: "2000-01-01T00:00:00Z" });
-  assert.equal(k.nowThing(d), "older");
+  const bytes = fs.readFileSync(file, "utf8");
+  assert.equal(k.nowThing(d), "", "a stale NOW is not presented as today's");
+  assert.equal(k.lastThread(d).last.text, "older", "it is brought in once and listed with its age");
   k.setNow(d, "first");
   k.closeNow(d, true, "done");
   assert.equal(k.nowThing(d), "");
-  assert.throws(() => k.closeNow(d, false), /NOW/);
-  assert.equal(k.readJsonl(file)[0].did, undefined);
+  // With no current thread, a close from a terminal acts on the newest undecided one: the old NOW.
+  assert.equal(k.closeNow(d, false).text, "older");
+  assert.equal(fs.readFileSync(file, "utf8"), bytes, "the old file is never rewritten");
   k.setNow(d, "second");
   k.setNow(d, "third");
   k.setNow(d, "fourth");
@@ -407,8 +413,9 @@ test("pull detection on prompts and install commands", () => {
   assert.ok(k.looksLikePull("이거 해볼까? https://github.com/x/y"));
   assert.ok(k.looksLikePull("잠깐, 이 앱 끌린다"));
   assert.ok(!k.looksLikePull("결제 버그 고쳐줘"));
-  k.hookResponse("SessionStart", { cwd: d });
-  const r = k.hookResponse("UserPromptSubmit", { cwd: d, prompt: "이거 도입할까? https://example.com/tool" });
+  k.hookResponse("SessionStart", { cwd: d, session_id: "s-pd" });
+  k.hookResponse("UserPromptSubmit", { cwd: d, session_id: "s-pd", prompt: "결제 버그 고쳐줘" });
+  const r = k.hookResponse("UserPromptSubmit", { cwd: d, session_id: "s-pd", prompt: "이거 도입할까? https://example.com/tool" });
   assert.match(r.hookSpecificOutput.additionalContext, /끌린 것/);
   const v = k.evaluateToolCall({ tool: "Bash", input: { command: "brew install --cask fancy-terminal" }, cwd: d });
   assert.match(v.warn || "", /triage/);
@@ -434,7 +441,8 @@ test("PreToolUse -> PostToolUse sequence surfaces soft warnings (blocksOnly guar
 
 test("Antigravity PreInvocation does not duplicate pullNote or pull-prompt across invocations in one turn", () => {
   const d = repo();
-  k.hookResponseAgy("SessionStart", { cwd: d });
+  k.hookResponseAgy("SessionStart", { cwd: d, conversationId: "c1" });
+  k.hookResponseAgy("PreInvocation", { cwd: d, conversationId: "c1", invocationNum: 1, lastUserInput: "fix parser bug" });
   const inv1 = k.hookResponseAgy("PreInvocation", { cwd: d, conversationId: "c1", invocationNum: 1, lastUserInput: "잠깐 이 새 툴 끌린다" });
   assert.match(inv1.injectSteps[0].systemMessage.systemMessage, /끌린 것/);
   const inv2 = k.hookResponseAgy("PreInvocation", { cwd: d, conversationId: "c1", invocationNum: 2, lastUserInput: "잠깐 이 새 툴 끌린다" });

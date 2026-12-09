@@ -178,7 +178,7 @@ function shellCall(tName, cmd, cwd, blocksOnly, deadline, session) {
   }
   if (!blocksOnly && INSTALL_CMD.test(cmd) && root && !warnedRecently(scope, "install:" + cmd.slice(0, 60))) {
     fire(scope, "pull", { rule: "install-pull" });
-    return { warn: t("installWarn", { now: nowThing(root) || t("none") }) };
+    return { warn: t("installWarn", { now: nowThing(scope) || t("none") }) };
   }
   return {};
 }
@@ -227,7 +227,7 @@ function otherCall(tName, input, cwd, blocksOnly, session) {
   return {};
 }
 
-export function stopReminders(cwd = process.cwd()) {
+export function stopReminders(cwd = process.cwd(), session = "") {
   try {
     const root = findRoot(cwd);
     if (!root || isOff(root)) return "";
@@ -238,7 +238,7 @@ export function stopReminders(cwd = process.cwd()) {
     if (!s.northStar?.sentence) out.push(t("stopNoNorth"));
     const overdue = s.bets.filter((b) => b.status === "active" && b.due && new Date(b.due) < new Date());
     if (overdue.length) out.push(t("stopOverdue", { ids: overdue.map((b) => b.id).join(", ") }));
-    if (!nowThing(root)) out.push(t("stopNoNow"));
+    if (!nowThing({ root, cwd, session })) out.push(t("stopNoNow"));
     if (["prove", "ship"].includes(s.stage) && daysSinceDemo(root) > 7) out.push(t("stopNoDemo"));
     return out.length ? "[open-adhd] " + out.join(" ") : "";
   } catch {

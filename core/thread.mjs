@@ -1,0 +1,208 @@
+// open-adhd core · Thread (= NOW): the one thing a session is pushing. Kept per repo in ~/.openadhd/threads.jsonl, so
+// it works in any repo with no init. Rows are only appended, never rewritten:
+//   { op: "open",  id, repo, session, text, source: auto|explicit|migrated, ev, at }
+//   { op: "end",   id, repo, at }                 the session ended with the thread still undecided
+//   { op: "close", id, repo, how, output?, at }   how: done | not | drop | replaced
+// A thread is undecided until a close row. An ended thread is listed at the next session start; it stays current only
+// for its own session (a resume). Records (events.jsonl) carry thread ids only, never the text: "thread-set" is the fired row (its id is
+// the thread's `ev`), the close is its outcome row, and "thread-shown" / "thread-ended" are plain rows.
+import path from "node:path";
+import crypto from "node:crypto";
+import { homeDir, appendJsonl, readJsonl, ts, logEvent, repoOf, isOff, kpath, hash, asScope } from "./state.mjs";
+import { isTypedRequest, ownText } from "./commands.mjs";
+
+export const threadsFile = () => path.join(homeDir(), "threads.jsonl");
+export const CLOSE_HOW = ["done", "not", "drop"];
+const TEXT_MAX = 100;
+// A first prompt that only greets, agrees or says "go on" is not a request to hold; the next one is taken instead.
+const ACK = /^(hi|hello|hey|ok(ay)?|yes|yep|no|nope|y|n|thanks?( you)?|ty|continue|go( on)?|proceed|keep going|계속(해|하자)?|ㄱㄱ|응|네|예|ㅇㅇ|좋아|고마워|안녕)[\s.!?~]*$/i;
+const newId = () => crypto.randomBytes(4).toString("hex");
+const undecided = (th) => !th.closed;
+
+/** The local calendar day of a time ("YYYY-MM-DD"): "today" turns at local midnight, not at UTC midnight. */
+export function localDay(at = Date.now()) {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+/** Whole local days from `at` to `now` (0 = today). */
+export function daysAgo(at, now = Date.now()) {
+  return Math.round((new Date(localDay(now) + "T00:00:00") - new Date(localDay(at) + "T00:00:00")) / 86400000);
+}
+/** One line, at most 100 characters. */
+export function oneLine(text) {
+  const line = String(text ?? "").replace(/\s+/g, " ").trim();
+  const chars = Array.from(line);
+  return chars.length > TEXT_MAX ? chars.slice(0, TEXT_MAX - 1).join("").trimEnd() + "…" : line;
+}
+/**
+ * The thread a prompt names: the first line the person typed (pasted blocks, code and quotes skipped), ≤100 chars.
+ * "" when the prompt is not a request to hold — harness text, our own output, a brief or report (isTypedRequest, the
+ * pull detector's classifier), a slash command, or only a greeting or "go on".
+ */
+export function threadFromPrompt(prompt) {
+  if (!isTypedRequest(prompt)) return "";
+  const text = oneLine(ownText(prompt).split("\n").find((l) => l.trim()) || "");
+  if (!text || ACK.test(text) || text.startsWith("/")) return "";
+  return text;
+}
+
+function fold(rows, repo) {
+  const byId = new Map();
+  for (const r of rows) {
+    if (!r || r.repo !== repo || typeof r.id !== "string") continue;
+    const th = byId.get(r.id);
+    if (r.op === "open" && !th) byId.set(r.id, { id: r.id, session: String(r.session || ""), text: String(r.text || ""), source: r.source, ev: r.ev, at: r.at, ended: false, closed: "" });
+    else if (r.op === "end" && th) th.ended = true;
+    else if (r.op === "close" && th && !th.closed) Object.assign(th, { closed: String(r.how || ""), closedAt: r.at, output: r.output });
+  }
+  const at = (th) => Date.parse(th.at) || 0;
+  return [...byId.values()].sort((a, b) => at(a) - at(b));
+}
+/**
+ * Old .openadhd/now.jsonl rows become threads once (source "migrated"; a closed row is closed the same way). The old
+ * file is read only, never changed. A row is known by its repo, day and text, so it is brought in only once.
+ */
+function importOldNow(s, repo, list) {
+  if (!s.root || isOff(s.root)) return false;
+  const rows = readJsonl(kpath(s.root, "now.jsonl"));
+  if (!rows.length) return false;
+  const byId = new Map(list.map((th) => [th.id, th]));
+  let wrote = false;
+  for (const r of rows) {
+    if (!r || typeof r.thing !== "string" || !r.thing.trim()) continue;
+    const id = "m-" + hash(`${repo}\0${r.date}\0${r.thing}`);
+    let th = byId.get(id);
+    if (!th) {
+      th = { id, session: "", text: r.thing, source: "migrated", ev: newId(), at: r.at || `${r.date}T00:00:00.000Z`, closed: "" };
+      appendJsonl(threadsFile(), { op: "open", id, repo, session: "", text: th.text, source: th.source, ev: th.ev, at: th.at });
+      logEvent(s, { rule: "thread-set", id: th.ev, thread: id, source: "migrated" });
+      byId.set(id, th);
+      wrote = true;
+    }
+    if (r.did !== undefined && !th.closed) {
+      th.closed = r.did ? "done" : "not";
+      appendJsonl(threadsFile(), { op: "close", id, repo, how: th.closed, ...(r.output ? { output: String(r.output) } : {}), at: r.closedAt || r.at || ts() });
+      logEvent(s, { rule: "outcome", of: th.ev, fired: "thread-set", outcome: th.closed, thread: id });
+      wrote = true;
+    }
+  }
+  return wrote;
+}
+/** The threads of a repo, oldest first. */
+export function threadsOf(target) {
+  const s = asScope(target);
+  const repo = repoOf(s);
+  const list = fold(readJsonl(threadsFile()), repo);
+  try {
+    if (importOldNow(s, repo, list)) return fold(readJsonl(threadsFile()), repo);
+  } catch {}
+  return list;
+}
+
+/**
+ * The current thread of a scope: the session's own undecided thread (also after its session ended and was resumed);
+ * else (and with no session, any) undecided thread set today with no session, e.g. by the CLI in a terminal. A thread
+ * from an earlier day is never current for another session: it is shown with its age at session start (lastThread).
+ */
+export function currentThread(target, list) {
+  const s = asScope(target);
+  const all = list || threadsOf(s);
+  if (s.session) {
+    const own = all.findLast((th) => undecided(th) && th.session === s.session);
+    if (own) return own;
+  }
+  const today = localDay();
+  return all.findLast((th) => undecided(th) && (!s.session || !th.session) && localDay(th.at) === today) || null;
+}
+/** The newest undecided thread of other sessions in this repo, any age, and how many there are. */
+export function lastThread(target, list) {
+  const s = asScope(target);
+  const others = (list || threadsOf(s)).filter((th) => undecided(th) && (!s.session || th.session !== s.session));
+  return { last: others.at(-1) || null, open: others.length };
+}
+/** True when another session may still be pushing this thread: it has a session that has not ended, set today. */
+const liveElsewhere = (th, session) => !!th.session && th.session !== session && !th.ended && localDay(th.at) === localDay();
+/**
+ * The thread a close or replace acts on: the given id; else the session's current thread (currentThread); with no
+ * session, the newest undecided thread no live session is pushing. Another session's live thread is touched only by id.
+ */
+export function targetThread(target, id = "", list) {
+  const s = asScope(target);
+  const all = list || threadsOf(s);
+  if (id) return all.find((th) => th.id === id && undecided(th)) || null;
+  if (s.session) return currentThread(s, all);
+  return all.findLast((th) => undecided(th) && !liveElsewhere(th, "")) || null;
+}
+
+/** Append a new thread; returns it, or null (switched off, or the home folder cannot be written). */
+export function openThread(target, text, source, session) {
+  const s = asScope(target);
+  if (isOff(s.root)) return null;
+  const th = { id: newId(), session: session ?? s.session, text, source, ev: newId(), at: ts(), ended: false, closed: "" };
+  try {
+    appendJsonl(threadsFile(), { op: "open", id: th.id, repo: repoOf(s), session: th.session, text, source, ev: th.ev, at: th.at });
+  } catch {
+    return null;
+  }
+  logEvent(s, { rule: "thread-set", id: th.ev, thread: th.id, source });
+  return th;
+}
+export function closeThread(target, th, how, output = "") {
+  const s = asScope(target);
+  if (!th || isOff(s.root)) return null;
+  appendJsonl(threadsFile(), { op: "close", id: th.id, repo: repoOf(s), how, ...(output ? { output: String(output) } : {}), at: ts() });
+  logEvent(s, { rule: "outcome", of: th.ev, fired: "thread-set", outcome: how, thread: th.id });
+  return { ...th, closed: how };
+}
+export function threadShown(target, th, where) {
+  if (th) logEvent(target, { rule: "thread-shown", thread: th.id, where });
+}
+
+/**
+ * The first prompt of a session that is a request (threadFromPrompt) becomes its thread ("auto"), once per session:
+ * a session that has any thread is not captured again. No capture for a sub-agent, with no session id, or with
+ * OPENADHD_CAPTURE=0. Returns { thread: the current thread or null, captured }. Never throws.
+ */
+export function threadOnPrompt(target, prompt, { subagent = false } = {}) {
+  try {
+    const s = asScope(target);
+    const list = threadsOf(s);
+    if (s.session && !subagent && process.env.OPENADHD_CAPTURE !== "0" && !list.some((th) => th.session === s.session)) {
+      const text = threadFromPrompt(prompt);
+      const th = text ? openThread(s, text, "auto") : null;
+      if (th) return { thread: th, captured: true };
+    }
+    return { thread: currentThread(s, list), captured: false };
+  } catch {
+    return { thread: null, captured: false };
+  }
+}
+/** At session end, the session's undecided threads are marked ended (still listed, no longer current). Never throws. */
+export function endSessionThreads(target) {
+  try {
+    const s = asScope(target);
+    if (!s.session || isOff(s.root)) return 0;
+    const mine = threadsOf(s).filter((th) => undecided(th) && !th.ended && th.session === s.session);
+    for (const th of mine) {
+      appendJsonl(threadsFile(), { op: "end", id: th.id, repo: repoOf(s), at: ts() });
+      logEvent(s, { rule: "thread-ended", thread: th.id });
+    }
+    return mine.length;
+  } catch {
+    return 0;
+  }
+}
+/**
+ * Set the thread explicitly (`open-adhd now "<line>"`): the current thread (currentThread) is closed "replaced"; an
+ * older undecided one is left for an explicit close. With no session (a terminal), the new thread has none either.
+ * The same text again changes nothing.
+ */
+export function setThread(target, text, source = "explicit") {
+  const s = asScope(target);
+  const line = String(text ?? "").trim();
+  const cur = currentThread(s);
+  if (cur && cur.text === line) return cur;
+  const th = openThread(s, line, source, s.session);
+  if (th && cur) closeThread(s, cur, "replaced");
+  return th;
+}

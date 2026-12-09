@@ -4,6 +4,7 @@ import { resolveLang, stageLabel, t } from "./i18n.mjs";
 import { analyzePatterns } from "./patterns.mjs";
 import { VERSION, STAGES, kpath, load, days } from "./state.mjs";
 import { nowThing } from "./work.mjs";
+import { currentThread } from "./thread.mjs";
 import { check, gate } from "./check.mjs";
 
 // ---------- compass (facts, short, KV-cache friendly) ----------
@@ -23,7 +24,7 @@ export function compass(root, { lang = resolveLang(), includePattern = true, ses
   const out = [
     t("compassLine1", { name: s.name, idx, stage: stageLabel(s.stage, lang), north: ns || t("notSet", {}, lang) }, lang),
     t("compassLine2", { bet, queued, parked, nonGoals }, lang),
-    t("compassLine3", { now: nowThing(root) || t("noNowHint", {}, lang) }, lang),
+    t("compassLine3", { now: nowThing({ root, cwd: root, session }) || t("noNowHint", {}, lang) }, lang),
   ];
   if (includePattern) {
     const pat = analyzePatterns(root, { lang, session });
@@ -38,7 +39,7 @@ function fileSig(file) {
 export function compassHash(root, { session = "" } = {}) {
   try {
     const patIds = analyzePatterns(root, { session }).signals.map((s) => s.id).join(",");
-    return `${fileSig(kpath(root, "state.json"))}|${fileSig(kpath(root, "now.jsonl"))}|${patIds}`;
+    return `${fileSig(kpath(root, "state.json"))}|${currentThread({ root, cwd: root, session })?.id || ""}|${patIds}`;
   } catch {
     return "";
   }

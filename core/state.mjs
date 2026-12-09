@@ -92,7 +92,7 @@ export function init(dir, { name, northStar = "", stage = "frame" } = {}) {
       ? "# NOT NOW\n\n지금은 아닌 것. 적어 두고 NOW로 돌아온다. 주간 정리(/open-adhd:triage) 때 다시 판정한다.\n\n"
       : "# NOT NOW\n\nParked ideas and pulls. Write them here and return to NOW. Review during the weekly sweep (/open-adhd:triage).\n\n",
   );
-  for (const f of ["decisions.jsonl", "lessons.jsonl", "demos.jsonl", "triage.jsonl", "now.jsonl"]) fs.writeFileSync(kpath(root, f), "");
+  for (const f of ["decisions.jsonl", "lessons.jsonl", "demos.jsonl", "triage.jsonl"]) fs.writeFileSync(kpath(root, f), "");
   fs.writeFileSync(
     kpath(root, "refs.md"),
     lang === "ko"
@@ -132,7 +132,7 @@ export function scopeOf(cwd, session = "") {
   const dir = cwd || process.cwd();
   return { root: findRoot(dir), cwd: dir, session: String(session || "") };
 }
-const asScope = (x) => (x && typeof x === "object" ? x : { root: x || null, cwd: x || process.cwd(), session: "" });
+export const asScope = (x) => (x && typeof x === "object" ? x : { root: x || null, cwd: x || process.cwd(), session: "" });
 export function repoOf(target) {
   const s = asScope(target);
   return (s.repo ??= real(s.root || gitTop(s.cwd) || s.cwd));

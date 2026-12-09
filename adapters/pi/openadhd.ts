@@ -1,7 +1,7 @@
 // open-adhd extension for Pi (pi-mono) and Oh My Pi (omp). Plain TypeScript, Node built-ins only.
 // tool_call blocks irreversible / heavy / frozen writes (both hosts).
 // tool_result appends soft warnings (heavy, install, scope, no bet) to the finished call's result.
-// before_agent_start adds the adaptive compass: Pi passes systemPrompt as a string, omp as string[].
+// before_agent_start adds the compass once per session: Pi passes systemPrompt as a string, omp as string[].
 // Installed as a symlink; omp imports the real path. Pi loads through jiti — if the import fails there,
 // copy the core/ folder next to this file (see DESIGN.md).
 import { findRoot, isOff, compass, evaluateToolCall } from "../../core/openadhd.mjs";
@@ -45,15 +45,21 @@ export default function openadhd(pi: HostAPI): void {
       return undefined;
     }
   });
-  pi.on("before_agent_start", (event: StartEvent) => {
+  // The compass names the thread, which can change mid-session. It is computed once per session (once per process when
+  // the host gives no session id) and the same text is given on every later run, so the system prompt is never
+  // rewritten between requests: no section patch, no whole-prompt replacement after the first.
+  const shown = new Map<string, string>();
+  pi.on("before_agent_start", (event: StartEvent, ctx?: HandlerContext) => {
     try {
       const root = findRoot(process.cwd());
       if (!root || isOff(root)) return undefined;
-      const c = compass(root);
+      const session = sessionOf(ctx);
+      const key = `${session}\0${root}`;
+      const c = shown.get(key) ?? compass(root, { session });
+      shown.set(key, c);
       // Pi (docs/extensions.md, before_agent_start): editing systemPromptOptions.sections lets Pi patch only the
-      // changed section with an appended system message, so the cached prefix and thinking blocks stay valid.
-      // Returning systemPrompt replaces the whole prompt (a cache miss whenever the compass changes) — kept only
-      // as the fallback for hosts without sections (omp).
+      // changed section with an appended system message; the frozen text above means it never changes after the first.
+      // Returning systemPrompt replaces the whole prompt — kept only as the fallback for hosts without sections (omp).
       const sections = event.systemPromptOptions?.sections;
       if (sections && typeof sections === "object") { sections["open-adhd"] = c; return undefined; }
       if (Array.isArray(event.systemPrompt)) return { systemPrompt: [...event.systemPrompt, c] };

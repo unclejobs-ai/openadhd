@@ -2,7 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveLang, t } from "./i18n.mjs";
-import { QUEUE_MAX, DEFAULT_BET_WEEKS, LESSON_BLOCK_MAX, VERDICTS, kpath, load, save, appendJsonl, readJsonl, ts, days, logEvent, updateSession } from "./state.mjs";
+import { QUEUE_MAX, DEFAULT_BET_WEEKS, LESSON_BLOCK_MAX, VERDICTS, kpath, load, save, appendJsonl, readJsonl, ts, days, updateSession } from "./state.mjs";
+import { CLOSE_HOW, setThread, closeThread, currentThread, targetThread } from "./thread.mjs";
 
 // ---------- bets / parking / decisions / lessons / demos ----------
 export function betAdd(root, title, paths = [], weeks = DEFAULT_BET_WEEKS) {
@@ -78,29 +79,21 @@ export function demo(root, what) {
 }
 
 // ---------- NOW / NOT NOW / NEVER (one thing held, 30-second verdict on every pull) ----------
-export function setNow(root, thing) {
-  const d = ts().slice(0, 10);
-  const existing = readJsonl(kpath(root, "now.jsonl"));
-  const prev = existing.findLast((x) => x.date === d && x.did === undefined);
-  const row = { date: d, thing, at: ts() };
-  if (!prev) { appendJsonl(kpath(root, "now.jsonl"), row); return; }
-  if (prev.thing && prev.thing !== thing) logEvent(root, { rule: "now-overwrite", from: prev.thing, to: thing });
-  Object.assign(prev, row);
-  fs.writeFileSync(kpath(root, "now.jsonl"), existing.map((x) => JSON.stringify(x)).join("\n") + "\n");
+// NOW is the thread (thread.mjs): kept in the home folder per repo and session, so it works with no init. `target` is a
+// root path or a scope ({ root, cwd, session }). Old .openadhd/now.jsonl rows are brought in once and never rewritten.
+export function setNow(target, thing) {
+  return setThread(target, thing, "explicit");
 }
-export function activeNow(rows, date) {
-  const today = rows.findLast((row) => row.date === date);
-  return today ? (today.did === undefined ? today : undefined) : rows.findLast((row) => row.did === undefined);
+/** Close the current thread: how is done | not | drop (true / false mean done / not). Throws when there is none. */
+export function closeNow(target, how, output = "", id = "") {
+  const h = how === true ? "done" : how === false ? "not" : how;
+  if (!CLOSE_HOW.includes(h)) throw new Error("close: done | not | drop");
+  const th = targetThread(target, id);
+  if (!th) throw new Error(t("nowMissing"));
+  return closeThread(target, th, h, output);
 }
-export function closeNow(root, did, output = "") {
-  const rows = readJsonl(kpath(root, "now.jsonl"));
-  const row = activeNow(rows, ts().slice(0, 10));
-  if (!row) throw new Error(t("nowMissing"));
-  row.did = did; row.output = output; row.closedAt = ts();
-  fs.writeFileSync(kpath(root, "now.jsonl"), rows.map((x) => JSON.stringify(x)).join("\n") + "\n");
-}
-export function nowThing(root) {
-  return activeNow(readJsonl(kpath(root, "now.jsonl")), ts().slice(0, 10))?.thing || "";
+export function nowThing(target) {
+  return currentThread(target)?.text || "";
 }
 export function triage(root, what, v, why = "") {
   if (!["now", "notnow", "never"].includes(v)) throw new Error(t("triageInvalid"));
