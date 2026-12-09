@@ -44,6 +44,8 @@ test("park end to end in a repo with no init: pull note offers park → park →
   const r = say(d, "s-1", "should we try the new bun test runner?");
   assert.equal(r.systemMessage, 'open-adhd · thread: Fix the login redirect loop on Safari · park this instead? open-adhd park "<idea>"');
   assert.match(ctx(r), /offer to park it: open-adhd park "<idea>"/);
+  say(d, "s-9", "Rename the settings tab.");
+  assert.match(ctx(say(d, "s-9", "should we try a new icon set?")), /NOW: Rename the settings tab\. If/, "no doubled period");
   const pull = eventRows(d).find((e) => e.rule === "pull-prompt");
 
   // The person answers; the park command runs after that answer and still counts for the note.

@@ -69,7 +69,8 @@ function threadNotes(scope, { prompt, text, subagent = false, source }) {
   if (prompt && !captured && !subagent && thread && looksLikePull(text)) {
     fire(scope, "pull", { rule: "pull-prompt" });
     threadShown(scope, thread, "pull-note");
-    notes.push(t("pullNote", { now: oneLine(thread.text) }));
+    // The note ends "NOW: {now}." itself, so a thread ending in a period would read "..".
+    notes.push(t("pullNote", { now: oneLine(thread.text).replace(/[.。]+$/, "") }));
     if (!user) user = t("pullPark", { thread: oneLine(thread.text) });
   }
   return { notes, user, captured };
