@@ -158,7 +158,7 @@ The pattern engine (`core/patterns.mjs`) reads your local `.openadhd/` logs and 
 
 | Agent | Skills | Role agents | MCP server | Hooks |
 |---|---|---|---|---|
-| Claude Code | Plugin | Plugin | `.mcp.json` | `hooks/hooks.json` |
+| Claude Code | Plugin | Plugin | `.claude-plugin/plugin.json` (`mcpServers`) | `hooks/hooks.json` |
 | Antigravity (`agy`) | Plugin | Plugin | `mcp_config.json` | `adapters/antigravity/hooks.json` |
 | Codex | `~/.agents/skills/` | not wired | `open-adhd-mcp` | `~/.codex/hooks.json` |
 | OpenCode | `~/.agents/skills/` | not wired | `open-adhd-mcp` | `adapters/opencode/openadhd.js` |

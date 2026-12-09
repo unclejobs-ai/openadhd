@@ -1,11 +1,14 @@
 // open-adhd extension for Pi (pi-mono) and Oh My Pi (omp). Plain TypeScript, Node built-ins only.
 // tool_call blocks irreversible / heavy / frozen writes (both hosts).
+// tool_result appends soft warnings (heavy, install, scope, no bet) to the finished call's result.
 // before_agent_start adds the adaptive compass: Pi passes systemPrompt as a string, omp as string[].
 // Installed as a symlink; omp imports the real path. Pi loads through jiti — if the import fails there,
 // copy the core/ folder next to this file (see DESIGN.md).
 import { findRoot, isOff, compass, evaluateToolCall } from "../../core/openadhd.mjs";
 
 interface ToolCallEvent { toolName: string; input: unknown }
+interface TextContent { type: "text"; text: string }
+interface ToolResultEvent { toolName: string; input: unknown; content?: unknown[]; structuredContent?: unknown; isError?: boolean }
 interface StartEvent { systemPrompt?: string | string[]; systemPromptOptions?: { sections?: Record<string, string> } }
 interface HostAPI {
   on(event: string, handler: (event: any) => any): void;
@@ -14,9 +17,24 @@ interface HostAPI {
 export default function openadhd(pi: HostAPI): void {
   pi.on("tool_call", (event: ToolCallEvent) => {
     try {
-      const v = evaluateToolCall({ tool: event.toolName, input: event.input as Record<string, unknown>, cwd: process.cwd() });
+      // blocksOnly: soft warnings are left for tool_result, so their 6 h dedupe stamp is set only when they are delivered.
+      const v = evaluateToolCall({ tool: event.toolName, input: event.input as Record<string, unknown>, cwd: process.cwd(), blocksOnly: true });
       if (v.block) return { block: true, reason: v.block };
       return undefined;
+    } catch {
+      return undefined;
+    }
+  });
+  pi.on("tool_result", (event: ToolResultEvent) => {
+    try {
+      // Pi (docs/extensions.md, tool_result): a handler may return a content patch for the call that just finished.
+      // Appending one text block to this result reaches the model without touching the system prompt or earlier
+      // turns. structuredContent is passed through because replacing content alone drops it.
+      if (event.isError || !Array.isArray(event.content)) return undefined;
+      const v = evaluateToolCall({ tool: event.toolName, input: event.input as Record<string, unknown>, cwd: process.cwd() });
+      if (!v.warn) return undefined;
+      const note: TextContent = { type: "text", text: v.warn };
+      return { content: [...event.content, note], structuredContent: event.structuredContent };
     } catch {
       return undefined;
     }

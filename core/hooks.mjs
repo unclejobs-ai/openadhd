@@ -52,12 +52,17 @@ export function hookResponse(event, payload = {}) {
     try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, h); } catch {}
     return { hookSpecificOutput: { hookEventName: event, additionalContext: compass(root) + (pullNote ? "\n" + pullNote : "") } };
   }
-  if (event === "PostToolUse") {
-    const v = evaluateToolCall({ tool: payload.tool_name, input: payload.tool_input, cwd });
-    const err = payload.error || (payload.tool_response?.is_error ? String(payload.tool_response.content || "error") : "");
+  if (event === "PostToolUse" || event === "PostToolUseFailure") {
+    // Claude Code sends failed calls to PostToolUseFailure ({ error, is_interrupt }), not PostToolUse.
+    // A user abort (is_interrupt) is not a failure of the command, so it neither counts nor resets the streak.
+    const failed = event === "PostToolUseFailure";
+    if (failed && payload.is_interrupt) return null;
+    // Soft warnings only for calls that ran; evaluating them on a failure would spend the 6 h dedupe for nothing.
+    const v = failed ? {} : evaluateToolCall({ tool: payload.tool_name, input: payload.tool_input, cwd });
+    const err = payload.error || (payload.tool_response?.is_error ? String(payload.tool_response.content || "error") : "") || (failed ? "error" : "");
     const r = recordToolResult({ tool: payload.tool_name, input: payload.tool_input, error: err, cwd });
     const notes = [v.warn, r.warn].filter(Boolean).join("\n");
-    if (notes) return { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: notes } };
+    if (notes) return { hookSpecificOutput: { hookEventName: event, additionalContext: notes } };
     return null;
   }
   if (event === "Stop") {

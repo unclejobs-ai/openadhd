@@ -92,7 +92,7 @@ for (const a of REQUIRED_AGENTS) {
 const scanDirs = ["skills", "agents", "core", "adapters", "workflows", ".claude-plugin", "hooks"];
 const scanFiles = [
   "AGENTS.md", "README.md", "DESIGN.md", "PHILOSOPHY.md", "ROADMAP.md", "LICENSE",
-  "package.json", ".mcp.json", "install.mjs",
+  "package.json", "install.mjs",
   ".openadhd/state.json", ".openadhd/lessons.jsonl", ".openadhd/decisions.jsonl", ".openadhd/now.jsonl",
 ];
 for (const dir of scanDirs) {
