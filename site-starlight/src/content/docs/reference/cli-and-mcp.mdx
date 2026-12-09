@@ -22,7 +22,9 @@ import SourceLinks from '../../../components/SourceLinks.astro';
     | `status` | `open-adhd status` <code class="nowrap">{'[--json]'}</code> *(alias: `compass`)* | Prints the 3–4 line compass (or a JSON status snapshot with patterns). |
     | `patterns` | `open-adhd patterns` <code class="nowrap">{'[--json]'}</code> | Shows active mode (`focus/recover/narrow/verify/sweep`), signals, and 14-day rhythm. |
     | `now` | `open-adhd now "<one thing>"`<br/>`open-adhd now done\|not` `[--output "..."]` | Shows, sets, or closes the active `NOW` entry (`--json`). |
-    | `notnow` | `open-adhd notnow "<parked idea>"` | Appends a parked idea to `.openadhd/notnow.md` and echoes `NOW`. |
+    | `park` | `open-adhd park "<idea>"` *(old name: `notnow`)* | Parks an idea for this repo in `~/.openadhd/parked.jsonl` (no init) and names the thread to go back to. |
+    | `parked` | `open-adhd parked` <code class="nowrap">{'[--json]'}</code> | Lists this repo's parked ideas; `open-adhd now <id>` resumes one. |
+    | `drop` (idea) | `open-adhd drop "<idea\|id>" --why "..."` | Remembers a dropped idea in `~/.openadhd/dropped.jsonl`; a later prompt or install naming it gets a one-line recall. Without `--why`, `drop` closes the thread. |
     | `triage` | `open-adhd triage "<pull>"`<br/>`--verdict now\|notnow\|never` `--why "..."` | Logs a 30-second verdict; parks `notnow` or replaces `NOW`. |
     | `demo` | `open-adhd demo "<what you showed>"` | Logs a visible demo and resets `toolCallsSinceCommit`. |
   </TabItem>
@@ -70,7 +72,7 @@ import SourceLinks from '../../../components/SourceLinks.astro';
 | `open-adhd://compass` | `text/plain` | 3–4 line workspace compass with active pattern line. |
 | `open-adhd://patterns` | `application/json` | Behavioral signals and 14-day builder rhythm. |
 | `open-adhd://state` | `application/json` | Full `statusSnapshot` (`includePatterns: true`). |
-| `open-adhd://notnow` | `text/markdown` | Raw contents of `.openadhd/notnow.md`. |
+| `open-adhd://notnow` | `text/markdown` | This repo's open parked ideas, one `- YYYY-MM-DD idea` line each. |
 
 ## Locale and environment
 

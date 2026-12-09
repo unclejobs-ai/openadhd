@@ -85,13 +85,8 @@ export function init(dir, { name, northStar = "", stage = "frame" } = {}) {
     gates: {},
     createdAt: ts(),
   });
+  // NOT NOW lives in the home store (parked.mjs); an older notnow.md is read once and never written.
   const lang = resolveLang();
-  fs.writeFileSync(
-    kpath(root, "notnow.md"),
-    lang === "ko"
-      ? "# NOT NOW\n\n지금은 아닌 것. 적어 두고 NOW로 돌아온다. 주간 정리(/open-adhd:triage) 때 다시 판정한다.\n\n"
-      : "# NOT NOW\n\nParked ideas and pulls. Write them here and return to NOW. Review during the weekly sweep (/open-adhd:triage).\n\n",
-  );
   for (const f of ["decisions.jsonl", "lessons.jsonl", "demos.jsonl", "triage.jsonl"]) fs.writeFileSync(kpath(root, f), "");
   fs.writeFileSync(
     kpath(root, "refs.md"),

@@ -350,11 +350,10 @@ test("NOW / NOT NOW / NEVER: one thing held, one verdict per pull, NOT NOW is li
   assert.equal(k.nowThing(d), "결제 연동 끝내기");
   assert.match(k.compass(d), /NOW: 결제 연동 끝내기/);
   assert.throws(() => k.triage(d, "새 터미널 앱", "maybe"), /판정은 하나/);
-  const notnowBytes = fs.readFileSync(path.join(d, ".openadhd", "notnow.md"), "utf8");
   k.triage(d, "새 터미널 앱", "notnow", "1단계 증거 없음");
   // NOT NOW is a parked item in the home store now; the old notnow.md is no longer written.
   assert.deepEqual(k.openParked(d).map((it) => [it.text, it.why]), [["새 터미널 앱", "1단계 증거 없음"]]);
-  assert.equal(fs.readFileSync(path.join(d, ".openadhd", "notnow.md"), "utf8"), notnowBytes);
+  assert.ok(!fs.existsSync(path.join(d, ".openadhd", "notnow.md")), "init and triage no longer write notnow.md");
   assert.match(k.compass(d), /NOT NOW 1/);
   k.triage(d, "다른 걸로 바꾸기", "now", "더 급함");
   assert.equal(k.nowThing(d), "다른 걸로 바꾸기");

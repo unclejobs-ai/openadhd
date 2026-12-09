@@ -92,7 +92,7 @@ Running `open-adhd init` creates `.openadhd/` at the repository root along with 
 | Path (under `.openadhd/`) | Status & writer | Purpose |
 |---|---|---|
 | `state.json` | Tracked · `init`, `save`, `openadhd_act` | Schema v2: `name`, `northStar`, `nonGoals`, `channel`, `stage`, `budget` (`1`), `freezeInShip` (`true`), `bets`, `gates`, `createdAt`. |
-| `notnow.md` | Tracked · `init`, `notnow`, `triage` | Parked ideas (`- YYYY-MM-DD …`) read by compass, pattern engine, and `open-adhd://notnow`. |
+| `notnow.md` | Legacy · read only | Old parked ideas; open lines are brought once into `~/.openadhd/parked.jsonl` and never changed. |
 | `decisions.jsonl` | Tracked · `decide`, `verdict`, `stage next --force` | Append-only decision receipts (`question`, `options`, `chose`, `why`, `undo`). |
 | `lessons.jsonl` | Tracked · `lesson` | Append-only mistake/rule log; latest 15 entries sync into the root `AGENTS.md` block. |
 | `demos.jsonl` | Tracked · `demo` | Visible demo log used for the `demo_drought` (`>7d`) detector. |
