@@ -197,9 +197,11 @@ export function main(argv = process.argv.slice(2)) {
         // Keep the thread for next time (the answer to a close-ask): it stays open and is shown at the next session start.
         const scope = { root: findRoot(cwd), cwd, session: hostSession() };
         const asJson = !!flag(args, "json");
-        const th = targetThread(scope, str(flag(args, "thread", "")));
+        const id = flag(args, "thread", "");
+        if (id === true) throw new Error("open-adhd keep [--thread <id>]");
+        const th = targetThread(scope, str(id));
         if (!th) throw new Error(t("nowMissing"));
-        keepThread(scope, th);
+        if (!keepThread(scope, th)) throw new Error("open-adhd is switched off");
         if (asJson) console.log(JSON.stringify({ kept: th.text, thread: th.id }, null, 2));
         else console.log(t("threadKept", { text: oneLine(th.text) }));
         return 0;

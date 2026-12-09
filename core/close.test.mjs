@@ -128,6 +128,11 @@ test("outcomes: kept, unanswered, dropped, replaced, one per ask; an unanswered 
   };
   // kept
   ask("s-k", "Migrate the settings page to the new form kit");
+  // A --thread with no id, or a switched-off open-adhd, keeps nothing and does not report success.
+  assert.notEqual(cli(d, ["keep", "--thread", "--json"], "s-k").code, 0);
+  const off = cli(d, ["keep"], "s-k", { OPENADHD_OFF: "1" });
+  assert.notEqual(off.code, 0, off.out);
+  assert.equal(threadRows(d).filter((r) => r.op === "keep").length, 0);
   const kept = cli(d, ["keep"], "s-k");
   assert.equal(kept.out, "Kept for next time: Migrate the settings page to the new form kit · it is shown at the next session start");
   hook("SessionEnd", d, "s-k", { reason: "prompt_input_exit" });
