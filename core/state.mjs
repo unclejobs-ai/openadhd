@@ -220,7 +220,7 @@ export function warnedRecently(target, key) {
 // A fired row (a block, a loop warning, a pull note) gets an id and stays open in its session until a later event in
 // the same session settles it with an outcome row { rule: "outcome", of, fired, outcome }. Nothing else settles it.
 //   block: a later guarded call of the same command — "confirmed-rerun" (with the confirm marker) or "retried";
-//          other calls in between leave it open; the next prompt settles it "abandoned" (pi has no prompt hook).
+//          other calls in between leave it open; the next prompt settles it "abandoned".
 //   loop:  the next shell result — "repeated" (same command failed), "recovered" (same command ran), "changed".
 //   pull:  "parked" (open-adhd park / notnow ran), "dropped" (open-adhd drop), "acted" (now / triage), else "ignored"
 //          at the second prompt after it (the first is usually the answer to the note).

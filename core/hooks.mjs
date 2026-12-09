@@ -88,6 +88,29 @@ function settleOnPrompt(scope) {
   });
 }
 /**
+ * The thread moments for a host that is not a hook command (the pi extension): the same settle, thread capture,
+ * session-start line, dropped recall and pull note that hookResponse gives Claude Code and Codex, with the same
+ * records, and no compass (pi keeps the compass in a system-prompt section frozen per session).
+ *   "start": source as Claude Code's SessionStart source (startup / clear show the last thread; resume does not).
+ *   "prompt": text the run started with; subagent for text no person typed (it settles, but notes and writes nothing).
+ *   "end": the session's threads are marked ended.
+ * Returns { notes: lines for the model, user: a line for the person, captured }. Never throws.
+ */
+export function threadMoment(event, { cwd = process.cwd(), session = "", text = "", source, subagent = false } = {}) {
+  const none = { notes: [], user: "", captured: false };
+  try {
+    const scope = scopeOf(cwd, session);
+    if (isOff(scope.root)) return none;
+    if (event === "end") { endSessionThreads(scope); return none; }
+    if (event !== "start" && event !== "prompt") return none;
+    const prompt = event === "prompt";
+    if (prompt) settleOnPrompt(scope);
+    return threadNotes(scope, { prompt, text, subagent, source });
+  } catch {
+    return none;
+  }
+}
+/**
  * True when the compass with hash `h` was already given: to this session (kept in its session file, so sessions with
  * different threads in one repo do not re-send it to each other), or with no session id, in this repo. Records `h`.
  */

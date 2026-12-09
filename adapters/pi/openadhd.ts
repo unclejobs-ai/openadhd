@@ -1,21 +1,37 @@
 // open-adhd extension for Pi (pi-mono) and Oh My Pi (omp). Plain TypeScript, Node built-ins only.
 // tool_call blocks irreversible / heavy / frozen writes (both hosts).
-// tool_result appends soft warnings (heavy, install, scope, no bet) to the finished call's result.
-// before_agent_start adds the compass once per session: Pi passes systemPrompt as a string, omp as string[].
+// tool_result counts the finished call (failure streak, pull outcomes) and appends soft warnings to its result.
+// session_start / input / before_agent_start / session_shutdown give the thread moments Claude Code gets from its hooks
+// (threadMoment: thread capture, last-thread line, dropped recall, pull note, end), as one appended message per run.
+// before_agent_start also adds the compass, frozen per session: Pi passes systemPrompt as a string, omp as string[].
 // Installed as a symlink; omp imports the real path. Pi loads through jiti — if the import fails there,
 // copy the core/ folder next to this file (see DESIGN.md).
-import { findRoot, isOff, compass, evaluateToolCall } from "../../core/openadhd.mjs";
+import { findRoot, isOff, compass, evaluateToolCall, recordToolResult, threadMoment, scopeOf, updateSession } from "../../core/openadhd.mjs";
 
 interface ToolCallEvent { toolName: string; input: unknown }
 interface TextContent { type: "text"; text: string }
 interface ToolResultEvent { toolName: string; input: unknown; content?: unknown[]; structuredContent?: unknown; isError?: boolean }
-interface StartEvent { systemPrompt?: string | string[]; systemPromptOptions?: { sections?: Record<string, string> } }
+interface StartEvent {
+  messageType?: "user" | "custom"; prompt?: string;
+  systemPrompt?: string | string[]; systemPromptOptions?: { sections?: Record<string, string> };
+}
+interface InputEvent { text?: string; source?: "interactive" | "rpc" | "extension"; streamingBehavior?: string }
+interface SessionEvent { reason?: string }
 // Pi (docs/extensions.md, ctx.sessionManager): handlers get (event, ctx); getSessionId() names the session, so
 // records, failure streaks and warning dedupe are kept per session. omp may pass no ctx: then the repo is the scope.
-interface HandlerContext { sessionManager?: { getSessionId?: () => string } }
+interface HandlerContext {
+  sessionManager?: { getSessionId?: () => string; getEntries?: () => { type?: string }[] };
+  hasUI?: boolean; ui?: { notify?: (text: string, level?: string) => void };
+}
 const sessionOf = (ctx?: HandlerContext): string => {
   try { const id = ctx?.sessionManager?.getSessionId?.(); return typeof id === "string" ? id : ""; } catch { return ""; }
 };
+// The line for the person (Claude Code's systemMessage). Pi shows notify only with a UI (not in -p or json mode).
+const notify = (ctx: HandlerContext | undefined, text: string): void => {
+  try { if (text && ctx?.hasUI) ctx.ui?.notify?.(text, "info"); } catch {}
+};
+const textOf = (content: unknown[]): string =>
+  content.map((c) => (c && typeof c === "object" && (c as TextContent).type === "text" ? String((c as TextContent).text ?? "") : "")).join("\n").trim();
 interface HostAPI {
   on(event: string, handler: (event: any, ctx?: any) => any): void;
 }
@@ -36,35 +52,109 @@ export default function openadhd(pi: HostAPI): void {
       // Pi (docs/extensions.md, tool_result): a handler may return a content patch for the call that just finished.
       // Appending one text block to this result reaches the model without touching the system prompt or earlier
       // turns. structuredContent is passed through because replacing content alone drops it.
-      if (event.isError || !Array.isArray(event.content)) return undefined;
-      const v = evaluateToolCall({ tool: event.toolName, input: event.input as Record<string, unknown>, cwd: process.cwd(), session: sessionOf(ctx) });
-      if (!v.warn) return undefined;
-      const note: TextContent = { type: "text", text: v.warn };
+      if (!Array.isArray(event.content)) return undefined;
+      const session = sessionOf(ctx);
+      const input = event.input as Record<string, unknown>;
+      // As Claude Code's PostToolUse / PostToolUseFailure: soft warnings only for calls that ran; every call is counted
+      // (failure streak, and `open-adhd park|drop|now` settling a pull note or dropped recall of this session).
+      const v = event.isError ? {} : evaluateToolCall({ tool: event.toolName, input, cwd: process.cwd(), session });
+      const r = recordToolResult({ tool: event.toolName, input, error: event.isError ? textOf(event.content) || "error" : "", cwd: process.cwd(), session });
+      const warn = [v.warn, r.warn].filter(Boolean).join("\n");
+      if (!warn) return undefined;
+      const note: TextContent = { type: "text", text: warn };
       return { content: [...event.content, note], structuredContent: event.structuredContent };
     } catch {
       return undefined;
     }
   });
-  // The compass names the thread, which can change mid-session. It is computed once per session (once per process when
-  // the host gives no session id) and the same text is given on every later run, so the system prompt is never
-  // rewritten between requests: no section patch, no whole-prompt replacement after the first.
+
+  // Thread moments. Pi (docs/extensions.md): session_start carries reason startup | reload | new | resume | fork, and a
+  // process started on an existing session (-c, --session, --session-id) reports "startup", so a session that already
+  // has messages counts as resumed. The last-thread line waits for the first run's message.
+  const pending = new Map<string, string[]>();
+  const typed = new Map<string, { text: string; extension: boolean }>();
+  pi.on("session_start", (event: SessionEvent, ctx?: HandlerContext) => {
+    try {
+      const session = sessionOf(ctx);
+      let source = event?.reason || "startup";
+      if (source === "new") source = "clear";
+      else if (source === "startup" && (ctx?.sessionManager?.getEntries?.() || []).some((e) => e?.type === "message")) source = "resume";
+      const m = threadMoment("start", { cwd: process.cwd(), session, source });
+      if (m.notes.length) pending.set(session, m.notes);
+      notify(ctx, m.user);
+    } catch {}
+    return undefined;
+  });
+  // input sees the raw text (before /skill: and template expansion) and who sent it. A steer or follow-up typed while a
+  // run is going joins that run without a before_agent_start, so it is not kept.
+  pi.on("input", (event: InputEvent, ctx?: HandlerContext) => {
+    try {
+      const session = sessionOf(ctx);
+      if (event?.streamingBehavior || typeof event?.text !== "string") typed.delete(session);
+      else typed.set(session, { text: event.text, extension: event.source === "extension" });
+    } catch {}
+    return undefined;
+  });
+  pi.on("session_shutdown", (event: SessionEvent, ctx?: HandlerContext) => {
+    try {
+      const session = sessionOf(ctx);
+      pending.delete(session);
+      typed.delete(session);
+      // A reload keeps the same session running.
+      if (event?.reason !== "reload") threadMoment("end", { cwd: process.cwd(), session });
+    } catch {}
+    return undefined;
+  });
+
+  // The compass names the thread, which can change mid-session. It is computed once per session and kept in the
+  // session's state file (so a later process on the same session, e.g. pi -c, gives the same text), once per process
+  // when the host gives no session id. The same text is given on every run, so the system prompt is never rewritten
+  // between requests: no section patch, no whole-prompt replacement after the first.
   const shown = new Map<string, string>();
   pi.on("before_agent_start", (event: StartEvent, ctx?: HandlerContext) => {
     try {
-      const root = findRoot(process.cwd());
-      if (!root || isOff(root)) return undefined;
+      const cwd = process.cwd();
       const session = sessionOf(ctx);
-      const key = `${session}\0${root}`;
-      const c = shown.get(key) ?? compass(root, { session });
-      shown.set(key, c);
-      // Pi (docs/extensions.md, before_agent_start): editing systemPromptOptions.sections lets Pi patch only the
-      // changed section with an appended system message; the frozen text above means it never changes after the first.
-      // Returning systemPrompt replaces the whole prompt — kept only as the fallback for hosts without sections (omp).
-      const sections = event.systemPromptOptions?.sections;
-      if (sections && typeof sections === "object") { sections["open-adhd"] = c; return undefined; }
-      if (Array.isArray(event.systemPrompt)) return { systemPrompt: [...event.systemPrompt, c] };
-      if (typeof event.systemPrompt === "string") return { systemPrompt: event.systemPrompt + "\n\n" + c };
-      return undefined;
+      // A run started by a prompt (typed, RPC, or sent by an extension), not by an extension's custom message.
+      const kept = typed.get(session);
+      typed.delete(session);
+      const text = kept?.text ?? event.prompt;
+      const p = event.messageType !== "custom" && typeof text === "string"
+        ? threadMoment("prompt", { cwd, session, text, subagent: !!kept?.extension })
+        : { notes: [], user: "", captured: false };
+      const notes = [...(pending.get(session) || []), ...p.notes];
+      pending.delete(session);
+      notify(ctx, p.user);
+
+      let systemPrompt: string | string[] | undefined;
+      const root = findRoot(cwd);
+      if (root && !isOff(root)) {
+        const key = `${session}\0${root}`;
+        let c = shown.get(key);
+        if (c === undefined) {
+          // Computed after this prompt's capture, so the first value already names a thread set by it.
+          if (session) updateSession(scopeOf(cwd, session), (ses: any) => {
+            const m = (ses.piCompass && typeof ses.piCompass === "object") ? ses.piCompass : (ses.piCompass = {});
+            c = typeof m[root] === "string" ? m[root] : (m[root] = compass(root, { session }));
+          });
+          if (c === undefined) c = compass(root, { session });
+          shown.set(key, c);
+          // As in Claude Code's hook: the compass's NOW line already names a thread set by this prompt.
+          if (p.captured) notes.splice(notes.indexOf(p.notes[0]), 1);
+        }
+        // Pi (docs/extensions.md, before_agent_start): editing systemPromptOptions.sections lets Pi patch only the
+        // changed section with an appended system message; the frozen text above means it never changes after the first.
+        // Returning systemPrompt replaces the whole prompt — kept only as the fallback for hosts without sections (omp).
+        const sections = event.systemPromptOptions?.sections;
+        if (sections && typeof sections === "object") sections["open-adhd"] = c;
+        else if (Array.isArray(event.systemPrompt)) systemPrompt = [...event.systemPrompt, c];
+        else if (typeof event.systemPrompt === "string") systemPrompt = event.systemPrompt + "\n\n" + c;
+      }
+      // Everything that changes mid-session goes in a message after this run's prompt (stored in the session and sent
+      // to the model; not shown in the transcript), never into the system prompt or earlier turns.
+      const message = notes.length ? { customType: "open-adhd", content: notes.join("\n"), display: false } : undefined;
+      if (!message && systemPrompt === undefined) return undefined;
+      return { ...(message ? { message } : {}), ...(systemPrompt !== undefined ? { systemPrompt } : {}) };
     } catch {
       return undefined;
     }
