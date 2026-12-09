@@ -98,12 +98,7 @@ function requireRoot(cwd) {
 }
 
 function appendAudit(root, entry) {
-  try {
-    if (!root) return;
-    const f = path.join(root, ".openadhd", "runtime", "events.jsonl");
-    fs.mkdirSync(path.dirname(f), { recursive: true });
-    fs.appendFileSync(f, JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
-  } catch {}
+  core.logEvent(root, entry);
 }
 
 function truncateJson(str) {

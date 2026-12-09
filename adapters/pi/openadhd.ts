@@ -10,28 +10,34 @@ interface ToolCallEvent { toolName: string; input: unknown }
 interface TextContent { type: "text"; text: string }
 interface ToolResultEvent { toolName: string; input: unknown; content?: unknown[]; structuredContent?: unknown; isError?: boolean }
 interface StartEvent { systemPrompt?: string | string[]; systemPromptOptions?: { sections?: Record<string, string> } }
+// Pi (docs/extensions.md, ctx.sessionManager): handlers get (event, ctx); getSessionId() names the session, so
+// records, failure streaks and warning dedupe are kept per session. omp may pass no ctx: then the repo is the scope.
+interface HandlerContext { sessionManager?: { getSessionId?: () => string } }
+const sessionOf = (ctx?: HandlerContext): string => {
+  try { const id = ctx?.sessionManager?.getSessionId?.(); return typeof id === "string" ? id : ""; } catch { return ""; }
+};
 interface HostAPI {
-  on(event: string, handler: (event: any) => any): void;
+  on(event: string, handler: (event: any, ctx?: any) => any): void;
 }
 
 export default function openadhd(pi: HostAPI): void {
-  pi.on("tool_call", (event: ToolCallEvent) => {
+  pi.on("tool_call", (event: ToolCallEvent, ctx?: HandlerContext) => {
     try {
       // blocksOnly: soft warnings are left for tool_result, so their 6 h dedupe stamp is set only when they are delivered.
-      const v = evaluateToolCall({ tool: event.toolName, input: event.input as Record<string, unknown>, cwd: process.cwd(), blocksOnly: true });
+      const v = evaluateToolCall({ tool: event.toolName, input: event.input as Record<string, unknown>, cwd: process.cwd(), blocksOnly: true, session: sessionOf(ctx) });
       if (v.block) return { block: true, reason: v.block };
       return undefined;
     } catch {
       return undefined;
     }
   });
-  pi.on("tool_result", (event: ToolResultEvent) => {
+  pi.on("tool_result", (event: ToolResultEvent, ctx?: HandlerContext) => {
     try {
       // Pi (docs/extensions.md, tool_result): a handler may return a content patch for the call that just finished.
       // Appending one text block to this result reaches the model without touching the system prompt or earlier
       // turns. structuredContent is passed through because replacing content alone drops it.
       if (event.isError || !Array.isArray(event.content)) return undefined;
-      const v = evaluateToolCall({ tool: event.toolName, input: event.input as Record<string, unknown>, cwd: process.cwd() });
+      const v = evaluateToolCall({ tool: event.toolName, input: event.input as Record<string, unknown>, cwd: process.cwd(), session: sessionOf(ctx) });
       if (!v.warn) return undefined;
       const note: TextContent = { type: "text", text: v.warn };
       return { content: [...event.content, note], structuredContent: event.structuredContent };

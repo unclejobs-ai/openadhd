@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { t } from "./i18n.mjs";
-import { findRoot, kpath, isOff, logEvent, updateSession, queueNudge, drainNudges } from "./state.mjs";
+import { kpath, isOff, updateSession, queueNudge, drainNudges, scopeOf, fire, settle } from "./state.mjs";
 import { nowThing } from "./work.mjs";
 import { compass, compassHash } from "./compass.mjs";
 import { looksLikePull } from "./commands.mjs";
@@ -29,28 +29,38 @@ export function readPreToolPayload() {
     return null;
   }
 }
+/**
+ * The session of a Claude Code / Codex payload: session_id, with agent_id for a sub-agent's calls (Claude Code sends
+ * both; Codex sub-agents send the parent's session_id). "" when there is none.
+ */
+export const sessionOf = (payload = {}) => [payload.session_id, payload.agent_id].filter((x) => typeof x === "string" && x).join(":");
+
 export function hookResponse(event, payload = {}) {
   const cwd = payload.cwd || process.cwd();
+  const session = sessionOf(payload);
   // The check looks up the project and the kill switch itself, once.
   if (event === "PreToolUse") {
-    const v = evaluateToolCall({ tool: payload.tool_name, input: payload.tool_input, cwd, blocksOnly: true });
+    const v = evaluateToolCall({ tool: payload.tool_name, input: payload.tool_input, cwd, blocksOnly: true, session });
     if (v.block) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: v.block } };
     return null;
   }
-  const root = findRoot(cwd);
+  const scope = scopeOf(cwd, session);
+  const root = scope.root;
   if (isOff(root)) return null;
   if (event === "SessionStart" || event === "UserPromptSubmit") {
+    // A new prompt settles what this session left open: pull notes nothing acted on, blocks never re-run.
+    if (event === "UserPromptSubmit") settle(scope, ["pull", "block"], (item) => item.kind === "pull" ? "ignored" : "abandoned");
     if (!root) return null;
     const f = kpath(root, path.join("runtime", "compass.seen"));
-    const h = compassHash(root);
+    const h = compassHash(root, { session });
     let seen = "";
     try { seen = fs.readFileSync(f, "utf8"); } catch {}
     const isPull = event === "UserPromptSubmit" && looksLikePull(payload.prompt);
-    if (isPull) logEvent(root, { rule: "pull-prompt" });
+    if (isPull) fire(scope, "pull", { rule: "pull-prompt" });
     const pullNote = isPull ? t("pullNote", { now: nowThing(root) || t("none") }) : "";
     if (event === "UserPromptSubmit" && seen === h) return pullNote ? { hookSpecificOutput: { hookEventName: event, additionalContext: pullNote } } : null;
     try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, h); } catch {}
-    return { hookSpecificOutput: { hookEventName: event, additionalContext: compass(root) + (pullNote ? "\n" + pullNote : "") } };
+    return { hookSpecificOutput: { hookEventName: event, additionalContext: compass(root, { session }) + (pullNote ? "\n" + pullNote : "") } };
   }
   if (event === "PostToolUse" || event === "PostToolUseFailure") {
     // Claude Code sends failed calls to PostToolUseFailure ({ error, is_interrupt }), not PostToolUse.
@@ -58,9 +68,9 @@ export function hookResponse(event, payload = {}) {
     const failed = event === "PostToolUseFailure";
     if (failed && payload.is_interrupt) return null;
     // Soft warnings only for calls that ran; evaluating them on a failure would spend the 6 h dedupe for nothing.
-    const v = failed ? {} : evaluateToolCall({ tool: payload.tool_name, input: payload.tool_input, cwd });
+    const v = failed ? {} : evaluateToolCall({ tool: payload.tool_name, input: payload.tool_input, cwd, session });
     const err = payload.error || (payload.tool_response?.is_error ? String(payload.tool_response.content || "error") : "") || (failed ? "error" : "");
-    const r = recordToolResult({ tool: payload.tool_name, input: payload.tool_input, error: err, cwd });
+    const r = recordToolResult({ tool: payload.tool_name, input: payload.tool_input, error: err, cwd, session });
     const notes = [v.warn, r.warn].filter(Boolean).join("\n");
     if (notes) return { hookSpecificOutput: { hookEventName: event, additionalContext: notes } };
     return null;
@@ -168,13 +178,15 @@ export async function boundedPreToolUse(format, payload = {}) {
 // ---------- hook protocol: Antigravity (camelCase protojson) ----------
 export function hookResponseAgy(event, payload = {}) {
   const cwd = payload.cwd || (Array.isArray(payload.workspacePaths) && payload.workspacePaths[0]) || process.cwd();
+  const session = typeof payload.conversationId === "string" ? payload.conversationId : "";
   if (event === "PreToolUse") {
     const tc = payload.toolCall || {};
-    const v = evaluateToolCall({ tool: tc.name, input: tc.args || {}, cwd, blocksOnly: true });
+    const v = evaluateToolCall({ tool: tc.name, input: tc.args || {}, cwd, blocksOnly: true, session });
     if (v.block) return { decision: "deny", reason: v.block };
     return { decision: "allow" };
   }
-  const root = findRoot(cwd);
+  const scope = scopeOf(cwd, session);
+  const root = scope.root;
   if (isOff(root)) return {};
 
   if (event === "SessionStart") {
@@ -182,33 +194,34 @@ export function hookResponseAgy(event, payload = {}) {
     const f = kpath(root, path.join("runtime", "compass.seen"));
     const h = compassHash(root);
     try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, h); } catch {}
-    return { injectSteps: [{ systemMessage: { systemMessage: compass(root) } }] };
+    return { injectSteps: [{ systemMessage: { systemMessage: compass(root, { session }) } }] };
   }
   if (event === "PreInvocation") {
+    const isFirstInvocation = payload.invocationNum === undefined || Number(payload.invocationNum) <= 1;
+    if (isFirstInvocation) settle(scope, ["pull", "block"], (item) => item.kind === "pull" ? "ignored" : "abandoned");
     if (!root) return {};
     const msgs = [];
     const f = kpath(root, path.join("runtime", "compass.seen"));
-    const h = compassHash(root);
+    const h = compassHash(root, { session });
     let seen = "";
     try { seen = fs.readFileSync(f, "utf8"); } catch {}
     if (seen !== h) {
       try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, h); } catch {}
-      msgs.push(compass(root));
+      msgs.push(compass(root, { session }));
     }
-    const isFirstInvocation = payload.invocationNum === undefined || Number(payload.invocationNum) <= 1;
     if (isFirstInvocation && looksLikePull(payload.lastUserInput)) {
       const pullKey = `${payload.conversationId || ""}:${String(payload.lastUserInput || "").trim()}`;
       let duplicate = false;
-      updateSession(root, (ses) => {
+      updateSession(scope, (ses) => {
         if (ses.lastPullKey === pullKey) duplicate = true;
         else ses.lastPullKey = pullKey;
       });
       if (!duplicate) {
-        logEvent(root, { rule: "pull-prompt" });
+        fire(scope, "pull", { rule: "pull-prompt" });
         msgs.push(t("pullNote", { now: nowThing(root) || t("none") }));
       }
     }
-    const nudges = drainNudges(root);
+    const nudges = drainNudges(scope);
     for (const n of nudges) msgs.push(n);
     if (!msgs.length) return {};
     return { injectSteps: [{ systemMessage: { systemMessage: msgs.join("\n") } }] };
@@ -217,17 +230,17 @@ export function hookResponseAgy(event, payload = {}) {
     // AGY PostToolUse only supports overwriteResult (replaces stdout), so never overwrite normal output.
     // Record warnings/failure streaks and queue them for the next PreInvocation instead.
     const tc = payload.toolCall || {};
-    const v = evaluateToolCall({ tool: tc.name, input: tc.args || {}, cwd });
-    const r = recordToolResult({ tool: tc.name, input: tc.args || {}, error: payload.error || "", cwd });
-    if (root && v.warn) queueNudge(root, v.warn);
-    if (root && r.warn) queueNudge(root, r.warn);
+    const v = evaluateToolCall({ tool: tc.name, input: tc.args || {}, cwd, session });
+    const r = recordToolResult({ tool: tc.name, input: tc.args || {}, error: payload.error || "", cwd, session });
+    if (root && v.warn) queueNudge(scope, v.warn);
+    if (root && r.warn) queueNudge(scope, r.warn);
     return {};
   }
   if (event === "Stop") {
     // AGY Stop only supports decision:"continue" (forces an extra turn). Never burn turns on soft reminders.
     if (payload.continuationActive) return {};
     const m = stopReminders(cwd);
-    if (root && m) queueNudge(root, m);
+    if (root && m) queueNudge(scope, m);
     return {};
   }
   return {};

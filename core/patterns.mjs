@@ -7,6 +7,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { resolveLang } from "./i18n.mjs";
 import { activeNow } from "./work.mjs";
+import { readEvents, readSession } from "./state.mjs";
 
 const HOUR = 3600000;
 const DAY = 86400000;
@@ -144,8 +145,10 @@ export function analyzePatterns(root, opts = {}) {
     const state = readJson(k("state.json"), null);
     if (!state) return base;
 
-    const events = readJsonl(k(path.join("runtime", "events.jsonl")));
-    const session = readJson(k(path.join("runtime", "session.json")), {}) || {};
+    // Rows of this repo (old root rows, then home rows); the streak and the loop fallback are this session's only.
+    const events = readEvents(root, { tailBytes: 4 << 20 });
+    const session = readSession({ root, cwd: root, session: String(opts.session || "") });
+    const mySession = String(opts.session || "");
     const nowRows = readJsonl(k("now.jsonl"));
     const triageRows = readJsonl(k("triage.jsonl"));
     const demoRows = readJsonl(k("demos.jsonl"));
@@ -175,6 +178,7 @@ export function analyzePatterns(root, opts = {}) {
       const recentFails = [];
       for (let i = events.length - 1; i >= 0; i--) {
         const e = events[i];
+        if ((e.session || "") !== mySession) continue;
         if (e.rule === "tool-success") break;
         if (e.rule !== "tool-failure") continue;
         const em = parseMs(e.at);
