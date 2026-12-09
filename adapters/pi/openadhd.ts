@@ -133,14 +133,17 @@ export default function openadhd(pi: HostAPI): void {
         let c = shown.get(key);
         if (c === undefined) {
           // Computed after this prompt's capture, so the first value already names a thread set by it.
+          let computed = false;
+          const fresh = () => { computed = true; return compass(root, { session }); };
           if (session) updateSession(scopeOf(cwd, session), (ses: any) => {
             const m = (ses.piCompass && typeof ses.piCompass === "object") ? ses.piCompass : (ses.piCompass = {});
-            c = typeof m[root] === "string" ? m[root] : (m[root] = compass(root, { session }));
+            c = typeof m[root] === "string" ? m[root] : (m[root] = fresh());
           });
-          if (c === undefined) c = compass(root, { session });
+          if (c === undefined) c = fresh();
           shown.set(key, c);
-          // As in Claude Code's hook: the compass's NOW line already names a thread set by this prompt.
-          if (p.captured) notes.splice(notes.indexOf(p.notes[0]), 1);
+          // As in Claude Code's hook: a compass computed now already names a thread set by this prompt (one kept from
+          // an earlier process of the session does not, so the capture line stays).
+          if (p.captured && computed) notes.splice(notes.indexOf(p.notes[0]), 1);
         }
         // Pi (docs/extensions.md, before_agent_start): editing systemPromptOptions.sections lets Pi patch only the
         // changed section with an appended system message; the frozen text above means it never changes after the first.

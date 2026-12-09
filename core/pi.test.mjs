@@ -214,6 +214,22 @@ test("pi: the compass section is frozen per session across processes, and notes 
   assert.equal(omp.systemPrompt[0], "base");
 });
 
+test("pi: a thread captured in a later process of the session is told to the model, though the kept compass predates it", TS, async (t) => {
+  const d = plainRepo();
+  k.init(d, { name: "demo" });
+  const one = await piProcess(t, d);
+  // The session's first prompt is a brief: no thread, and the compass is kept without one.
+  const brief = one.prompt("pi-l", threadCases.noThread[0]);
+  assert.equal(brief.result, undefined);
+  const c1 = brief.sections["open-adhd"];
+  one.end("pi-l");
+  const two = await piProcess(t, d);
+  two.start("pi-l", "startup", [{ type: "message" }]);
+  const typed = two.prompt("pi-l", "Fix the tax line on the invoice", { entries: [{ type: "message" }] });
+  assert.equal(typed.sections["open-adhd"], c1, "the section bytes are unchanged");
+  assert.match(typed.model, /^open-adhd · thread for this session: Fix the tax line on the invoice/);
+});
+
 test("pi: session_start and session_shutdown follow Claude Code's SessionStart sources and SessionEnd", TS, async (t) => {
   const d = plainRepo();
   const pi = await piProcess(t, d);
