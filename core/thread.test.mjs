@@ -43,7 +43,7 @@ test("thread v1 end to end in a repo with no init: prompt → thread → next se
   const d = plainRepo();
   assert.equal(hook("SessionStart", d, "s-1", { source: "startup" }), null, "nothing open, nothing said");
   const r = say(d, "s-1", "Fix the login redirect loop on Safari");
-  assert.equal(ctx(r), 'open-adhd · thread for this session: Fix the login redirect loop on Safari. Refine: open-adhd now "<line>". Close: open-adhd done|not|drop.');
+  assert.equal(ctx(r), 'open-adhd · thread for this session: Fix the login redirect loop on Safari · refine: open-adhd now "<line>" · close: open-adhd done|not|drop');
   assert.equal(r.systemMessage, undefined, "the capture is told to the model only");
   assert.equal(opened(d).length, 1);
   assert.deepEqual([opened(d)[0].session, opened(d)[0].source], ["s-1", "auto"]);
@@ -55,7 +55,7 @@ test("thread v1 end to end in a repo with no init: prompt → thread → next se
   assert.equal(threadRows(d).filter((x) => x.op === "end").length, 1);
   const id = opened(d)[0].id;
   const start = hook("SessionStart", d, "s-2", { source: "startup" });
-  assert.equal(start.systemMessage, "open-adhd · last thread here (today): Fix the login redirect loop on Safari. Continue, done, or drop?");
+  assert.equal(start.systemMessage, "open-adhd · last thread here (today): Fix the login redirect loop on Safari · continue, done, or drop?");
   assert.match(ctx(start), new RegExp(`open-adhd done\\|not\\|drop --thread ${id}`));
   assert.equal(hook("SessionStart", d, "s-2", { source: "compact" }), null, "not repeated on compaction");
 
@@ -119,9 +119,9 @@ test("a thread from an earlier day is shown with its age, never as today's threa
   fs.mkdirSync(path.join(os.homedir(), ".openadhd"), { recursive: true });
   fs.appendFileSync(path.join(os.homedir(), ".openadhd", "threads.jsonl"), JSON.stringify({ op: "open", id: "old1", repo: d, session: "", text: "Inbox empty state", source: "explicit", ev: "e-old1", at: at.toISOString() }) + "\n");
   const start = hook("SessionStart", d, "s-new", { source: "startup" });
-  assert.equal(start.systemMessage, "open-adhd · last thread here (3d ago): Inbox empty state. Continue, done, or drop?");
+  assert.equal(start.systemMessage, "open-adhd · last thread here (3d ago): Inbox empty state · continue, done, or drop?");
   assert.doesNotMatch(ctx(start), /NOW: Inbox empty state/, "the compass does not call it today's NOW");
-  assert.match(cli(d, ["now"]).out, /^open-adhd · last thread here \(3d ago\): Inbox empty state\./);
+  assert.match(cli(d, ["now"]).out, /^open-adhd · last thread here \(3d ago\): Inbox empty state · /);
   // The new session's first request becomes its own thread.
   say(d, "s-new", "Fix the tax line");
   assert.deepEqual(opened(d, "s-new").map((r) => r.text), ["Fix the tax line"]);

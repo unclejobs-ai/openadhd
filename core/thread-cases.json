@@ -56,7 +56,7 @@
     "<agent-message from=\"worker-1\">\n[Subagent hand-back] The text below is the final report of a subagent.\n  Fixed the parser; tests pass.\n</agent-message>",
     "<command-name>/open-adhd:triage</command-name>\n<command-args>new tool</command-args>",
     "/clear",
-    "open-adhd · last thread here (2d ago): Inbox empty state. Continue, done, or drop?",
+    "open-adhd · last thread here (2d ago): Inbox empty state · continue, done, or drop?",
     "ok",
     "계속해",
     "thanks!",
