@@ -4,11 +4,11 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { t } from "./i18n.mjs";
 import { kpath, isOff, updateSession, queueNudge, drainNudges, scopeOf, fire, settle } from "./state.mjs";
-import { threadOnPrompt, lastThread, threadShown, endSessionThreads, daysAgo, oneLine } from "./thread.mjs";
+import { threadOnPrompt, lastThread, threadShown, endSessionThreads, askClose, closeAskNote, daysAgo, oneLine } from "./thread.mjs";
 import { compass, compassHash } from "./compass.mjs";
 import { looksLikePull, isTypedRequest, ownText } from "./commands.mjs";
 import { recallDropped } from "./parked.mjs";
-import { recordToolResult, evaluateToolCall, stopReminders, shellCommand, GUARD_FAILED } from "./policy.mjs";
+import { recordToolResult, evaluateToolCall, shellCommand, GUARD_FAILED } from "./policy.mjs";
 
 // The pre-tool hook answers by this time after the process started (the hook allows 5 s), whatever the check is doing.
 const HOOK_MS = 4000;
@@ -46,6 +46,9 @@ function threadNotes(scope, { prompt, text, subagent = false, source }) {
   const notes = [];
   let user = "";
   const { thread, captured } = prompt ? threadOnPrompt(scope, text, { subagent }) : {};
+  // The prompt after a close-ask may be the person's answer: the model is told once how to record it.
+  const answer = prompt && !subagent ? closeAskNote(scope) : "";
+  if (answer) notes.push(answer);
   if (captured) {
     notes.push(t("threadSet", { text: oneLine(thread.text) }));
     threadShown(scope, thread, "capture");
@@ -89,19 +92,21 @@ function settleOnPrompt(scope) {
 }
 /**
  * The thread moments for a host that is not a hook command (the pi extension): the same settle, thread capture,
- * session-start line, dropped recall and pull note that hookResponse gives Claude Code and Codex, with the same
- * records, and no compass (pi keeps the compass in a system-prompt section frozen per session).
+ * session-start line, dropped recall, pull note and close-ask that hookResponse gives Claude Code and Codex, with the
+ * same records, and no compass (pi keeps the compass in a system-prompt section frozen per session).
  *   "start": source as Claude Code's SessionStart source (startup / clear show the last thread; resume does not).
  *   "prompt": text the run started with; subagent for text no person typed (it settles, but notes and writes nothing).
- *   "end": the session's threads are marked ended.
+ *   "stop": the session went idle; attended when a person can see and answer the close-ask (askClose).
+ *   "end": the session's threads are marked ended (an unanswered close-ask is recorded so).
  * Returns { notes: lines for the model, user: a line for the person, captured }. Never throws.
  */
-export function threadMoment(event, { cwd = process.cwd(), session = "", text = "", source, subagent = false } = {}) {
+export function threadMoment(event, { cwd = process.cwd(), session = "", text = "", source, subagent = false, attended = false } = {}) {
   const none = { notes: [], user: "", captured: false };
   try {
     const scope = scopeOf(cwd, session);
     if (isOff(scope.root)) return none;
     if (event === "end") { endSessionThreads(scope); return none; }
+    if (event === "stop") return { ...none, user: subagent ? "" : askClose(scope, { attended }) };
     if (event !== "start" && event !== "prompt") return none;
     const prompt = event === "prompt";
     if (prompt) settleOnPrompt(scope);
@@ -167,11 +172,23 @@ export function hookResponse(event, payload = {}) {
     return null;
   }
   if (event === "Stop") {
-    if (payload.stop_hook_active) return null;
-    const m = stopReminders(cwd, session);
-    return m ? { systemMessage: m } : null;
+    // The close-ask goes to the person only (systemMessage): a Stop "block" or additionalContext would keep the model
+    // going. A stop that a stop hook already continued, or with background work or crons still due (the session is
+    // paused, not done), does not spend the one ask.
+    if (payload.stop_hook_active || payload.agent_id) return null;
+    if (payload.background_tasks?.length || payload.session_crons?.length) return null;
+    const user = askClose(scope, { attended: attendedClaude() });
+    return user ? { systemMessage: user } : null;
   }
   return null;
+}
+/**
+ * False only on positive evidence that no person is at a Claude Code session: its launch entrypoint is an SDK one
+ * (`sdk-cli` for `claude -p`, `sdk-ts`, `sdk-py`: the documented app.entrypoint values) or it is marked unattended.
+ * Claude Code sets both in hook processes (measured: `claude -p` gives sdk-cli / 0, the terminal UI cli / 1).
+ */
+function attendedClaude(env = process.env) {
+  return !/^sdk-/.test(env.CLAUDE_CODE_ENTRYPOINT || "") && env.CLAUDE_CODE_SESSION_ATTENDED !== "0";
 }
 
 /** The shell command a PreToolUse payload object carries, or "". */
@@ -311,12 +328,7 @@ export function hookResponseAgy(event, payload = {}) {
     if (root && r.warn) queueNudge(scope, r.warn);
     return {};
   }
-  if (event === "Stop") {
-    // AGY Stop only supports decision:"continue" (forces an extra turn). Never burn turns on soft reminders.
-    if (payload.continuationActive) return {};
-    const m = stopReminders(cwd, session);
-    if (root && m) queueNudge(scope, m);
-    return {};
-  }
+  // Stop: AGY Stop only supports decision:"continue" (forces an extra turn), so it gets nothing; there is no line for
+  // the person to carry a close-ask.
   return {};
 }

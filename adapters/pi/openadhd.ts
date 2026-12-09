@@ -1,8 +1,9 @@
 // open-adhd extension for Pi (pi-mono) and Oh My Pi (omp). Plain TypeScript, Node built-ins only.
 // tool_call blocks irreversible / heavy / frozen writes (both hosts).
 // tool_result counts the finished call (failure streak, pull outcomes) and appends soft warnings to its result.
-// session_start / input / before_agent_start / session_shutdown give the thread moments Claude Code gets from its hooks
-// (threadMoment: thread capture, last-thread line, dropped recall, pull note, end), as one appended message per run.
+// session_start / input / before_agent_start / agent_settled / session_shutdown give the thread moments Claude Code gets
+// from its hooks (threadMoment: thread capture, last-thread line, dropped recall, pull note, close-ask, end), as one
+// appended message per run, and the person's lines through notify.
 // before_agent_start also adds the compass, frozen per session: Pi passes systemPrompt as a string, omp as string[].
 // Installed as a symlink; omp imports the real path. Pi loads through jiti — if the import fails there,
 // copy the core/ folder next to this file (see DESIGN.md).
@@ -17,6 +18,7 @@ interface StartEvent {
 }
 interface InputEvent { text?: string; source?: "interactive" | "rpc" | "extension"; streamingBehavior?: string }
 interface SessionEvent { reason?: string }
+interface SettledEvent { aborted?: boolean }
 // Pi (docs/extensions.md, ctx.sessionManager): handlers get (event, ctx); getSessionId() names the session, so
 // records, failure streaks and warning dedupe are kept per session. omp may pass no ctx: then the repo is the scope.
 interface HandlerContext {
@@ -92,6 +94,17 @@ export default function openadhd(pi: HostAPI): void {
       const session = sessionOf(ctx);
       if (event?.streamingBehavior || typeof event?.text !== "string") typed.delete(session);
       else typed.set(session, { text: event.text, extension: event.source === "extension" });
+    } catch {}
+    return undefined;
+  });
+  // The close-ask, as on Claude Code's Stop: once per thread, to the person only. Pi (docs/extensions.md): agent_settled is
+  // the final idle signal and notification-only, so nothing here keeps the agent going; agent_before_settle could
+  // request a continuation and is not used. ctx.hasUI is false in print (-p) and json mode: no person, no question.
+  // An aborted run (Escape) is not a finished one.
+  pi.on("agent_settled", (event: SettledEvent, ctx?: HandlerContext) => {
+    try {
+      if (event?.aborted || !ctx?.hasUI) return undefined;
+      notify(ctx, threadMoment("stop", { cwd: process.cwd(), session: sessionOf(ctx), attended: true }).user);
     } catch {}
     return undefined;
   });
