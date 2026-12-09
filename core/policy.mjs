@@ -139,7 +139,7 @@ export function evaluateToolCall({ tool = "", input = {}, cwd, blocksOnly = fals
  * fired row; elsewhere a block is a plain row. Records never change a verdict: fire, settle and logEvent never throw.
  */
 function recorder(scope, blocksOnly, key, confirmed) {
-  if (blocksOnly) settle(scope, ["block"], (item) => item.key === key ? (confirmed ? "confirmed-rerun" : "retried") : "abandoned");
+  if (blocksOnly) settle(scope, ["block"], (item) => item.key === key ? (confirmed ? "confirmed-rerun" : "retried") : "");
   return (ev) => (blocksOnly ? fire(scope, "block", ev, key) : logEvent(scope, ev));
 }
 

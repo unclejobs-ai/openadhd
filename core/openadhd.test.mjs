@@ -242,14 +242,17 @@ test("records: a guard block in a repo with no init writes one home row, and its
   assert.equal(rows[0].session, "s-a");
   assert.ok(rows[0].id, "a fired row carries an id");
   assert.ok(!fs.existsSync(path.join(d, ".openadhd")), "nothing is written into the repo");
-  // The next call in the same session settles it: here the agent moved on.
+  // Other calls leave it open (the agent looks at the target first); the next prompt settles it as abandoned.
   assert.equal(pre(d, "s-a", "git status"), null);
+  assert.deepEqual(outcomeOf(d, rows[0]), []);
+  k.hookResponse("UserPromptSubmit", { cwd: d, session_id: "s-a", prompt: "ok, leave it" });
   assert.deepEqual(outcomeOf(d, rows[0]), ["abandoned"]);
-  // A confirmed re-run of the same command is told apart from a plain retry.
+  // Block, look at the target, then a confirmed re-run: told apart from a plain retry.
   pre(d, "s-a", "rm -rf build");
   const b2 = homeRows(d).filter((r) => r.rule === "irreversible").at(-1);
+  pre(d, "s-a", "ls build");
   pre(d, "s-b", "ls");
-  assert.deepEqual(outcomeOf(d, b2), [], "another session does not settle it");
+  assert.deepEqual(outcomeOf(d, b2), [], "looking first, or another session, does not settle it");
   assert.equal(pre(d, "s-a", "rm -rf build # open-adhd:confirmed build"), null);
   assert.deepEqual(outcomeOf(d, b2), ["confirmed-rerun"]);
   pre(d, "s-a", "rm -rf dist");

@@ -48,8 +48,8 @@ export function hookResponse(event, payload = {}) {
   const root = scope.root;
   if (isOff(root)) return null;
   if (event === "SessionStart" || event === "UserPromptSubmit") {
-    // A new prompt settles the pull notes of this session that nothing acted on.
-    if (event === "UserPromptSubmit") settle(scope, ["pull"], () => "ignored");
+    // A new prompt settles what this session left open: pull notes nothing acted on, blocks never re-run.
+    if (event === "UserPromptSubmit") settle(scope, ["pull", "block"], (item) => item.kind === "pull" ? "ignored" : "abandoned");
     if (!root) return null;
     const f = kpath(root, path.join("runtime", "compass.seen"));
     const h = compassHash(root, { session });
@@ -198,7 +198,7 @@ export function hookResponseAgy(event, payload = {}) {
   }
   if (event === "PreInvocation") {
     const isFirstInvocation = payload.invocationNum === undefined || Number(payload.invocationNum) <= 1;
-    if (isFirstInvocation) settle(scope, ["pull"], () => "ignored");
+    if (isFirstInvocation) settle(scope, ["pull", "block"], (item) => item.kind === "pull" ? "ignored" : "abandoned");
     if (!root) return {};
     const msgs = [];
     const f = kpath(root, path.join("runtime", "compass.seen"));
