@@ -45,6 +45,9 @@ function need(root) {
   return root;
 }
 const str = (v) => (typeof v === "string" ? v : "");
+// The host session a shell command runs in: Claude Code's Bash tool sets CLAUDE_CODE_SESSION_ID; pi's bash tool sets
+// PI_SESSION_ID (pi docs/environment-variables.md). "" in a plain terminal.
+const hostSession = () => process.env.CLAUDE_CODE_SESSION_ID || process.env.PI_SESSION_ID || "";
 
 export function main(argv = process.argv.slice(2)) {
   const args = [...argv];
@@ -150,9 +153,9 @@ export function main(argv = process.argv.slice(2)) {
       case "done":
       case "not":
       case "drop": {
-        // Works with no init: the thread of this repo in ~/.openadhd. Inside a Claude Code session the CLI acts for that
-        // session (CLAUDE_CODE_SESSION_ID in the Bash environment; without it, the newest thread of the repo).
-        const scope = { root: findRoot(cwd), cwd, session: process.env.CLAUDE_CODE_SESSION_ID || "" };
+        // Works with no init: the thread of this repo in ~/.openadhd. Inside a Claude Code or pi session the CLI acts for
+        // that session (hostSession); without one, the newest thread of the repo.
+        const scope = { root: findRoot(cwd), cwd, session: hostSession() };
         const asJson = !!flag(args, "json");
         const id = str(flag(args, "thread", ""));
         // `drop "<idea>" --why "<reason>"` drops an idea (parked.mjs); `drop ["<why>"] [--thread <id>]` closes the thread.
@@ -193,7 +196,7 @@ export function main(argv = process.argv.slice(2)) {
       case "park":
       case "notnow": {
         // Works with no init: parked ideas (NOT NOW) of this repo in ~/.openadhd. `notnow` is the old name.
-        const scope = { root: findRoot(cwd), cwd, session: process.env.CLAUDE_CODE_SESSION_ID || "" };
+        const scope = { root: findRoot(cwd), cwd, session: hostSession() };
         const asJson = !!flag(args, "json");
         const it = notNow(scope, args.join(" "));
         const th = currentThread(scope);

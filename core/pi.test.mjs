@@ -1,0 +1,272 @@
+// pi parity (slice 5b): the real adapters/pi/openadhd.ts loaded into a fake pi host. Each test drives only the pi events
+// (session_start, input, before_agent_start, tool_result, session_shutdown) and the CLI, and reads the home store, so
+// every test here also runs against the adapter before this slice.
+import "./fixture-env.test.mjs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import * as k from "./openadhd.mjs";
+
+process.env.OPENADHD_LANG = "en";
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const CLI = path.join(REPO_ROOT, "core", "openadhd.mjs");
+const ADAPTER = path.join(REPO_ROOT, "adapters", "pi", "openadhd.ts");
+const threadCases = JSON.parse(fs.readFileSync(new URL("./thread-cases.json", import.meta.url), "utf8"));
+const parkedCases = JSON.parse(fs.readFileSync(new URL("./parked-cases.json", import.meta.url), "utf8"));
+const TS = { skip: !process.features?.typescript && "needs Node type stripping" };
+
+function plainRepo() {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-pi-")));
+  execFileSync("git", ["init", "-q", d]);
+  return d;
+}
+const readRows = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+const home = (f) => path.join(os.homedir(), ".openadhd", f);
+const threadRows = (d) => readRows(home("threads.jsonl")).filter((r) => r.repo === d);
+const storeCount = (d) => ["threads.jsonl", "parked.jsonl", "dropped.jsonl"].map((f) => readRows(home(f)).filter((r) => r.repo === d).length);
+const eventRows = (d) => readRows(home("events.jsonl")).filter((r) => r.repo === d);
+const outcomesOf = (d, ev) => eventRows(d).filter((e) => e.rule === "outcome" && e.of === ev).map((e) => e.outcome);
+function cli(d, args, env = {}) {
+  const r = spawnSync(process.execPath, [CLI, ...args], { cwd: d, env: { ...process.env, OPENADHD_LANG: "en", ...env }, encoding: "utf8" });
+  return { code: r.status, out: (r.stdout + r.stderr).trim() };
+}
+
+/** One pi process: a fresh adapter instance whose handlers this fake host keeps, run with the repo as cwd. */
+async function piProcess(t, d) {
+  const prev = process.cwd();
+  process.chdir(d);
+  t.after(() => process.chdir(prev));
+  const { default: openadhd } = await import(ADAPTER);
+  const h = {};
+  openadhd({ on: (name, fn) => { h[name] = fn; } });
+  const shown = [];
+  const ctxOf = (session, entries = []) => ({
+    sessionManager: { getSessionId: () => session, getEntries: () => entries },
+    hasUI: true, ui: { notify: (text) => shown.push(text) },
+  });
+  /** A prompt as pi runs it: input, then before_agent_start. Returns { model: the appended message, user, result }. */
+  const prompt = (session, text, { source = "interactive", expanded = text, sections = {}, entries } = {}) => {
+    const ctx = ctxOf(session, entries);
+    const n = shown.length;
+    if (source !== null) h.input({ text, source }, ctx);
+    const result = h.before_agent_start({ messageType: "user", prompt: expanded, systemPromptOptions: { sections } }, ctx);
+    return { model: result?.message?.content || "", user: shown.slice(n).join("\n"), result, sections };
+  };
+  const start = (session, reason = "startup", entries = []) => {
+    const n = shown.length;
+    h.session_start({ reason }, ctxOf(session, entries));
+    return shown.slice(n).join("\n");
+  };
+  const end = (session, reason = "quit") => h.session_shutdown({ reason }, ctxOf(session));
+  const ran = (session, command, { isError = false, out = "ok" } = {}) =>
+    h.tool_result({ toolName: "bash", input: { command }, content: [{ type: "text", text: out }], isError }, ctxOf(session));
+  return { h, prompt, start, end, ran, ctxOf };
+}
+
+test("pi gives the same thread, pull, park and dropped-recall notes as the Claude Code hooks, with the same records", TS, async (t) => {
+  // The same story in two repos: one through Claude Code's hook entry point, one through the pi adapter.
+  const claudeRepo = plainRepo();
+  const piRepo = plainRepo();
+  const steps = [
+    ["start"],
+    ["prompt", "Fix the login redirect loop on Safari"],
+    ["prompt", "should we try Storybook for the components?"],
+    ["prompt", "Yes, park it"],
+    ["cli", ["park", "Storybook for the components"]],
+    ["cli", ["drop", "redis", "--why", "sqlite is enough for one user"]],
+    ["prompt", "should we add redis for caching the settings?"],
+    ["prompt", "ok"],
+    ["prompt", "next"],
+    ["end"],
+    ["start", "s2"],
+    ["prompt", "Add a dark mode toggle", "s2"],
+  ];
+
+  const claude = [];
+  const hook = (event, session, extra) => k.hookResponse(event, { cwd: claudeRepo, session_id: session, ...extra });
+  for (const [kind, arg, s = "s1"] of steps) {
+    const session = `c-${kind === "start" ? arg || "s1" : s}`;
+    let r = null;
+    if (kind === "start") r = hook("SessionStart", session, { source: "startup" });
+    if (kind === "prompt") r = hook("UserPromptSubmit", session, { prompt: arg });
+    if (kind === "end") r = hook("SessionEnd", session, { reason: "prompt_input_exit" });
+    if (kind === "cli") {
+      const c = cli(claudeRepo, arg, { CLAUDE_CODE_SESSION_ID: session });
+      hook("PostToolUse", session, { tool_name: "Bash", tool_input: { command: `open-adhd ${arg[0]} ${arg.slice(1).map((a) => JSON.stringify(a)).join(" ")}` }, tool_response: { stdout: c.out } });
+      r = { cli: c.out };
+    }
+    claude.push({ model: r?.hookSpecificOutput?.additionalContext || "", user: r?.systemMessage || "", cli: r?.cli || "" });
+  }
+
+  const pi = await piProcess(t, piRepo);
+  const out = [];
+  let held = { model: "", user: "" };
+  for (const [kind, arg, s = "s1"] of steps) {
+    const session = `p-${kind === "start" ? arg || "s1" : s}`;
+    if (kind === "start") { held = { user: pi.start(session) }; out.push({ model: "", user: held.user, cli: "" }); continue; }
+    if (kind === "prompt") { const r = pi.prompt(session, arg); out.push({ model: r.model, user: r.user, cli: "" }); continue; }
+    if (kind === "end") { pi.end(session); out.push({ model: "", user: "", cli: "" }); continue; }
+    // The model runs the CLI through pi's bash tool, which sets PI_SESSION_ID; tool_result then counts the call.
+    const c = cli(piRepo, arg, { PI_SESSION_ID: session });
+    assert.equal(pi.ran(session, `open-adhd ${arg[0]} ${arg.slice(1).map((a) => JSON.stringify(a)).join(" ")}`, { out: c.out }), undefined);
+    out.push({ model: "", user: "", cli: c.out });
+  }
+
+  // pi has no session-start context: the model line Claude Code gets at SessionStart comes with the first run's
+  // message, before that prompt's own lines. Thread ids differ between the two repos.
+  const ids = (s) => s.replace(/--thread [0-9a-f]+/g, "--thread <id>");
+  const claudeView = claude.map((x, i) => ({ ...x, model: ids(steps[i][0] === "start" ? "" : [steps[i - 1]?.[0] === "start" ? claude[i - 1].model : "", x.model].filter(Boolean).join("\n")) }));
+  assert.deepEqual(out.map((x) => ({ ...x, model: ids(x.model) })), claudeView);
+
+  // Spot checks on what the story produced (so equal-but-empty cannot pass).
+  assert.match(out[1].model, /^open-adhd · thread for this session: Fix the login redirect loop on Safari/);
+  assert.equal(out[2].user, 'open-adhd · thread: Fix the login redirect loop on Safari · park this instead? open-adhd park "<idea>"');
+  assert.match(out[2].model, /This prompt may be a new pull\. NOW: Fix the login redirect loop on Safari\./);
+  assert.equal(out[4].cli, "Parked: Storybook for the components · back to: Fix the login redirect loop on Safari");
+  assert.equal(out[6].user, "open-adhd · you dropped redis here today: sqlite is enough for one user");
+  assert.equal(out[10].user, "open-adhd · last thread here (today): Fix the login redirect loop on Safari · continue, done, or drop?");
+  assert.match(out[11].model, /^open-adhd · last thread here \(today, not closed\): Fix the login redirect loop on Safari · .*--thread [0-9a-f]+\nopen-adhd · thread for this session: Add a dark mode toggle/);
+
+  // Same records, same names: fired rows, outcomes and the session they belong to.
+  const shape = (d, prefix) => eventRows(d).map((e) => [e.rule, e.fired || e.where || e.source || "", e.outcome || "", (e.session || "").replace(prefix, "")]);
+  assert.deepEqual(shape(piRepo, "p-"), shape(claudeRepo, "c-"));
+  const pull = eventRows(piRepo).find((e) => e.rule === "pull-prompt");
+  assert.deepEqual([pull.session, ...outcomesOf(piRepo, pull.id)], ["p-s1", "parked"]);
+  const recall = eventRows(piRepo).find((e) => e.rule === "drop-recall");
+  assert.deepEqual([recall.session, ...outcomesOf(piRepo, recall.id)], ["p-s1", "ignored"]);
+  assert.deepEqual(threadRows(piRepo).filter((r) => r.op === "end").length, 1, "session_shutdown ended the first session's thread");
+  assert.ok(!fs.existsSync(path.join(piRepo, ".openadhd")), "nothing is written into the repo");
+
+  // A pi session closes its own thread from its bash without --thread (PI_SESSION_ID), as Claude Code does.
+  const done = cli(piRepo, ["done", "toggle shipped"], { PI_SESSION_ID: "p-s2" });
+  assert.equal(done.code, 0, done.out);
+  assert.equal(threadRows(piRepo).filter((r) => r.op === "close").length, 1);
+});
+
+test("pi: briefs, sub-agent and extension prompts, notifications, custom-message runs and expanded skills create no Thread, Parked or Dropped row and give no note", TS, async (t) => {
+  const d = plainRepo();
+  for (const name of parkedCases.dropped) assert.equal(cli(d, ["drop", name, "--why", "decided against"]).code, 0);
+  const pi = await piProcess(t, d);
+  const before = storeCount(d);
+  let n = 0;
+  // As a session's first prompt: no thread.
+  for (const prompt of threadCases.noThread) {
+    const r = pi.prompt(`nt-${n++}`, prompt);
+    assert.equal(r.result, undefined, `no note: ${prompt.slice(0, 60)}`);
+  }
+  assert.deepEqual(storeCount(d), before, "no thread from a non-request");
+  // After a real first request: no recall, no pull note, nothing stored.
+  for (const prompt of parkedCases.noRecall) {
+    const s = `nr-${n++}`;
+    assert.match(pi.prompt(s, "Fix the login redirect loop on Safari").model, /thread for this session/);
+    const r = pi.prompt(s, prompt);
+    assert.equal(r.result, undefined, `no recall or pull note: ${prompt.slice(0, 60)}`);
+    assert.equal(r.user, "");
+  }
+  const withThreads = storeCount(d);
+  assert.deepEqual([withThreads[1], withThreads[2]], [before[1], before[2]], "no Parked or Dropped row from any prompt");
+  const threadsNow = withThreads[0];
+
+  // A prompt an extension sent (pi.sendUserMessage → input source "extension"), however typed it looks.
+  assert.equal(pi.prompt("ext-1", "should we try redis for the cache?", { source: "extension" }).result, undefined);
+  // A run started by an extension's custom message (pi.sendMessage with triggerTurn).
+  assert.equal(pi.h.before_agent_start({ messageType: "custom", message: { customType: "x", content: "should we try redis?" }, systemPromptOptions: { sections: {} } }, pi.ctxOf("cm-1")), undefined);
+  // A skill command: input sees "/skill:…", before_agent_start the expanded skill body.
+  const body = "# Review\n\nUse when reviewing a change. Should we try redis?\n\n## Steps\n1. Read the diff.\n2. Report file:line.";
+  assert.equal(pi.prompt("sk-1", "/skill:review src/a.ts", { expanded: body }).result, undefined);
+  // A host with no input event (only before_agent_start's expanded prompt) still reads the body as a document.
+  assert.equal(pi.prompt("sk-2", "/skill:review", { source: null, expanded: body }).result, undefined);
+  assert.deepEqual(storeCount(d), [threadsNow, before[1], before[2]], "none of these stored anything");
+  assert.equal(threadRows(d).filter((r) => ["ext-1", "cm-1", "sk-1", "sk-2"].includes(r.session)).length, 0);
+});
+
+test("pi: the compass section is frozen per session across processes, and notes never touch the system prompt", TS, async (t) => {
+  const d = plainRepo();
+  k.init(d, { name: "demo" });
+  const one = await piProcess(t, d);
+  assert.equal(one.start("pi-c"), "");
+  const first = one.prompt("pi-c", "Fix the tax line on the invoice");
+  const c1 = first.sections["open-adhd"];
+  assert.match(c1, /Fix the tax line on the invoice/, "the first value already names the thread captured by this prompt");
+  assert.equal(first.result, undefined, "the capture line is not repeated next to a compass that names it; no systemPrompt");
+  const pull = one.prompt("pi-c", "should we try Storybook for this?");
+  assert.equal(pull.sections["open-adhd"], c1);
+  assert.equal(pull.result.systemPrompt, undefined, "notes go in an appended message only");
+  assert.deepEqual(Object.keys(pull.result), ["message"]);
+  assert.equal(pull.result.message.customType, "open-adhd");
+  assert.equal(pull.result.message.display, false);
+  // The thread and Parked change, then a second pi process opens the same session (pi -c): same section text.
+  k.setNow({ root: d, cwd: d, session: "pi-c" }, "Something else entirely");
+  k.notNow(d, "a parked idea");
+  one.end("pi-c");
+  const two = await piProcess(t, d);
+  assert.equal(two.start("pi-c", "startup", [{ type: "message" }]), "", "a process started on an existing session is a resume: no last-thread line");
+  const again = two.prompt("pi-c", "continue", { entries: [{ type: "message" }] });
+  assert.equal(again.sections["open-adhd"], c1, "byte-identical across processes of one session");
+  // omp (no sections, no session id): the whole-prompt fallback, frozen per process.
+  const omp = two.h.before_agent_start({ systemPrompt: ["base"] });
+  const omp2 = two.h.before_agent_start({ systemPrompt: ["base"] });
+  assert.deepEqual(omp2.systemPrompt, omp.systemPrompt);
+  assert.equal(omp.systemPrompt[0], "base");
+});
+
+test("pi: a thread captured in a later process of the session is told to the model, though the kept compass predates it", TS, async (t) => {
+  const d = plainRepo();
+  k.init(d, { name: "demo" });
+  const one = await piProcess(t, d);
+  // The session's first prompt is a brief: no thread, and the compass is kept without one.
+  const brief = one.prompt("pi-l", threadCases.noThread[0]);
+  assert.equal(brief.result, undefined);
+  const c1 = brief.sections["open-adhd"];
+  one.end("pi-l");
+  const two = await piProcess(t, d);
+  two.start("pi-l", "startup", [{ type: "message" }]);
+  const typed = two.prompt("pi-l", "Fix the tax line on the invoice", { entries: [{ type: "message" }] });
+  assert.equal(typed.sections["open-adhd"], c1, "the section bytes are unchanged");
+  assert.match(typed.model, /^open-adhd · thread for this session: Fix the tax line on the invoice/);
+});
+
+test("pi: session_start and session_shutdown follow Claude Code's SessionStart sources and SessionEnd", TS, async (t) => {
+  const d = plainRepo();
+  const pi = await piProcess(t, d);
+  pi.start("e-1");
+  pi.prompt("e-1", "Fix the login redirect loop on Safari");
+  pi.end("e-1", "reload");
+  assert.equal(threadRows(d).filter((r) => r.op === "end").length, 0, "a reload keeps the session running");
+  pi.end("e-1", "quit");
+  assert.equal(threadRows(d).filter((r) => r.op === "end").length, 1);
+  assert.deepEqual(eventRows(d).filter((e) => e.rule === "thread-ended").map((e) => e.session), ["e-1"]);
+  const line = "open-adhd · last thread here (today): Fix the login redirect loop on Safari · continue, done, or drop?";
+  assert.equal(pi.start("e-2", "startup"), line);
+  assert.equal(pi.start("e-3", "new"), line, "/new is Claude Code's clear");
+  assert.equal(pi.start("e-4", "resume"), "");
+  assert.equal(pi.start("e-5", "fork"), "");
+  assert.equal(pi.start("e-6", "startup", [{ type: "message" }]), "");
+  // A start line with no UI (pi -p) still reaches the model with the first run.
+  const ctx = { sessionManager: { getSessionId: () => "e-7", getEntries: () => [] }, hasUI: false };
+  pi.h.session_start({ reason: "startup" }, ctx);
+  const r = pi.h.before_agent_start({ messageType: "user", prompt: "ok", systemPromptOptions: { sections: {} } }, ctx);
+  assert.match(r.message.content, /^open-adhd · last thread here \(today, not closed\): Fix the login redirect loop on Safari/);
+});
+
+test("pi: failed calls are counted per session, and the failure loop reaches the model on the failed result", TS, async (t) => {
+  const d = plainRepo();
+  k.init(d, { name: "demo" });
+  const pi = await piProcess(t, d);
+  const fail = () => pi.ran("l-1", "npm test", { isError: true, out: "Exit code 1\nError: Cannot find module 'express'" });
+  assert.equal(fail(), undefined);
+  assert.equal(fail(), undefined);
+  const third = fail();
+  assert.equal(third.content.length, 2);
+  assert.equal(third.content[0].text, "Exit code 1\nError: Cannot find module 'express'");
+  assert.ok(third.content[1].text.length > 0);
+  const loop = eventRows(d).find((e) => e.rule === "tool-failure" && e.id);
+  assert.equal(loop.session, "l-1");
+  assert.equal(pi.ran("l-2", "npm test", { isError: true }), undefined, "another session has its own streak");
+  pi.ran("l-1", "npm test");
+  assert.deepEqual(outcomesOf(d, loop.id), ["recovered"]);
+});

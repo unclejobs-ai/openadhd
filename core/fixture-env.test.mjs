@@ -9,6 +9,7 @@ for (const key of Object.keys(process.env)) if (key.startsWith("GIT_")) delete p
 delete process.env.OPENADHD_OFF;
 delete process.env.OPENADHD_CAPTURE;
 delete process.env.CLAUDE_CODE_SESSION_ID;
+delete process.env.PI_SESSION_ID;
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-test-")));
 export const HOME = path.join(root, "home");
 fs.mkdirSync(HOME);
