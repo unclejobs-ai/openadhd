@@ -46,13 +46,14 @@ function threadNotes(scope, { prompt, text, subagent = false, source }) {
   const notes = [];
   let user = "";
   const { thread, captured } = prompt ? threadOnPrompt(scope, text, { subagent }) : {};
-  // The prompt after a close-ask may be the person's answer: the model is told once how to record it.
-  const answer = prompt && !subagent ? closeAskNote(scope) : "";
-  if (answer) notes.push(answer);
   if (captured) {
     notes.push(t("threadSet", { text: oneLine(thread.text) }));
     threadShown(scope, thread, "capture");
   }
+  // The first typed prompt after a close-ask may be the person's answer: the model is told once how to record it.
+  // Harness text (a notification, a hand-back) does not use it up.
+  const answer = prompt && !subagent && isTypedRequest(text) ? closeAskNote(scope) : "";
+  if (answer) notes.push(answer);
   if (!prompt && !subagent && (!source || source === "startup" || source === "clear")) {
     const { last, open } = lastThread(scope);
     if (last) {
@@ -183,12 +184,13 @@ export function hookResponse(event, payload = {}) {
   return null;
 }
 /**
- * False only on positive evidence that no person is at a Claude Code session: its launch entrypoint is an SDK one
- * (`sdk-cli` for `claude -p`, `sdk-ts`, `sdk-py`: the documented app.entrypoint values) or it is marked unattended.
- * Claude Code sets both in hook processes (measured: `claude -p` gives sdk-cli / 0, the terminal UI cli / 1).
+ * False only on positive evidence that no person is at a Claude Code session: Claude Code marks the session
+ * unattended (CLAUDE_CODE_SESSION_ATTENDED=0) in its hook processes. Measured: `claude -p` gives 0 and the terminal UI
+ * 1, each also when the other value was inherited. CLAUDE_CODE_ENTRYPOINT is not used: a terminal UI started from an
+ * SDK session's shell keeps the inherited `sdk-cli`. With no mark, the question is asked.
  */
 function attendedClaude(env = process.env) {
-  return !/^sdk-/.test(env.CLAUDE_CODE_ENTRYPOINT || "") && env.CLAUDE_CODE_SESSION_ATTENDED !== "0";
+  return env.CLAUDE_CODE_SESSION_ATTENDED !== "0";
 }
 
 /** The shell command a PreToolUse payload object carries, or "". */

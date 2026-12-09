@@ -65,7 +65,9 @@ test("Claude Code: one close-ask per thread, only after a commit; 5 stops give 1
   const id = threadRows(d).find((r) => r.op === "open").id;
   assert.equal(threadRows(d).filter((r) => r.op === "ask" && r.id === id).length, 1);
 
-  // The person's answer comes as the next prompt; the model is told once how to record it.
+  // Harness text arriving first (a notification, a hand-back, a slash-command echo) does not use up the model's line.
+  for (const harness of threadCases.noThread.slice(5, 8)) assert.ok(!ctx(say(d, "s-1", harness)).includes("close the thread"), harness.slice(0, 40));
+  // The person's answer comes as the next typed prompt; the model is told once how to record it.
   const answer = ctx(say(d, "s-1", "done, the redirect fix is merged")).split("\n");
   assert.deepEqual(answer.filter((l) => l.includes("close the thread")), [`open-adhd · the user was just asked to close the thread "Fix the login redirect loop on Safari" · if this prompt answers it, run one: open-adhd done "<artifact>" --thread ${id} · open-adhd not --thread ${id} · open-adhd drop --thread ${id} · open-adhd keep --thread ${id}`]);
   assert.equal(ctx(say(d, "s-1", "thanks")), "", "said once");
@@ -87,7 +89,7 @@ test("no question for headless runs, sub-agents, briefed sessions, closed thread
   say(d, "s-1", "Add a dark mode toggle to settings");
   commit(d, "s-1");
   // Measured in hook processes: claude -p gives CLAUDE_CODE_ENTRYPOINT=sdk-cli and CLAUDE_CODE_SESSION_ATTENDED=0.
-  for (const env of [{ CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, { CLAUDE_CODE_ENTRYPOINT: "sdk-ts" }, { CLAUDE_CODE_SESSION_ATTENDED: "0" }]) {
+  for (const env of [{ CLAUDE_CODE_SESSION_ATTENDED: "0" }, { CLAUDE_CODE_ENTRYPOINT: "sdk-cli", CLAUDE_CODE_SESSION_ATTENDED: "0" }]) {
     const prev = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
     Object.assign(process.env, env);
     try { assert.equal(stop(d, "s-1"), null, JSON.stringify(env)); } finally { for (const [key, v] of Object.entries(prev)) if (v === undefined) delete process.env[key]; else process.env[key] = v; }
@@ -98,7 +100,8 @@ test("no question for headless runs, sub-agents, briefed sessions, closed thread
   assert.equal(stop(d, "s-1", { agent_id: "a-1", agent_type: "Explore" }), null, "a sub-agent");
   assert.equal(stop(d, ""), null, "no session id");
   assert.equal(asks(d).length, 0, "nothing was asked so far");
-  setEnv(t, { CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ATTENDED: "1" });
+  // A terminal UI started from an SDK session's shell keeps the inherited entrypoint but is marked attended (measured).
+  setEnv(t, { CLAUDE_CODE_ENTRYPOINT: "sdk-cli", CLAUDE_CODE_SESSION_ATTENDED: "1" });
   assert.deepEqual(stop(d, "s-1"), { systemMessage: ASK("Add a dark mode toggle to settings") }, "the attended stop still asks");
 
   // A session whose first prompt is a brief has no thread, so a commit there gives no question.
