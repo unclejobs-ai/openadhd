@@ -7,7 +7,7 @@ import { nowThing } from "./work.mjs";
 import { check, gate } from "./check.mjs";
 
 // ---------- compass (facts, short, KV-cache friendly) ----------
-export function compass(root, { lang = resolveLang(), includePattern = true } = {}) {
+export function compass(root, { lang = resolveLang(), includePattern = true, session = "" } = {}) {
   const s = load(root);
   const ns = s.northStar?.sentence || "";
   const active = s.bets.filter((b) => b.status === "active");
@@ -26,7 +26,7 @@ export function compass(root, { lang = resolveLang(), includePattern = true } = 
     t("compassLine3", { now: nowThing(root) || t("noNowHint", {}, lang) }, lang),
   ];
   if (includePattern) {
-    const pat = analyzePatterns(root, { lang });
+    const pat = analyzePatterns(root, { lang, session });
     if (pat.compassLine) out.push(pat.compassLine);
   }
   return out.join("\n");
@@ -35,9 +35,9 @@ export function compass(root, { lang = resolveLang(), includePattern = true } = 
 function fileSig(file) {
   try { const st = fs.statSync(file); return `${st.mtimeMs}:${st.size}`; } catch { return ""; }
 }
-export function compassHash(root) {
+export function compassHash(root, { session = "" } = {}) {
   try {
-    const patIds = analyzePatterns(root).signals.map((s) => s.id).join(",");
+    const patIds = analyzePatterns(root, { session }).signals.map((s) => s.id).join(",");
     return `${fileSig(kpath(root, "state.json"))}|${fileSig(kpath(root, "now.jsonl"))}|${patIds}`;
   } catch {
     return "";

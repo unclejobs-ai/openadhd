@@ -223,6 +223,106 @@ test("hook protocol (Antigravity): SessionStart, PreInvocation, PreToolUse, Post
   assert.deepEqual(k.hookResponseAgy("Stop", { cwd: d, continuationActive: true }), {});
 });
 
+// ---------- records: one home log, per repo and per session, fired rows paired with outcome rows ----------
+const homeRows = (dir) => k.readJsonl(path.join(os.homedir(), ".openadhd", "events.jsonl")).filter((r) => r.repo === dir);
+const outcomeOf = (dir, row) => homeRows(dir).filter((r) => r.rule === "outcome" && r.of === row.id).map((r) => r.outcome);
+function plainRepo() {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-plain-")));
+  execFileSync("git", ["init", "-q", d]);
+  return d;
+}
+const pre = (d, session, command) => k.hookResponse("PreToolUse", { cwd: d, session_id: session, tool_name: "Bash", tool_input: { command } });
+
+test("records: a guard block in a repo with no init writes one home row, and its outcome follows", () => {
+  const d = plainRepo();
+  assert.equal(pre(d, "s-a", "git reset --hard").hookSpecificOutput.permissionDecision, "deny");
+  const rows = homeRows(d);
+  assert.equal(rows.length, 1, "exactly one row for the block");
+  assert.equal(rows[0].rule, "irreversible");
+  assert.equal(rows[0].session, "s-a");
+  assert.ok(rows[0].id, "a fired row carries an id");
+  assert.ok(!fs.existsSync(path.join(d, ".openadhd")), "nothing is written into the repo");
+  // The next call in the same session settles it: here the agent moved on.
+  assert.equal(pre(d, "s-a", "git status"), null);
+  assert.deepEqual(outcomeOf(d, rows[0]), ["abandoned"]);
+  // A confirmed re-run of the same command is told apart from a plain retry.
+  pre(d, "s-a", "rm -rf build");
+  const b2 = homeRows(d).filter((r) => r.rule === "irreversible").at(-1);
+  pre(d, "s-b", "ls");
+  assert.deepEqual(outcomeOf(d, b2), [], "another session does not settle it");
+  assert.equal(pre(d, "s-a", "rm -rf build # open-adhd:confirmed build"), null);
+  assert.deepEqual(outcomeOf(d, b2), ["confirmed-rerun"]);
+  pre(d, "s-a", "rm -rf dist");
+  const b3 = homeRows(d).filter((r) => r.rule === "irreversible").at(-1);
+  pre(d, "s-a", "rm -rf dist");
+  assert.deepEqual(outcomeOf(d, b3), ["retried"]);
+  assert.ok(!/build|dist|open-adhd:/.test(JSON.stringify(homeRows(d))), "no command text in the records");
+});
+
+test("records: two sessions share neither a failure streak nor a warning dedupe; the loop warning gets an outcome", () => {
+  const d = repo();
+  const fail = (session) => k.hookResponse("PostToolUseFailure", { cwd: d, session_id: session, tool_name: "Bash", tool_input: { command: "npm test" }, error: "Exit code 1" });
+  assert.equal(fail("s-1"), null);
+  assert.equal(fail("s-2"), null);
+  assert.equal(fail("s-1"), null);
+  assert.equal(fail("s-2"), null, "s-2 has two failures, not four");
+  assert.match(fail("s-1").hookSpecificOutput.additionalContext, /반복 실패/);
+  const loop = homeRows(d).find((r) => r.rule === "tool-failure" && r.id);
+  assert.equal(loop.session, "s-1");
+  k.hookResponse("PostToolUse", { cwd: d, session_id: "s-1", tool_name: "Bash", tool_input: { command: "npm test" }, tool_response: { stdout: "ok" } });
+  assert.deepEqual(outcomeOf(d, loop), ["recovered"]);
+  // Warning dedupe is per session.
+  const install = (session) => k.hookResponse("PostToolUse", { cwd: d, session_id: session, tool_name: "Bash", tool_input: { command: "brew install fancy" }, tool_response: { stdout: "ok" } });
+  assert.ok(install("s-1"));
+  assert.equal(install("s-1"), null);
+  assert.ok(install("s-2"), "another session still gets the warning once");
+});
+
+test("records: a pull note is paired with acted or ignored in the same session", () => {
+  const d = repo();
+  const prompt = (session, text) => k.hookResponse("UserPromptSubmit", { cwd: d, session_id: session, prompt: text });
+  k.hookResponse("SessionStart", { cwd: d, session_id: "s-p" });
+  prompt("s-p", "잠깐 이 새 툴 끌린다");
+  const p1 = homeRows(d).filter((r) => r.rule === "pull-prompt").at(-1);
+  assert.ok(p1?.id);
+  prompt("s-p", "fix the parser");
+  assert.deepEqual(outcomeOf(d, p1), ["ignored"]);
+  prompt("s-p", "잠깐 이 새 툴 끌린다");
+  const p2 = homeRows(d).filter((r) => r.rule === "pull-prompt").at(-1);
+  k.hookResponse("PostToolUse", { cwd: d, session_id: "s-p", tool_name: "Bash", tool_input: { command: "open-adhd notnow \"new tool\"" }, tool_response: { stdout: "ok" } });
+  assert.deepEqual(outcomeOf(d, p2), ["acted"]);
+});
+
+test("records: an unwritable home never changes a guard verdict", (t) => {
+  const d = plainRepo();
+  const before = { block: pre(d, "s-w", "rm -rf build"), pass: pre(d, "s-w", "ls") };
+  const prev = process.env.HOME;
+  const file = path.join(os.tmpdir(), "open-adhd-home-is-a-file");
+  fs.writeFileSync(file, "");
+  t.after(() => { process.env.HOME = prev; });
+  process.env.HOME = file;
+  assert.deepEqual(pre(d, "s-w", "rm -rf build"), before.block);
+  assert.equal(pre(d, "s-w", "ls"), before.pass);
+  assert.match(bash(d, "git push --force").block, /되돌릴 수 없는/);
+});
+
+test("records: patterns and stats read home rows for the repo plus old rows in .openadhd/runtime", () => {
+  const d = repo();
+  const old = path.join(d, ".openadhd", "runtime", "events.jsonl");
+  fs.appendFileSync(old, JSON.stringify({ at: new Date().toISOString(), rule: "heavy-block" }) + "\n");
+  for (let i = 0; i < 3; i++) k.hookResponse("PostToolUseFailure", { cwd: d, session_id: "s-r", tool_name: "Bash", tool_input: { command: "npm test" }, error: "x" });
+  assert.equal(k.readLogs(d, "events").filter((r) => r.rule === "tool-failure").length, 3);
+  assert.ok(k.analyzePatterns(d, { lang: "en", session: "s-r", dirtyFiles: 0 }).signals.some((s) => s.id === "failure_loop"));
+  assert.ok(!k.analyzePatterns(d, { lang: "en", session: "s-other", dirtyFiles: 0 }).signals.some((s) => s.id === "failure_loop"), "another session sees no loop");
+  const stats = JSON.parse(execFileSync(process.execPath, [path.join(REPO_ROOT, "core", "openadhd.mjs"), "stats", "--json"], { cwd: d, encoding: "utf8" }));
+  assert.equal(stats.byRule["heavy-block"], 1, "an old row is still counted");
+  assert.equal(stats.byRule["tool-failure"], 3);
+  const plain = plainRepo();
+  pre(plain, "s-r", "git reset --hard");
+  const st2 = JSON.parse(execFileSync(process.execPath, [path.join(REPO_ROOT, "core", "openadhd.mjs"), "stats", "--json"], { cwd: plain, encoding: "utf8" }));
+  assert.equal(st2.byRule.irreversible, 1, "stats works with no init");
+});
+
 test("kill switch (set by a human) turns everything off", () => {
   const d = repo();
   fs.writeFileSync(path.join(d, ".openadhd", "off"), "");
@@ -378,7 +478,8 @@ test("pi adapter: soft warnings reach the model on tool_result, and are stamped 
   openadhd({ on: (name, fn) => { handlers[name] = fn; } });
   process.chdir(d);
   const write = { toolName: "write", input: { path: path.join(d, "src/outside/a.ts"), content: "x" } };
-  const warned = () => { try { return Object.keys(JSON.parse(fs.readFileSync(path.join(d, ".openadhd", "runtime", "warned.json"), "utf8"))); } catch { return []; } };
+  // No ctx here (as on omp): the repo is the scope of the dedupe stamps.
+  const warned = () => Object.keys(k.readSession(k.scopeOf(d)).warned || {});
 
   // tool_call only blocks; it must not spend the dedupe stamp on a warning it cannot deliver.
   assert.equal(handlers.tool_call(write), undefined);
@@ -402,6 +503,8 @@ test("pi adapter: soft warnings reach the model on tool_result, and are stamped 
   const install = { toolName: "bash", input: { command: "brew install --cask fancy-terminal" } };
   assert.equal(handlers.tool_call(install), undefined);
   assert.match(handlers.tool_result({ ...install, content: [{ type: "text", text: "installed" }], isError: false })?.content?.[1]?.text || "", /triage/);
-  // Blocks still happen in tool_call.
+  // Blocks still happen in tool_call, recorded under pi's session id when the host passes ctx.
   assert.equal(handlers.tool_call({ toolName: "bash", input: { command: "git push --force" } })?.block, true);
+  assert.equal(handlers.tool_call({ toolName: "bash", input: { command: "git push --force" } }, { sessionManager: { getSessionId: () => "pi-1" } })?.block, true);
+  assert.equal(homeRows(d).filter((r) => r.rule === "irreversible").at(-1).session, "pi-1");
 });

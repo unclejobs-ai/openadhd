@@ -1,8 +1,7 @@
 // open-adhd core · command-line interface (`open-adhd <command>`).
-import path from "node:path";
 import { resolveLang, stageLabel, verdictLabel, t } from "./i18n.mjs";
 import { analyzePatterns } from "./patterns.mjs";
-import { VERSION, STAGES, DEFAULT_BUDGET, DEFAULT_BET_WEEKS, findRoot, kpath, load, save, readJsonl, init } from "./state.mjs";
+import { VERSION, STAGES, DEFAULT_BUDGET, DEFAULT_BET_WEEKS, findRoot, load, save, init, readEvents, repoOf } from "./state.mjs";
 import { betAdd, betDone, notNow, decide, verdict, lesson, demo, setNow, closeNow, nowThing, triage } from "./work.mjs";
 import { check, gate, gateTick, stageNext } from "./check.mjs";
 import { compass, statusSnapshot } from "./compass.mjs";
@@ -225,12 +224,16 @@ export function main(argv = process.argv.slice(2)) {
         return heavyRun(rest, wait);
       }
       case "stats": {
-        const root = need(findRoot(cwd));
-        const ev = readJsonl(kpath(root, path.join("runtime", "events.jsonl")));
-        const by = {};
-        for (const e of ev) by[e.rule] = (by[e.rule] || 0) + 1;
-        if (flag(args, "json")) { console.log(JSON.stringify({ total: ev.length, byRule: by }, null, 2)); return 0; }
-        console.log(Object.keys(by).length ? Object.entries(by).map(([k, v]) => `${k}\t${v}`).join("\n") : (ko ? "아직 기록 없음" : "No events yet"));
+        // Works with no init: the rows of this repo in the home log, plus old rows in .openadhd/runtime.
+        const ev = readEvents(findRoot(cwd) || repoOf({ root: null, cwd }));
+        const by = {}, outcomes = {};
+        for (const e of ev) {
+          by[e.rule] = (by[e.rule] || 0) + 1;
+          if (e.rule === "outcome") outcomes[`${e.fired} → ${e.outcome}`] = (outcomes[`${e.fired} → ${e.outcome}`] || 0) + 1;
+        }
+        if (flag(args, "json")) { console.log(JSON.stringify({ total: ev.length, byRule: by, outcomes }, null, 2)); return 0; }
+        const rows = [...Object.entries(by), ...Object.entries(outcomes)];
+        console.log(rows.length ? rows.map(([k, v]) => `${k}\t${v}`).join("\n") : (ko ? "아직 기록 없음" : "No events yet"));
         return 0;
       }
       case "version":
