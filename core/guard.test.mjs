@@ -27,8 +27,10 @@ process.env.PATH = BIN + path.delimiter + process.env.PATH;
 process.env.OPENADHD_LANG = "en";
 
 const k = await import("./openadhd.mjs");
-const { legacyCheck, detect } = await import("./guard.mjs");
+const { legacyCheck, detect, switchMentionOnly } = await import("./guard.mjs");
+const { lex } = await import("./shell.mjs");
 const cases = JSON.parse(fs.readFileSync(new URL("./guard-cases.json", import.meta.url), "utf8"));
+const switchCases = JSON.parse(fs.readFileSync(new URL("./switch-cases.json", import.meta.url), "utf8"));
 
 function repo() {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-")));
@@ -201,10 +203,28 @@ test("read-only forms from the whole-branch reviews pass", () => {
   for (const command of cases.mustPassFull) assert.deepEqual(bash(command), {}, JSON.stringify(command));
 });
 
-test("a block of the original check always stands", () => {
+test("kill switch: a command that only names it as text passes; one that sets, creates, writes or runs it blocks", () => {
+  for (const command of switchCases.mentionsPass) {
+    assert.equal(legacyCheck(command, d, d)?.rule, "killswitch", `the old text check blocked it: ${command}`);
+    assert.deepEqual(bash(command), {}, command);
+  }
+  for (const command of switchCases.writesBlock) {
+    assert.ok(legacyCheck(command, d, d), `the old text check blocked it: ${command}`);
+    assert.ok(bash(command).block, command);
+    assert.ok(k.evaluateToolCall({ tool: "PowerShell", input: { command }, cwd: d, blocksOnly: true }).block, `PowerShell: ${command}`);
+  }
+  // PowerShell has no bash reading, so any text naming the switch still blocks there.
+  for (const command of switchCases.mentionsPass) assert.ok(k.evaluateToolCall({ tool: "PowerShell", input: { command }, cwd: d, blocksOnly: true }).block, `PowerShell: ${command}`);
+});
+
+test("a block of the original check always stands, except a kill-switch name used only as text", () => {
   for (const command of cases.originalBlocks) assert.ok(legacyCheck(command, d, d) && bash(command).block, command);
-  // Property: across every fixture, whatever the original check blocks stays blocked.
-  for (const command of Object.values(cases).flat()) if (legacyCheck(command, d, d)) assert.ok(bash(command).block, command);
+  // Property: across every fixture, whatever the original check blocks stays blocked, unless the only reason was the
+  // switch name and the bash reading shows it is text (switchMentionOnly).
+  for (const command of [...Object.values(cases).flat(), ...switchCases.writesBlock]) {
+    const v = legacyCheck(command, d, d);
+    if (v && !(v.rule === "killswitch" && switchMentionOnly(lex(command)))) assert.ok(bash(command).block, command);
+  }
 });
 
 test("a command the shell cannot read is blocked", () => {

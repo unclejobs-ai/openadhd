@@ -19,15 +19,16 @@ const CHECK_MS = 3500;
 const PS_ESCAPE = /`(?:[0abefnrtv$"'`]|\r?$)/m;
 
 /**
- * Shell guard verdict: the original text check first (its block always stands and returns before any lexing), then,
- * for bash grammar, the new detections on one reading of the command (`read()`). `host` is "bash", "powershell" (the
+ * Shell guard verdict: the original text check first (its block stands, except that for bash grammar a kill-switch
+ * name used only as text is not blocked for the name: guard.mjs switchMentionOnly, on `read()`), then, for bash
+ * grammar, the new detections on one reading of the command (`read()`). `host` is "bash", "powershell" (the
  * original check only) or "" (unknown: text with PowerShell escapes is not refused as unreadable). Returns null or
  * { rule, what, target }. A command the guard fails to read, or an error in either check, blocks, never passes.
  */
 function shellBlock(cmd, cwd, root, host, read) {
   let legacy = null;
   try {
-    legacy = legacyCheck(cmd, cwd, root);
+    legacy = legacyCheck(cmd, cwd, root, host === "powershell" ? null : read);
     if (legacy || host === "powershell") return legacy;
     return detect(cmd, cwd, root, read(), {}, host === "" && PS_ESCAPE.test(cmd)) || null;
   } catch (e) {

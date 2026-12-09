@@ -513,7 +513,6 @@
  ],
  "originalBlocks": [
   "git -C . commit -m \"guard against DROP TABLE\"",
-  "git -C . commit -m \"guard against .openadhd/off\"",
   "xargs grep -n rm < files.txt",
   "git log --pretty=oneline --grep='DROP TABLE'"
  ]

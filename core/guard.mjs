@@ -1,5 +1,6 @@
 // open-adhd core · shell command guard. Two parts:
-// 1. `legacyCheck` is the original text check, unchanged. Whatever it blocks stays blocked (nothing lifts it).
+// 1. `legacyCheck` is the original text check. Whatever it blocks stays blocked, with one exception: a command that
+//    only mentions the kill switch (switchMentionOnly) is not blocked for the mention; `detect` still reads it.
 // 2. `detect` adds what the text check misses: quoting, wrappers, interpreters, xargs/find -exec, cd, ~user.
 import fs from "node:fs";
 import os from "node:os";
@@ -7,9 +8,12 @@ import path from "node:path";
 import { DESTRUCTIVE, KILL_SWITCH_TOUCH, segments, forbiddenTarget, gitRoot } from "./commands.mjs";
 import { lex, decodeEscapes, ansiC, afterLeaders } from "./shell.mjs";
 
-/** The original (text-based) shell check. Returns null or { rule, what, target }. */
-export function legacyCheck(cmd, cwd, root) {
-  if (KILL_SWITCH_TOUCH.test(cmd)) return { rule: "killswitch" };
+/**
+ * The original (text-based) shell check. Returns null or { rule, what, target }. `read` is the bash reading of the
+ * command (a function, as in policy.mjs); without it (PowerShell) any text naming the kill switch blocks.
+ */
+export function legacyCheck(cmd, cwd, root, read = null) {
+  if (KILL_SWITCH_TOUCH.test(cmd) && !(read && mentionOnly(read))) return { rule: "killswitch" };
   const { confirmed, parts } = segments(cmd);
   for (const seg of parts) {
     const hit = DESTRUCTIVE.map((d) => ({ d, m: seg.match(d.re) })).find((x) => x.m);
@@ -23,6 +27,74 @@ export function legacyCheck(cmd, cwd, root) {
     if (!ok) return { rule: "irreversible", what: hit.d.what, target };
   }
   return null;
+}
+
+// ---------- kill switch: a mention is not a write ----------
+
+// The switch file, its env variable, or the .openadhd folder itself (`cd .openadhd && touch off` names it too).
+const NAMES_SWITCH = /\.openadhd\/+off\b|OPENADHD_OFF|\.openadhd\/*(["']|$)/;
+// Commands that change what a later command name means or runs (alias cat=touch, PATH, functions): with one of these
+// anywhere in the line, nothing is lifted.
+const SHELL_STATE = new Set(["alias", "unalias", "function", "hash", "enable", "export", "set", "shopt", "source", ".", "eval", "exec", "declare", "typeset", "local", "readonly", "builtin", "command", "trap"]);
+// Commands that only read their arguments or print them; a mention in their words is text, not a write.
+const MENTION_HEADS = new Set(["grep", "egrep", "fgrep", "rg", "cat", "head", "tail", "wc", "ls", "stat", "file", "test", "[", "echo", "printf", "diff", "cmp"]);
+const GIT_MENTION = new Set(["commit", "log", "show", "diff", "grep", "status", "blame", "add"]);
+const GH_MENTION = { pr: new Set(["create", "edit", "comment", "view", "list"]), issue: new Set(["create", "edit", "comment", "view", "list"]) };
+// Options of those commands that run a program or write a file: a short bundle with O (git grep -O), or a long option
+// that is a prefix of one of these (git and rg take unambiguous prefixes such as --open or --out).
+const RISKY_LONG = ["open-files-in-pager", "output", "ext-diff", "pre", "pager"];
+const runsOrWrites = (v) => /^-[A-Za-z]*O/.test(v) || (/^--[^=]/.test(v) && RISKY_LONG.some((r) => r.startsWith(v.slice(2).split("=")[0])));
+// What a mention may be piped into: filters that only print (sort -o and prefixes of --output are refused below).
+// Not uniq: its second operand is an output file.
+const PRINT_FILTERS = new Set(["grep", "egrep", "fgrep", "rg", "head", "tail", "wc", "sort", "cut", "tr", "cat", "nl", "column"]);
+const filterWrites = (v) => runsOrWrites(v) || /^-[A-Za-z]*o/.test(v);
+/** An output redirection to anything but /dev/null or another descriptor (`2>&1`). */
+const writesOut = (c) => c.redirs.some((r) => />/.test(r.op) && !/^(\/dev\/null|\d)$/.test(r.target?.value ?? ""));
+
+/** True when a simple command may carry the kill-switch name as text: a reading or printing command, git or gh. */
+function mentionHead(values) {
+  // The bare name only: ./cat or /tmp/x/cat may be anything.
+  const name = values[0] || "";
+  if (name.includes("/") || values.some(runsOrWrites)) return false;
+  if (MENTION_HEADS.has(name)) return true;
+  if (name === "git") {
+    let i = 1;
+    while (values[i] === "-C" || values[i] === "--no-pager") i += values[i] === "-C" ? 2 : 1;
+    return GIT_MENTION.has(values[i]);
+  }
+  if (name === "gh") return !!GH_MENTION[values[1]]?.has(values[2]);
+  return false;
+}
+/**
+ * True when the command names the kill switch only as text. It must read as a plain list of simple commands (nothing
+ * the reader marks unknown or incomplete: no wrapper, subshell, substitution, variable or keyword) with no assignment
+ * and no command that changes later commands (alias, export, eval …). No redirection may name the switch, and every
+ * command whose words, heredoc or here-string name it (or the .openadhd folder) must be a reading or printing command,
+ * a git message or read subcommand, or a gh pr/issue text command, called by its bare name, whose output goes nowhere
+ * but the screen or a pipe of printing filters (so the name cannot be written into a file or run).
+ */
+export function switchMentionOnly(lx) {
+  if (lx.unknown || lx.incomplete) return false;
+  const cmds = lx.cmds;
+  for (let i = 0; i < cmds.length; i++) {
+    const c = cmds[i];
+    const values = c.words.map((w) => w.value);
+    if (c.header || c.words.some((w) => w.subs?.length || w.dyn)) return false;
+    if (c.assigns.length || SHELL_STATE.has(values[0])) return false;
+    if (c.redirs.some((r) => NAMES_SWITCH.test(r.target?.value ?? ""))) return false;
+    const named = c.words.some((w) => NAMES_SWITCH.test(w.value) || NAMES_SWITCH.test(w.raw ?? ""))
+      || c.docs.some((d) => NAMES_SWITCH.test(String(d.body ?? ""))) || c.strings.some((s) => NAMES_SWITCH.test(`${s.value} ${s.raw}`));
+    if (!named) continue;
+    if (!mentionHead(values) || writesOut(c)) return false;
+    for (let j = i + 1; cmds[j - 1].piped && j < cmds.length; j++) {
+      const next = cmds[j].words.map((w) => w.value);
+      if (!PRINT_FILTERS.has(next[0] || "") || next.some(filterWrites) || writesOut(cmds[j])) return false;
+    }
+  }
+  return true;
+}
+function mentionOnly(read) {
+  try { return switchMentionOnly(read()); } catch { return false; }
 }
 
 // ---------- option readers ----------
