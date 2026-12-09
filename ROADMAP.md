@@ -14,24 +14,24 @@
 ---
 
 ## 0. 정하기 (frame) — 누구의 어떤 고통을, 어떻게 만나서, 무엇으로 덜어 주나
-- **스킬 · 역할:** `/open-adhd:aim`, `agents/sharpener.md`
+- **스킬 · 역할:** `/open-adhd:ship`(aim 참고 문서), `agents/sharpener.md`
 - **해도 되는 일:** 대상 인터뷰, 기존 대안 직접 써 보기, 북극성 문장, 판매 경로 가설, 고객 여정
 - **아직 하지 않는 일:** 디자인 시스템, 인증, 결제, 두 번째 기능
 - **나가는 관문:** `[auto]` 북극성 한 문장 · `[auto]` 하지 않을 것 3개 이상(권장, 미만은 경고만 나고 통과) · `[근거]` 대상의 시간/돈/평판 투입 · `[근거]` 대안 직접 사용 기록 · `[근거]` 첫 판매 경로 가설
 
 ## 1. 증명 (prove) — 만들기 전에 재고, 가장 얇게 만들어 한 사람에게
-- **스킬 · 역할:** `/open-adhd:probe`, `/open-adhd:stack`, `/open-adhd:focus`, `agents/sharpener.md`, `agents/verifier.md`
+- **스킬 · 역할:** `/open-adhd:ship`(probe·stack 참고 문서), `/open-adhd:focus`, `agents/sharpener.md`, `agents/verifier.md`
 - **해도 되는 일:** 가짜 시제품(pretotype), 한 장짜리 설계, 화면부터 저장까지 관통하는 가장 얇은 트레이서 불릿, 주 1~2회 데모, 외부 대기 일(서명·결제·심사) 선신청
 - **아직 하지 않는 일:** 화면 늘리기, 조기 최적화, 설정 화면, 팀 기능
 - **나가는 관문:** `[근거]` 가짜 시제품 수요 검증 · `[근거]` 핵심 흐름 관통 데모 · `[근거]` 외부 1명 사용 · `[근거]` 외부 대기 일 신청 · `[auto]` 범위 예산 안
 
 ## 2. 출시 (ship) — 모르는 사람이 설치하고, 돈을 내고, 업데이트를 받는다
 **기능 동결**이 기본이다. 내기 밖 새 파일 생성은 훅이 차단한다.
-- **스킬 · 역할:** `/open-adhd:deliver`, `agents/verifier.md`
+- **스킬 · 역할:** `/open-adhd:ship`(deliver 참고 문서), `agents/verifier.md`
 - **나가는 관문:** `[auto]` PR CI · `[auto]` 결제 빈 값 없음 · `[auto]` 비밀 키 없음 · `[auto]` 개인 경로·사설 IP 없음 · `[근거]` 깨끗한 기기 설치→결제→업데이트 · `[근거]` 서명/공증 또는 공개 HTTPS
 
 ## 3. 배우기 (learn) — 사람을 데려오고, 숫자로 안다
-- **스킬 · 역할:** `/open-adhd:aim`(경로), `/open-adhd:focus` + `agents/coach.md`(주간 패턴 정리)
+- **스킬 · 역할:** `/open-adhd:ship`(경로), `/open-adhd:focus` + `agents/coach.md`(주간 패턴 정리)
 - **나가는 관문:** `[근거]` 판매 경로 1개 실집행 · `[근거]` 주간 핵심 지표 1개 측정 · `[근거]` 재방문 또는 유료 사용자
 
 ## 4. 키우기 (grow) — 한 번에 하나씩 넓힌다

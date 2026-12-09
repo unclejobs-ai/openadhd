@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Deterministic validator for open-adhd skills, role agents, and public OSS hygiene.
-// Enforces: <=7 skills, strict 6-key agentskills.io frontmatter, <120 lines per SKILL.md,
+// Enforces: the exact skill set (3), strict agentskills.io frontmatter plus `disable-model-invocation`, <120 lines per SKILL.md,
 // valid relative references/ links, zero Claude-Code-only !`...` syntax, zero private leaks.
 import fs from "node:fs";
 import path from "node:path";
@@ -9,8 +9,10 @@ import { fileURLToPath } from "node:url";
 // The tree to check: the repository this script lives in, or a directory given as the first argument (the tests use it).
 const ROOT = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // The skills the plugin ships. Adding or removing one is a decision, so this list is exact (and also under the cap of 7).
-const EXPECTED_SKILLS = ["aim", "deliver", "focus", "learn", "probe", "stack"];
-const ALLOWED_SKILL_KEYS = new Set(["name", "description", "license", "compatibility", "allowed-tools", "metadata"]);
+const EXPECTED_SKILLS = ["focus", "ship", "learn"];
+// Skills only the person starts (frontmatter `disable-model-invocation: true`). `focus` stays model-invocable: it is for the moments a pull arrives mid-task.
+const USER_INVOKED_SKILLS = ["ship", "learn"];
+const ALLOWED_SKILL_KEYS = new Set(["name", "description", "license", "compatibility", "allowed-tools", "metadata", "disable-model-invocation"]);
 const REQUIRED_SKILL_KEYS = ["name", "description", "license"];
 const REQUIRED_AGENTS = ["sharpener.md", "verifier.md", "coach.md"];
 const PRIVATE_LEAK_RE = /(UncleJobs|ss-work|ss-arch|대표님|gyeokmul|말주머니\.md|owner canon|canon A\d+|격물|엉클잡스|법전)/;
@@ -69,6 +71,9 @@ for (const name of skillDirs) {
   for (const req of REQUIRED_SKILL_KEYS) {
     if (!keys.includes(req)) errors.push(`${rel}: missing required frontmatter key '${req}'`);
   }
+  const userInvoked = /^disable-model-invocation:\s*true\s*$/m.test(text.split("\n---\n")[0]);
+  if (USER_INVOKED_SKILLS.includes(name) && !userInvoked) errors.push(`${rel}: must set 'disable-model-invocation: true' (the person starts this skill)`);
+  if (!USER_INVOKED_SKILLS.includes(name) && userInvoked) errors.push(`${rel}: must stay model-invocable (no 'disable-model-invocation')`);
 
   for (const m of text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
     const href = m[1].trim();
@@ -121,4 +126,4 @@ if (errors.length) {
   for (const e of errors) console.error("  - " + e);
   process.exit(1);
 }
-console.log(`✅ open-adhd skill/hygiene validation PASSED (${skillDirs.length}/7 skills, ${REQUIRED_AGENTS.length} role agents, 0 leaks)`);
+console.log(`✅ open-adhd skill/hygiene validation PASSED (${skillDirs.length} skills, ${REQUIRED_AGENTS.length} role agents, 0 leaks)`);

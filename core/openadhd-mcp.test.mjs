@@ -73,7 +73,7 @@ test("MCP tools/call: openadhd_act + openadhd_state + openadhd_codemode end-to-e
           code: `
             const st = adhd.state();
             const bet = st.bets.find(b => b.status === "active");
-            const checkScope = adhd.matchPaths(["core/openadhd-mcp.mjs", "skills/trace/SKILL.md"], bet.paths);
+            const checkScope = adhd.matchPaths(["core/openadhd-mcp.mjs", "skills/focus/SKILL.md"], bet.paths);
             return { betId: bet.id, parked: adhd.notnow().length, triageCount: adhd.logs("triage", 10).length, checkScope };
           `,
         },
@@ -96,7 +96,7 @@ test("MCP tools/call: openadhd_act + openadhd_state + openadhd_codemode end-to-e
   assert.equal(cm.result.parked, 1);
   assert.equal(cm.result.triageCount, 1);
   assert.deepEqual(cm.result.checkScope.inside, ["core/openadhd-mcp.mjs"]);
-  assert.deepEqual(cm.result.checkScope.outside, ["skills/trace/SKILL.md"]);
+  assert.deepEqual(cm.result.checkScope.outside, ["skills/focus/SKILL.md"]);
 });
 
 test("openadhd_codemode sandbox blocks host escapes, infinite loops, and oversized output", () => {

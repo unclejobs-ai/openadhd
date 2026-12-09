@@ -36,7 +36,7 @@ test("a copy of the shipped tree passes", () => {
 test("the old skill names are rejected", () => {
   const d = scratch();
   try {
-    for (const old of ["trace", "triage"]) {
+    for (const old of ["trace", "triage", "aim", "probe", "stack", "deliver"]) {
       fs.mkdirSync(path.join(d, "skills", old));
       fs.writeFileSync(path.join(d, "skills", old, "SKILL.md"), skill(old));
     }
@@ -44,6 +44,7 @@ test("the old skill names are rejected", () => {
     assert.equal(r.status, 1);
     assert.match(r.stderr, /skills\/trace: not in the expected skill set/);
     assert.match(r.stderr, /skills\/triage: not in the expected skill set/);
+    assert.match(r.stderr, /skills\/deliver: not in the expected skill set/);
   } finally {
     fs.rmSync(d, { recursive: true, force: true });
   }
@@ -56,6 +57,24 @@ test("a missing skill is rejected", () => {
     const r = run(d);
     assert.equal(r.status, 1);
     assert.match(r.stderr, /skills\/focus: expected skill is missing/);
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("ship and learn must be user-invoked, focus must not be", () => {
+  const d = scratch();
+  const file = (n) => path.join(d, "skills", n, "SKILL.md");
+  try {
+    for (const n of ["ship", "learn"]) {
+      fs.writeFileSync(file(n), fs.readFileSync(file(n), "utf8").replace("disable-model-invocation: true\n", ""));
+    }
+    fs.writeFileSync(file("focus"), fs.readFileSync(file("focus"), "utf8").replace("metadata:", "disable-model-invocation: true\nmetadata:"));
+    const r = run(d);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /skills\/ship\/SKILL.md: must set 'disable-model-invocation: true'/);
+    assert.match(r.stderr, /skills\/learn\/SKILL.md: must set 'disable-model-invocation: true'/);
+    assert.match(r.stderr, /skills\/focus\/SKILL.md: must stay model-invocable/);
   } finally {
     fs.rmSync(d, { recursive: true, force: true });
   }

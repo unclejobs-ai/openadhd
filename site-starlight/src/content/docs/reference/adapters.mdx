@@ -14,11 +14,11 @@ import SourceLinks from '../../../components/SourceLinks.astro';
 
 | Agent & `--only` | Install target | Skills & roles | MCP & hooks |
 |---|---|---|---|
-| **Claude Code**<br/>`claude` *(prints `/plugin` steps; most tested)* | `.claude-plugin/`, `hooks/hooks.json` | Plugin: 7 skills, 3 role agents | `plugin.json` `mcpServers` · `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop` |
-| **Antigravity (`agy`)**<br/>`agy` | <code>&#126;/.gemini/config/<wbr/>plugins/open-adhd/</code> (copied tree) | Copied: 7 skills, 3 role agents | `mcp_config.json` · `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` (`--format agy`) |
-| **Codex**<br/>`codex` | <code>&#126;/.agents/skills/</code><br/><code>&#126;/.codex/hooks.json</code> (merged) | Symlinks: 7 skills · roles manual | `open-adhd-mcp` bin · `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop` |
-| **OpenCode** (V2 & V1)<br/>`opencode` | <code>&#126;/.agents/skills/</code><br/><code>&#126;/.config/opencode/<wbr/>plugins/openadhd.js</code> | Symlinks: 7 skills · roles manual | `open-adhd-mcp` bin · V2 `setup` + V1 `server` plugin + failure-loop recording |
-| **Pi / Oh My Pi (`omp`)**<br/>`pi` | <code>&#126;/.agents/skills/</code><br/><code>&#126;/.pi\|.omp/agent/<wbr/>extensions/openadhd.ts</code> | Symlinks: 7 skills · roles manual | `open-adhd-mcp` bin · `tool_call` (blocks) + `tool_result` (failure loop, soft warnings) + `session_start` / `input` / `before_agent_start` / `agent_settled` / `session_shutdown` (thread, pull note, dropped recall as an appended message; close-ask through `notify`; compass section frozen per session) |
+| **Claude Code**<br/>`claude` *(prints `/plugin` steps; most tested)* | `.claude-plugin/`, `hooks/hooks.json` | Plugin: 3 skills, 3 role agents | `plugin.json` `mcpServers` · `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop` |
+| **Antigravity (`agy`)**<br/>`agy` | <code>&#126;/.gemini/config/<wbr/>plugins/open-adhd/</code> (copied tree) | Copied: 3 skills, 3 role agents | `mcp_config.json` · `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` (`--format agy`) |
+| **Codex**<br/>`codex` | <code>&#126;/.agents/skills/</code><br/><code>&#126;/.codex/hooks.json</code> (merged) | Symlinks: 3 skills · roles manual | `open-adhd-mcp` bin · `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop` |
+| **OpenCode** (V2 & V1)<br/>`opencode` | <code>&#126;/.agents/skills/</code><br/><code>&#126;/.config/opencode/<wbr/>plugins/openadhd.js</code> | Symlinks: 3 skills · roles manual | `open-adhd-mcp` bin · V2 `setup` + V1 `server` plugin + failure-loop recording |
+| **Pi / Oh My Pi (`omp`)**<br/>`pi` | <code>&#126;/.agents/skills/</code><br/><code>&#126;/.pi\|.omp/agent/<wbr/>extensions/openadhd.ts</code> | Symlinks: 3 skills · roles manual | `open-adhd-mcp` bin · `tool_call` (blocks) + `tool_result` (failure loop, soft warnings) + `session_start` / `input` / `before_agent_start` / `agent_settled` / `session_shutdown` (thread, pull note, dropped recall as an appended message; close-ask through `notify`; compass section frozen per session) |
 
 `--only cli` links `~/.local/bin/open-adhd` → `core/openadhd.mjs` and `~/.local/bin/open-adhd-mcp` → `core/openadhd-mcp.mjs`.
 
@@ -42,7 +42,7 @@ Every hook entry point runs the shared policy in `core/policy.mjs` and fails ope
     /plugin install open-adhd@open-adhd
     ```
 
-    This registers all 7 skills, all 3 role agents, the MCP server declared in `plugin.json`, and `hooks/hooks.json`.
+    This registers all 3 skills, all 3 role agents, the MCP server declared in `plugin.json`, and `hooks/hooks.json`.
   </TabItem>
   <TabItem label="Antigravity">
     Run `node install.mjs --only cli,agy --apply`. The installer copies real files (not symlinks) into `~/.gemini/config/plugins/open-adhd/` so Go/regular-file plugin scanners discover every skill, role agent, rule, hook, and MCP config reliably. Restart or reload Antigravity plugins after `--apply`, then verify with `node install.mjs --only cli,agy --doctor`.

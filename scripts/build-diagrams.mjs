@@ -39,14 +39,10 @@ const svg = (h, label, k, body) => '<svg xmlns="http://www.w3.org/2000/svg" view
 
 const DIAGRAMS = {
   "flow-loop": (k) => {
-    const xs = [48, 180, 312, 444, 576], y = 80, names = ["aim", "probe", "stack", "trace", "deliver"];
-    const notes = ["who · pain · promise", "test demand", "borrowed stack", "one thin slice", "last mile"];
-    const b = [k.head(24, 28, "FIVE STEPS, IN ORDER")];
-    [["frame", 48, 276], ["prove", 312, 540], ["ship", 576, 672]].forEach(([s, x1, x2]) => { b.push(k.rule(x1, 66, x2), k.note((x1 + x2) / 2, 56, s, "middle", true)); });
-    xs.forEach((x, i) => { b.push(k.pill(x, y, 96, names[i]), k.note(x + 48, y + 50, notes[i])); if (i < 4) b.push(k.arrow(x + 102, y + 14, xs[i + 1] - 6)); });
-    b.push(k.dash(24, 164, 696), k.head(24, 190, "ANY TIME"));
-    b.push(k.pill(180, 180, 96, "triage"), k.note(228, 228, "NOW / NOT NOW / NEVER", "middle", true), k.pill(444, 180, 96, "learn"), k.note(492, 228, "predict first, then try"));
-    return svg(250, "OpenAdhd workflow: aim, probe, stack, trace, deliver in order; triage and learn at any time", k, b);
+    const b = [k.head(24, 28, "THREE SKILLS")];
+    const cols = [[48, "focus", "the one thing, and what pulls you off it", "mid-task, any time"], [276, "ship", "the checklist for where the product is", "you ask for it"], [504, "learn", "predict first, then try", "you ask for it"]];
+    cols.forEach(([x, name, note, who]) => { b.push(k.pill(x, 80, 150, name, name === "focus" ? "focal" : ""), k.note(x + 75, 134, note, "middle"), k.note(x + 75, 156, who, "middle", true)); });
+    return svg(190, "OpenAdhd skills: focus for the one thing and its pulls, ship for the checklist of the product's stage, learn for understanding by predicting first", k, b);
   },
   "flow-triage": (k) => {
     const b = [k.head(24, 28, "WHEN SOMETHING NEW PULLS YOU")];

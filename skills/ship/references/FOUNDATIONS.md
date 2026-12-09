@@ -2,7 +2,7 @@
 
 Cheap to set now, expensive to retrofit. Each takes minutes to an hour.
 
-## Product foundations (from /open-adhd:aim)
+## Product foundations (see aim.md)
 - [ ] North star sentence + 3 non-goals (`open-adhd status`)
 - [ ] First channel hypothesis and the customer journey table
 - [ ] Price hypothesis (who pays, when, roughly how much) — one line, revisit later

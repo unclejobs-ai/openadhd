@@ -65,6 +65,59 @@ import SourceLinks from '../../../components/SourceLinks.astro';
   - README.md
   - tsconfig.json
 - skills/
+  - focus/ SKILL.md + references/ (sharpen-and-verify.md, signals.md)
+  - learn/ SKILL.md + references/LIBRARY.md
+  - ship/ SKILL.md + references/ (aim, probe, stack, deliver + 5 stack files)
+- workflows/
+    - ci.yml Runs npm test on Node 22
+    - docs.yml Builds and deploys the documentation site to GitHub Pages
+- .gitignore
+- .openadhd/ Dogfood state for this repository
+- adapters/
+  - antigravity/ plugin.json, hooks.json, mcp_config.json, rules/AGENTS.md
+  - codex/ hooks.json (merged into ~/.codex/hooks.json)
+  - opencode/ openadhd.js (V2 setup + V1 server plugin)
+  - pi/ openadhd.ts (Pi and Oh My Pi extension)
+- agents/
+  - coach.md Pattern and weekly sweep diagnostician
+  - sharpener.md Pre-build reframer and spec sharpener
+  - verifier.md Stateless read-only Goldfish verifier
+- assets/ Dark and light SVG diagrams for README plus icon.svg
+- core/
+  - check.mjs Repo check (up to 14 items) and 20 stage gates
+  - cli.mjs Command parser and help output
+  - commands.mjs Destructive, pull, and write-target matchers
+  - compass.mjs 3–4 line compass + hash for KV-cache stability
+  - guard.mjs Shell command guard: original text check, new detections
+  - guard.test.mjs Shell guard and heavy lock tests
+  - guard-cases.json Must-block and must-pass guard inputs for the tests
+  - heavy.mjs One-heavy-job-per-machine detector and queue
+  - hooks.mjs Claude/Codex and Antigravity hook formatters
+  - i18n.mjs English and Korean strings (OPENADHD_LANG / LANG)
+  - openadhd-mcp.mjs Zero-dep stdio JSON-RPC 2.0 MCP server
+  - openadhd-mcp.test.mjs MCP server tests
+  - openadhd.mjs Main entry re-exporting core modules
+  - openadhd.test.mjs Core CLI, policy, and state tests
+  - patterns.mjs Local 7-signal behavioral pattern engine
+  - patterns.test.mjs Pattern detector tests
+  - policy.mjs Tool-call guard policy and failure counts
+  - scope.mjs Glob matching against active bet paths
+  - shell.mjs Shell reader (quotes, comments, substitutions, heredocs) for the guard
+  - state.mjs .openadhd/ file I/O and session helpers
+  - work.mjs Bets, NOW, triage, decisions, demos, lessons
+- hooks/
+  - hooks.json Claude Code hook configuration
+- scripts/
+  - build-diagrams.mjs Generator for README SVG diagrams
+  - validate-skills.mjs Skill cap, frontmatter, link, and hygiene CI check
+- site-starlight/
+  - astro.config.mjs Starlight configuration, sidebar, and base path
+  - package.json Astro Starlight documentation dependencies
+  - public/ Static assets (favicon.svg)
+  - src/ Components, styles, and MDX documentation pages
+  - README.md
+  - tsconfig.json
+- skills/
   - aim/ SKILL.md
   - deliver/ SKILL.md
   - learn/ SKILL.md + references/LIBRARY.md
@@ -98,7 +151,7 @@ Running `open-adhd init` creates `.openadhd/` at the repository root along with 
 | `demos.jsonl` | Tracked · `demo` | Visible demo log used for the `demo_drought` (`>7d`) detector. |
 | `triage.jsonl` | Tracked · `triage` | 30-second triage verdicts (`what`, `verdict`, `why`, `now`) for `pull_storm` and `pullToNowRatio`. |
 | `now.jsonl` | Legacy · read only | Old daily `NOW` rows, brought once into `~/.openadhd/threads.jsonl` (the thread store, no init needed) and never changed. |
-| `refs.md` | Tracked · `init`, `/open-adhd:stack` | Candidate open-source libraries and templates read by `adhd.refs()`. |
+| `refs.md` | Tracked · `init`, `/open-adhd:ship` | Candidate open-source libraries and templates read by `adhd.refs()`. |
 | `.gitignore` | Tracked · `init` | Ignores `runtime/` and `off`. |
 | `runtime/events.jsonl` | Ignored · `logEvent`, `appendAudit` | Hook audit log (`irreversible`, `forbidden-delete`, `heavy-block`, `ship-freeze`, `scope-warn`, `install-pull`, `pull-prompt`, `killswitch`, `tool-failure`, `codemode`). |
 | `runtime/session.json` | Ignored · `updateSession` | Tracks `toolCallsSinceCommit`, `failureStreak`, and `lastPullKey`. |
