@@ -27,24 +27,35 @@ const PULL_PROMPT = /(끌린다|끌려|이거 (해볼까|써볼까|넣을까|도
 // command echoes and command output. Such a prompt is never a pull.
 const HARNESS_PROMPT = /\[SYSTEM NOTIFICATION\b|<task-notification>|<agent-message\b|\[Subagent hand-back\]|<system-reminder\b|<command-(name|message|args)>|<local-command-(stdout|stderr)>/i;
 // open-adhd's own output (compass, notes, stop reminders) echoed back.
-const OWN_OUTPUT = /^\s*(\[open-adhd\]|open-adhd\s*(—|:|상태)|이 요청은 새 것에 끌린 것일 수 있다|This prompt may be a new pull)/;
+const OWN_OUTPUT = /^\s*(\[open-adhd\]|open-adhd\s*(—|:|·|상태)|이 요청은 새 것에 끌린 것일 수 있다|This prompt may be a new pull)/;
 export const INSTALL_CMD = /\b(brew\s+(install|tap)|npm\s+(i|install)\s+-g|pnpm\s+add\s+-g|bun\s+add\s+-g|pipx?\s+install|cargo\s+install|gh\s+skill\s+install|claude\s+plugin\s+install|mas\s+install)\b/;
-/**
- * True when a user prompt looks like a pull toward something new. Not a pull: harness text (notifications,
- * hand-backs, reminders, command echoes), our own output, and documents — a brief or report (two Markdown headings,
- * or one in a prompt over 200 characters) or any prompt over 2000. Pasted blocks, code fences and quoted lines are
- * not read.
- */
+/** True when a typed request (isTypedRequest) looks like a pull toward something new; pasted blocks, code and quotes are not read. */
 export function looksLikePull(prompt = "") {
-  const p = String(prompt);
-  if (HARNESS_PROMPT.test(p) || OWN_OUTPUT.test(p)) return false;
+  return isTypedRequest(prompt) && PULL_PROMPT.test(ownText(prompt));
+}
+// A brief for an agent: it opens by giving a role or pointing at a brief, or (over 300 characters) lists three or more
+// numbered or bulleted items.
+const BRIEF_OPENER = /^\s*(you are|you're|your (task|job|role|goal) is|act as|follow the brief|당신은|너는 [^\n]{0,40}(이다|야)[.\s])/i;
+const LIST_ITEM = /^\s*(\d{1,2}[.)]|[-*•])\s+\S/gm;
+/**
+ * True when a prompt is something a person typed as a request: not harness text (notifications, hand-backs, reminders,
+ * command echoes), not our own output, and not a document — a brief or report (two Markdown headings, or one in a
+ * prompt over 200 characters; a role opener; three list items in a prompt over 300 characters) or any prompt over
+ * 2000 characters.
+ */
+export function isTypedRequest(prompt = "") {
+  const p = String(prompt ?? "");
+  if (HARNESS_PROMPT.test(p) || OWN_OUTPUT.test(p) || BRIEF_OPENER.test(p)) return false;
   const headings = (p.match(/^#{1,6}\s/gm) || []).length;
-  if (p.length > 2000 || headings >= 2 || (headings && p.length > 200)) return false;
-  const own = p
-    .replace(/<pasted_content\b[\s\S]*?<\/pasted_content>/gi, " ")
-    .replace(/```[\s\S]*?(```|$)/g, " ")
-    .replace(/^\s*>.*$/gm, " ");
-  return PULL_PROMPT.test(own);
+  if (p.length > 300 && (ownText(p).match(LIST_ITEM) || []).length >= 3) return false;
+  return !(p.length > 2000 || headings >= 2 || (headings && p.length > 200));
+}
+/** The part of a prompt the person wrote: pasted blocks, code fences and quoted lines are left out. */
+export function ownText(prompt = "") {
+  return String(prompt ?? "")
+    .replace(/<pasted_content\b[\s\S]*?<\/pasted_content>/gi, "\n")
+    .replace(/```[\s\S]*?(```|$)/g, "\n")
+    .replace(/^\s*>.*$/gm, "");
 }
 export const KILL_SWITCH_TOUCH = /(\.openadhd\/off\b|OPENADHD_OFF\s*=\s*1)/;
 const CONFIRM = /#\s*open-adhd:confirmed\s+(.+)$/;

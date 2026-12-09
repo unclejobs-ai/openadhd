@@ -1,5 +1,5 @@
 {
-  "description": "open-adhd: compass at start and on change, guards on irreversible and heavy commands, scope warnings, stop reminders.",
+  "description": "open-adhd: the session's thread from its first request, compass at start and on change, guards on irreversible and heavy commands, scope warnings, stop reminders.",
   "hooks": {
     "SessionStart": [
       {
@@ -66,6 +66,17 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/core/openadhd.mjs\" hook Stop",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/core/openadhd.mjs\" hook SessionEnd",
+            "timeout": 5
           }
         ]
       }

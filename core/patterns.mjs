@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { resolveLang } from "./i18n.mjs";
-import { activeNow } from "./work.mjs";
+import { threadsOf, currentThread } from "./thread.mjs";
 import { readEvents, readSession } from "./state.mjs";
 
 const HOUR = 3600000;
@@ -149,7 +149,7 @@ export function analyzePatterns(root, opts = {}) {
     const events = readEvents(root, { tailBytes: 4 << 20 });
     const session = readSession({ root, cwd: root, session: String(opts.session || "") });
     const mySession = String(opts.session || "");
-    const nowRows = readJsonl(k("now.jsonl"));
+    const threads = threadsOf({ root, cwd: root, session: mySession });
     const triageRows = readJsonl(k("triage.jsonl"));
     const demoRows = readJsonl(k("demos.jsonl"));
     const lessonRows = readJsonl(k("lessons.jsonl"));
@@ -236,12 +236,12 @@ export function analyzePatterns(root, opts = {}) {
     }
 
     // 4. unclosed_now: active open NOW >24h OR >=2 unclosed overwrites in 24h
-    const todayIso = new Date(nowMs).toISOString().slice(0, 10);
-    const openNow = activeNow(nowRows, todayIso);
+    // NOW is the current thread; a replaced thread is an overwrite (old rows: "now-overwrite").
+    const openNow = currentThread({ root, cwd: root, session: mySession }, threads);
     const openAgeHours = openNow?.at ? Math.floor((nowMs - (parseMs(openNow.at) ?? nowMs)) / HOUR) : 0;
-    const overwrites24h = events.filter((e) => e.rule === "now-overwrite" && (() => { const m = parseMs(e.at); return m !== null && nowMs - m <= DAY; })()).length;
+    const overwrites24h = events.filter((e) => (e.rule === "now-overwrite" || (e.rule === "outcome" && e.fired === "thread-set" && e.outcome === "replaced")) && (() => { const m = parseMs(e.at); return m !== null && nowMs - m <= DAY; })()).length;
     if ((openNow && openAgeHours >= 24) || overwrites24h >= 2) {
-      pushSignal("unclosed_now", "medium", "narrow", { ageHours: openAgeHours, overwrites24h, thing: openNow?.thing || "" }, { ageHours: openAgeHours, overwrites: overwrites24h });
+      pushSignal("unclosed_now", "medium", "narrow", { ageHours: openAgeHours, overwrites24h, thing: openNow?.text || "" }, { ageHours: openAgeHours, overwrites: overwrites24h });
     }
 
     // 5. marathon_rot: dirtyFiles >= 20 OR toolCallsSinceCommit >= 40
@@ -269,9 +269,9 @@ export function analyzePatterns(root, opts = {}) {
     }
 
     // Rhythm metrics (last 14d)
-    const recentClosed = nowRows.filter((r) => r.did !== undefined && (() => { const m = parseMs(r.closedAt || r.at); return m !== null && nowMs - m <= 14 * DAY; })());
-    const nowDone14d = recentClosed.filter((r) => r.did === true).length;
-    const nowNot14d = recentClosed.filter((r) => r.did === false).length;
+    const recentClosed = threads.filter((th) => (th.closed === "done" || th.closed === "not") && (() => { const m = parseMs(th.closedAt || th.at); return m !== null && nowMs - m <= 14 * DAY; })());
+    const nowDone14d = recentClosed.filter((th) => th.closed === "done").length;
+    const nowNot14d = recentClosed.filter((th) => th.closed === "not").length;
     const nowCompletionRate = recentClosed.length ? Number((nowDone14d / recentClosed.length).toFixed(2)) : null;
 
     const recentTriage = triageRows.filter((r) => { const m = parseMs(r.at); return m !== null && nowMs - m <= 14 * DAY; });

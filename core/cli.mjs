@@ -3,6 +3,7 @@ import { resolveLang, stageLabel, verdictLabel, t } from "./i18n.mjs";
 import { analyzePatterns } from "./patterns.mjs";
 import { VERSION, STAGES, DEFAULT_BUDGET, DEFAULT_BET_WEEKS, findRoot, load, save, init, readEvents, repoOf } from "./state.mjs";
 import { betAdd, betDone, notNow, decide, verdict, lesson, demo, setNow, closeNow, nowThing, triage } from "./work.mjs";
+import { lastThread, daysAgo, oneLine } from "./thread.mjs";
 import { check, gate, gateTick, stageNext } from "./check.mjs";
 import { compass, statusSnapshot } from "./compass.mjs";
 import { gitRoot } from "./commands.mjs";
@@ -144,25 +145,36 @@ export function main(argv = process.argv.slice(2)) {
         console.log(ko ? `교훈 ${n}개째. AGENTS.md의 open-adhd lessons 블록에 반영했습니다.` : `Lesson #${n} recorded in AGENTS.md open-adhd lessons block.`);
         return 0;
       }
-      case "now": {
-        const root = need(findRoot(cwd));
+      case "now":
+      case "done":
+      case "not":
+      case "drop": {
+        // Works with no init: the thread of this repo in ~/.openadhd. Inside a Claude Code session the CLI acts for that
+        // session (CLAUDE_CODE_SESSION_ID in the Bash environment; without it, the newest thread of the repo).
+        const scope = { root: findRoot(cwd), cwd, session: process.env.CLAUDE_CODE_SESSION_ID || "" };
         const asJson = !!flag(args, "json");
-        if (args[0] === "done" || args[0] === "not") {
-          const out = str(flag(args, "output", ""));
-          closeNow(root, args[0] === "done", out);
-          if (asJson) console.log(JSON.stringify({ closed: true, did: args[0] === "done", output: out }, null, 2));
-          else console.log(args[0] === "done"
+        const id = str(flag(args, "thread", ""));
+        const out = str(flag(args, "output", ""));
+        const how = cmd !== "now" ? cmd : (args[0] === "done" || args[0] === "not") ? args.shift() : "";
+        if (how) {
+          const th = closeNow(scope, how, out || args.join(" "), id);
+          if (asJson) console.log(JSON.stringify({ closed: true, how, did: how === "done", thread: th.text, output: out || args.join(" ") }, null, 2));
+          else console.log(how === "done"
             ? (ko ? "끝. 낸 것까지 적었으면 한 바퀴." : "Closed NOW as done.")
-            : (ko ? "안 했다 — 사실대로 적었습니다. 다음 NOW 하나만." : "Closed NOW honestly as not done. Pick one next NOW."));
+            : how === "not" ? (ko ? "안 했다 — 사실대로 적었습니다. 다음 NOW 하나만." : "Closed NOW honestly as not done. Pick one next NOW.")
+            : t("threadDropped", { text: oneLine(th.text) }));
         } else if (args.length) {
           const thing = args.join(" ");
-          setNow(root, thing);
+          setNow(scope, thing);
           if (asJson) console.log(JSON.stringify({ now: thing }, null, 2));
           else console.log(ko ? `NOW: ${thing}. 끝나면 open-adhd now done --output "<낸 것>"` : `NOW: ${thing}. Close with open-adhd now done --output "<artifact>"`);
         } else {
-          const cur = nowThing(root);
-          if (asJson) console.log(JSON.stringify({ now: cur || null }, null, 2));
-          else console.log(cur || (ko ? "NOW 없음" : "No active NOW"));
+          const cur = nowThing(scope);
+          const { last } = cur ? { last: null } : lastThread({ ...scope, session: "" });
+          if (asJson) console.log(JSON.stringify({ now: cur || null, last: last ? { id: last.id, text: last.text, at: last.at } : null }, null, 2));
+          else if (cur) console.log(cur);
+          else if (last) { const n = daysAgo(last.at); console.log(t("threadLastUser", { age: n === 0 ? t("ageToday") : n === 1 ? t("ageYesterday") : t("ageDays", { n }), text: oneLine(last.text), more: "" })); }
+          else console.log(ko ? "NOW 없음" : "No active NOW");
         }
         return 0;
       }
@@ -245,7 +257,8 @@ export function main(argv = process.argv.slice(2)) {
   open-adhd init [--json]
   open-adhd status [--json]
   open-adhd patterns [--json]
-  open-adhd now "<one thing>" | now done|not [--output "<artifact>"] [--json]
+  open-adhd now ["<one thing>"] [--json] · works in any repo, no init
+  open-adhd done ["<artifact>"] | not | drop ["<why>"] [--thread <id>] [--json]
   open-adhd notnow "<parked idea>"
   open-adhd triage "<pull>" --verdict now|notnow|never --why "..."
   open-adhd set north|who|pain|promise|nongoal|channel|budget|stage|freeze <val>

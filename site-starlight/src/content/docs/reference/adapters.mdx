@@ -26,7 +26,7 @@ import SourceLinks from '../../../components/SourceLinks.astro';
 
 Every hook entry point runs the shared policy in `core/policy.mjs` and fails open on error:
 
-- **KV-cache stability:** `compassHash(root)` builds a signature from `state.json`, `now.jsonl`, and active pattern IDs and stores it in `.openadhd/runtime/compass.seen`; after session start, a prompt re-injects the compass only when that signature changes.
+- **KV-cache stability:** `compassHash(root)` builds a signature from `state.json`, the session's current thread, and active pattern IDs and stores it per session in `~/.openadhd/sessions/` (with no session id, in `.openadhd/runtime/compass.seen`); after session start, a prompt re-injects the compass only when that signature changes.
 - **PreToolUse vs PostToolUse:** `PreToolUse` runs with `blocksOnly: true` so soft warnings (scope drift, install pulls, heavy-command advice) are not consumed before `PostToolUse` runs. Pi splits the same way: `tool_call` blocks, `tool_result` appends the warning to that call's result.
 - **Antigravity nudge queue:** Because Antigravity `PostToolUse` only supports `overwriteResult` and `Stop` only supports `decision: "continue"`, `hookResponseAgy` queues soft warnings and stop reminders into <code>.openadhd/runtime/<wbr/>pending_nudge.json</code> (max 3) and surfaces them cleanly on the next `PreInvocation`.
 - **Pi / Oh My Pi limitation:** `adapters/pi/openadhd.ts` patches `systemPromptOptions.sections["open-adhd"]` on `before_agent_start` to preserve prompt caching and enforces hard blocks on `tool_call`, appends soft warnings on `tool_result`, but does not wire failure-loop tracking.

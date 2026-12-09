@@ -6,7 +6,7 @@ One zero-dependency ESM core (entry `core/openadhd.mjs` re-exporting `state` · 
 
 1. **Layer 1 — Always-On Contract & Adaptive Compass:**
    - Thin `adapters/antigravity/rules/AGENTS.md` (<=20 lines, KV-cache stable).
-   - `compass(root)` prints 3 factual lines + at most 1 adaptive pattern line when triggered; Claude/Codex and Antigravity hooks inject it on session start and re-inject on later prompt events only when `compassHash(root)` (`state.json` and `now.jsonl` mtimes/sizes + active pattern IDs) changes.
+   - `compass(root)` prints 3 factual lines + at most 1 adaptive pattern line when triggered; Claude/Codex and Antigravity hooks inject it on session start and re-inject on later prompt events only when `compassHash(root)` (`state.json` mtime/size + the session's current thread id + active pattern IDs) changes; the last hash given is kept per session.
 2. **Layer 2 — Isolated Role Subagents (`agents/*.md`):**
    - `agents/sharpener.md`: Pre-build reframing, 4-step deepening, primary source + external oracle requirement, and Experiment-vs-Taste split.
    - `agents/verifier.md`: Stateless read-only Goldfish verifier auditing diff-vs-bet scope, `open-adhd check`, and objective command/test evidence (worker never grades itself).
@@ -35,7 +35,8 @@ One zero-dependency ESM core (entry `core/openadhd.mjs` re-exporting `state` · 
 
 ## State Layout (`.openadhd/`)
 
-- Tracked in git: `state.json`, `notnow.md`, `decisions.jsonl`, `lessons.jsonl`, `demos.jsonl`, `triage.jsonl`, `now.jsonl`, `refs.md`.
+- Tracked in git: `state.json`, `notnow.md`, `decisions.jsonl`, `lessons.jsonl`, `demos.jsonl`, `triage.jsonl`, `refs.md`. An older `now.jsonl` is read once into the thread store and never changed.
+- Thread (= NOW, no init needed): `~/.openadhd/threads.jsonl`, append-only rows `open` / `end` / `close` per repo and session. The first request of a session becomes its thread (UserPromptSubmit; Antigravity's first PreInvocation); briefs, agent prompts, harness text, acks and sub-agents never do. SessionStart shows the last undecided thread of the repo with its age; SessionEnd marks the session's thread `ended`. `open-adhd now|done|not|drop` work in any repo; another session's live thread is closed only with `--thread <id>`. Records: `thread-set` (fired) → outcome `done` / `not` / `drop` / `replaced`, plus `thread-shown` and `thread-ended`, never the text. `OPENADHD_CAPTURE=0` turns capture off.
 - Gitignored (`runtime/`): `compass.seen`, `off` (human-only kill switch). An older `runtime/events.jsonl` is still read, never written.
 - Records (no init needed): `~/.openadhd/events.jsonl`, one row per event for every repo, each with `repo` (the open-adhd root, else the git top level, else the folder) and `session` (Claude Code / Codex `session_id`, plus `agent_id` for a sub-agent; Antigravity `conversationId`; pi `ctx.sessionManager.getSessionId()`). Rows hold rule ids, hashes and targets, never prompt or command text. A fired row (a guard block, a failure-loop warning, a pull note) has an `id`; a later event in the same session writes `{ rule: "outcome", of, fired, outcome }`: block → `confirmed-rerun` / `retried` / `abandoned`, loop → `repeated` / `recovered` / `changed`, pull → `acted` / `ignored`. `open-adhd stats` reads them, with or without init.
 - Session state: `~/.openadhd/sessions/<session>.json` (failure streak, calls since commit, warning dedupe, Antigravity nudge queue, open fired rows); with no session id, one file per repo.

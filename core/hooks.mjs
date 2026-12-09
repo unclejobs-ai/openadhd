@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { t } from "./i18n.mjs";
 import { kpath, isOff, updateSession, queueNudge, drainNudges, scopeOf, fire, settle } from "./state.mjs";
-import { nowThing } from "./work.mjs";
+import { threadOnPrompt, lastThread, threadShown, endSessionThreads, daysAgo, oneLine } from "./thread.mjs";
 import { compass, compassHash } from "./compass.mjs";
 import { looksLikePull } from "./commands.mjs";
 import { recordToolResult, evaluateToolCall, stopReminders, shellCommand, GUARD_FAILED } from "./policy.mjs";
@@ -35,6 +35,53 @@ export function readPreToolPayload() {
  */
 export const sessionOf = (payload = {}) => [payload.session_id, payload.agent_id].filter((x) => typeof x === "string" && x).join(":");
 
+/**
+ * The thread moments, in any repo, shared by the hook protocols. On a prompt: the first request of a session becomes
+ * its thread (never a sub-agent's), and a pull note is given only when the session already has a thread (never on the
+ * prompt that set it). At session start (not on resume or compaction): the last undecided thread of this repo, once,
+ * with its age. Returns { notes: lines for the model, user: a line for the person, captured }.
+ */
+function threadNotes(scope, { prompt, text, subagent = false, source }) {
+  const notes = [];
+  let user = "";
+  const { thread, captured } = prompt ? threadOnPrompt(scope, text, { subagent }) : {};
+  if (captured) {
+    notes.push(t("threadSet", { text: oneLine(thread.text) }));
+    threadShown(scope, thread, "capture");
+  }
+  if (!prompt && !subagent && (!source || source === "startup" || source === "clear")) {
+    const { last, open } = lastThread(scope);
+    if (last) {
+      const n = daysAgo(last.at);
+      const v = { age: n === 0 ? t("ageToday") : n === 1 ? t("ageYesterday") : t("ageDays", { n }), text: oneLine(last.text), more: open > 1 ? t("threadMore", { n: open }) : "", id: last.id };
+      user = t("threadLastUser", v);
+      notes.push(t("threadLastModel", v));
+      threadShown(scope, last, "session-start");
+    }
+  }
+  if (prompt && !captured && thread && looksLikePull(text)) {
+    fire(scope, "pull", { rule: "pull-prompt" });
+    threadShown(scope, thread, "pull-note");
+    notes.push(t("pullNote", { now: oneLine(thread.text) }));
+  }
+  return { notes, user, captured };
+}
+/**
+ * True when the compass with hash `h` was already given: to this session (kept in its session file, so sessions with
+ * different threads in one repo do not re-send it to each other), or with no session id, in this repo. Records `h`.
+ */
+function compassSeen(scope, h) {
+  let same = false;
+  if (scope.session) {
+    updateSession(scope, (ses) => { same = ses.compassSeen === h; ses.compassSeen = h; });
+    return same;
+  }
+  const f = kpath(scope.root, path.join("runtime", "compass.seen"));
+  try { same = fs.readFileSync(f, "utf8") === h; } catch {}
+  try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, h); } catch {}
+  return same;
+}
+
 export function hookResponse(event, payload = {}) {
   const cwd = payload.cwd || process.cwd();
   const session = sessionOf(payload);
@@ -47,20 +94,20 @@ export function hookResponse(event, payload = {}) {
   const scope = scopeOf(cwd, session);
   const root = scope.root;
   if (isOff(root)) return null;
+  if (event === "SessionEnd") {
+    endSessionThreads(scope);
+    return null;
+  }
   if (event === "SessionStart" || event === "UserPromptSubmit") {
+    const prompt = event === "UserPromptSubmit";
     // A new prompt settles what this session left open: pull notes nothing acted on, blocks never re-run.
-    if (event === "UserPromptSubmit") settle(scope, ["pull", "block"], (item) => item.kind === "pull" ? "ignored" : "abandoned");
-    if (!root) return null;
-    const f = kpath(root, path.join("runtime", "compass.seen"));
-    const h = compassHash(root, { session });
-    let seen = "";
-    try { seen = fs.readFileSync(f, "utf8"); } catch {}
-    const isPull = event === "UserPromptSubmit" && looksLikePull(payload.prompt);
-    if (isPull) fire(scope, "pull", { rule: "pull-prompt" });
-    const pullNote = isPull ? t("pullNote", { now: nowThing(root) || t("none") }) : "";
-    if (event === "UserPromptSubmit" && seen === h) return pullNote ? { hookSpecificOutput: { hookEventName: event, additionalContext: pullNote } } : null;
-    try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, h); } catch {}
-    return { hookSpecificOutput: { hookEventName: event, additionalContext: compass(root, { session }) + (pullNote ? "\n" + pullNote : "") } };
+    if (prompt) settle(scope, ["pull", "block"], (item) => item.kind === "pull" ? "ignored" : "abandoned");
+    const { notes, user, captured } = threadNotes(scope, { prompt, text: payload.prompt, subagent: !!payload.agent_id, source: payload.source });
+    const reply = (lines) => lines.length || user ? { ...(user ? { systemMessage: user } : {}), ...(lines.length ? { hookSpecificOutput: { hookEventName: event, additionalContext: lines.join("\n") } } : {}) } : null;
+    if (!root) return reply(notes);
+    if (compassSeen(scope, compassHash(root, { session })) && prompt) return reply(notes);
+    // The compass's NOW line already names a thread set by this prompt.
+    return reply([compass(root, { session }), ...notes.slice(captured ? 1 : 0)]);
   }
   if (event === "PostToolUse" || event === "PostToolUseFailure") {
     // Claude Code sends failed calls to PostToolUseFailure ({ error, is_interrupt }), not PostToolUse.
@@ -77,7 +124,7 @@ export function hookResponse(event, payload = {}) {
   }
   if (event === "Stop") {
     if (payload.stop_hook_active) return null;
-    const m = stopReminders(cwd);
+    const m = stopReminders(cwd, session);
     return m ? { systemMessage: m } : null;
   }
   return null;
@@ -190,39 +237,23 @@ export function hookResponseAgy(event, payload = {}) {
   if (isOff(root)) return {};
 
   if (event === "SessionStart") {
-    if (!root) return {};
-    const f = kpath(root, path.join("runtime", "compass.seen"));
-    const h = compassHash(root);
-    try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, h); } catch {}
-    return { injectSteps: [{ systemMessage: { systemMessage: compass(root, { session }) } }] };
+    const { notes } = threadNotes(scope, { prompt: false, source: payload.source });
+    const msgs = root ? [compass(root, { session }), ...notes] : notes;
+    if (root) compassSeen(scope, compassHash(root, { session }));
+    return msgs.length ? { injectSteps: [{ systemMessage: { systemMessage: msgs.join("\n") } }] } : {};
   }
   if (event === "PreInvocation") {
     const isFirstInvocation = payload.invocationNum === undefined || Number(payload.invocationNum) <= 1;
     if (isFirstInvocation) settle(scope, ["pull", "block"], (item) => item.kind === "pull" ? "ignored" : "abandoned");
-    if (!root) return {};
-    const msgs = [];
-    const f = kpath(root, path.join("runtime", "compass.seen"));
-    const h = compassHash(root, { session });
-    let seen = "";
-    try { seen = fs.readFileSync(f, "utf8"); } catch {}
-    if (seen !== h) {
-      try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, h); } catch {}
-      msgs.push(compass(root, { session }));
-    }
-    if (isFirstInvocation && looksLikePull(payload.lastUserInput)) {
-      const pullKey = `${payload.conversationId || ""}:${String(payload.lastUserInput || "").trim()}`;
-      let duplicate = false;
-      updateSession(scope, (ses) => {
-        if (ses.lastPullKey === pullKey) duplicate = true;
-        else ses.lastPullKey = pullKey;
-      });
-      if (!duplicate) {
-        fire(scope, "pull", { rule: "pull-prompt" });
-        msgs.push(t("pullNote", { now: nowThing(root) || t("none") }));
-      }
-    }
-    const nudges = drainNudges(scope);
-    for (const n of nudges) msgs.push(n);
+    // The thread and the pull note on the first invocation of a turn; a repeated input in the same conversation is
+    // not noted twice.
+    const pullKey = `${payload.conversationId || ""}:${String(payload.lastUserInput || "").trim()}`;
+    let duplicate = !isFirstInvocation;
+    if (!duplicate) updateSession(scope, (ses) => { if (ses.lastPullKey === pullKey) duplicate = true; else ses.lastPullKey = pullKey; });
+    const { notes, captured } = duplicate ? { notes: [], captured: false } : threadNotes(scope, { prompt: true, text: payload.lastUserInput });
+    // The compass's NOW line already names a thread set by this input.
+    const msgs = root && !compassSeen(scope, compassHash(root, { session })) ? [compass(root, { session }), ...notes.slice(captured ? 1 : 0)] : notes;
+    for (const n of drainNudges(scope)) msgs.push(n);
     if (!msgs.length) return {};
     return { injectSteps: [{ systemMessage: { systemMessage: msgs.join("\n") } }] };
   }
@@ -239,7 +270,7 @@ export function hookResponseAgy(event, payload = {}) {
   if (event === "Stop") {
     // AGY Stop only supports decision:"continue" (forces an extra turn). Never burn turns on soft reminders.
     if (payload.continuationActive) return {};
-    const m = stopReminders(cwd);
+    const m = stopReminders(cwd, session);
     if (root && m) queueNudge(scope, m);
     return {};
   }
