@@ -79,3 +79,21 @@ test("ship and learn must be user-invoked, focus must not be", () => {
     fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("only the verifier agent is accepted; the removed agents are rejected", () => {
+  const d = scratch();
+  const agent = (n) => `---\nname: open-adhd-${n}\ndescription: x\nlicense: MIT\n---\n`;
+  try {
+    assert.deepEqual(fs.readdirSync(path.join(d, "agents")), ["verifier.md"]);
+    for (const old of ["coach", "sharpener"]) fs.writeFileSync(path.join(d, "agents", old + ".md"), agent(old));
+    const r = run(d);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /agents\/coach.md: not in the expected agent set/);
+    assert.match(r.stderr, /agents\/sharpener.md: not in the expected agent set/);
+    fs.rmSync(path.join(d, "agents", "verifier.md"));
+    for (const old of ["coach", "sharpener"]) fs.rmSync(path.join(d, "agents", old + ".md"));
+    assert.match(run(d).stderr, /agents\/verifier.md: missing required Layer 2 role agent/);
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true });
+  }
+});

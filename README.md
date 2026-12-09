@@ -41,7 +41,7 @@ For a fast, easily pulled brain there are two times: **NOW** and **NOT NOW**. Op
 |---|---|
 | A new tool or idea pulls you mid-task | Shows your current NOW and offers a 30-second triage: **NOW**, **NOT NOW**, or **NEVER**. Park it in one line (`open-adhd park "<idea>"`); a later pull toward an idea you dropped (`open-adhd drop "<idea>" --why`) says so. Any repo, no init. |
 | Scope creeps | By default, one bet with a due date can be active. If paths are set, supported edit hooks can warn about out-of-scope edits, at most once per path per six hours. |
-| The agent grades its own work | Ships three separate role agents for planning, verification, and the weekly review. The skills ask for them; nothing forces the hand-off. |
+| The agent grades its own work | Ships one read-only verifier agent for an independent check. `focus` says when it is worth asking for; nothing forces the hand-off. |
 | A command cannot be undone | Blocks the common forms of `rm -rf`, force push, `git reset --hard`, and database drops until the command is re-run with a confirmation that names the target. |
 | Two heavy builds start at once | Blocks the second one. `open-adhd heavy run -- <cmd>` waits in line instead. |
 | You are about to release | During the `ship` stage, blocks file-tool writes that create new files outside the active bet. |
@@ -146,7 +146,7 @@ For real protection, rely on your agent's permission system and sandbox.
 | Layer | What it is | Where |
 |---|---|---|
 | 1 · Compass | Three lines of state (stage, north star, bet, NOW), injected at session start and when the state changes. | `core/openadhd.mjs` |
-| 2 · Role agents | `open-adhd-sharpener` (before building), `open-adhd-verifier` (independent check), `open-adhd-coach` (weekly sweep). | `agents/` |
+| 2 · Role agent | `open-adhd-verifier` (independent, read-only check of finished work). | `agents/` |
 | 3 · Skills and MCP | Three skills and a local MCP server with three tools: `openadhd_state`, `openadhd_act`, `openadhd_codemode`. | `skills/` · `core/openadhd-mcp.mjs` |
 | 4 · Hooks | Deterministic guards before and after tool calls. | `hooks/` · `adapters/` |
 
@@ -154,7 +154,7 @@ The pattern engine (`core/patterns.mjs`) reads your local `.openadhd/` logs and 
 
 ## Supported agents
 
-| Agent | Skills | Role agents | MCP server | Hooks |
+| Agent | Skills | Role agent | MCP server | Hooks |
 |---|---|---|---|---|
 | Claude Code | Plugin | Plugin | `.claude-plugin/plugin.json` (`mcpServers`) | `hooks/hooks.json` |
 | Antigravity (`agy`) | Plugin | Plugin | `mcp_config.json` | `adapters/antigravity/hooks.json` |
@@ -162,7 +162,7 @@ The pattern engine (`core/patterns.mjs`) reads your local `.openadhd/` logs and 
 | OpenCode | `~/.agents/skills/` | not wired | `open-adhd-mcp` | `adapters/opencode/openadhd.js` |
 | Pi / Oh My Pi | `~/.agents/skills/` | not wired | `open-adhd-mcp` | `adapters/pi/openadhd.ts` |
 
-Role agents are registered by the Claude Code and Antigravity plugins. On the other agents the files in `agents/` are prompts you pass to a fresh session yourself. The Claude Code path is the one exercised most; treat the others as less tested.
+The verifier agent is registered by the Claude Code and Antigravity plugins. On the other agents the file in `agents/` is a prompt you pass to a fresh session yourself. The Claude Code path is the one exercised most; treat the others as less tested.
 
 ## Good to know
 

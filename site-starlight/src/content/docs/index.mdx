@@ -27,7 +27,7 @@ For a fast, easily pulled brain there are two times: **NOW** and **NOT NOW**. Op
 |---|---|
 | A new tool or idea pulls you mid-task | Shows your current `NOW` and offers a 30-second triage (`NOW`, `NOT NOW`, or `NEVER`). Park it in one line (`open-adhd park "<idea>"`); a later pull toward a dropped idea says so. |
 | Scope creeps | Holds one active bet with a due date. If the bet has paths, supported edit hooks warn at most once per path every six hours when an edit lands outside them. |
-| The agent grades its own work | Ships three separate role agents for planning, verification, and weekly review. |
+| The agent grades its own work | Ships one read-only verifier agent for an independent check. |
 | A command cannot be undone | Blocks common forms of `rm -rf`, force push, `git reset --hard`, and DB drops until re-run with a target confirmation. |
 | Two heavy builds start at once | Blocks the second one so `open-adhd heavy run -- <cmd>` waits in line instead. |
 | You are about to release | During the `ship` stage, blocks file-tool writes that create new files outside the active bet. |
@@ -46,8 +46,8 @@ Three skills: `focus` for the moments you are lost or pulled, and `ship` and `le
 
 | Agent | Skills & roles | MCP server | Hooks |
 |---|---|---|---|
-| Claude Code | Plugin (3 skills, 3 roles) | `plugin.json` `mcpServers` | `hooks/hooks.json` |
-| Antigravity (`agy`) | Plugin (3 skills, 3 roles) | `mcp_config.json` | <code>adapters/antigravity/<wbr/>hooks.json</code> |
+| Claude Code | Plugin (3 skills, 1 role agent) | `plugin.json` `mcpServers` | `hooks/hooks.json` |
+| Antigravity (`agy`) | Plugin (3 skills, 1 role agent) | `mcp_config.json` | <code>adapters/antigravity/<wbr/>hooks.json</code> |
 | Codex | <code>&#126;/.agents/<wbr/>skills/</code> · roles manual | `open-adhd-mcp` | <code>&#126;/.codex/<wbr/>hooks.json</code> |
 | OpenCode | <code>&#126;/.agents/<wbr/>skills/</code> · roles manual | `open-adhd-mcp` | <code>adapters/opencode/<wbr/>openadhd.js</code> |
 | Pi / Oh My Pi | <code>&#126;/.agents/<wbr/>skills/</code> · roles manual | `open-adhd-mcp` | <code>adapters/pi/<wbr/>openadhd.ts</code> |

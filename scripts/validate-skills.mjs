@@ -14,7 +14,8 @@ const EXPECTED_SKILLS = ["focus", "ship", "learn"];
 const USER_INVOKED_SKILLS = ["ship", "learn"];
 const ALLOWED_SKILL_KEYS = new Set(["name", "description", "license", "compatibility", "allowed-tools", "metadata", "disable-model-invocation"]);
 const REQUIRED_SKILL_KEYS = ["name", "description", "license"];
-const REQUIRED_AGENTS = ["sharpener.md", "verifier.md", "coach.md"];
+// The one role agent left. Adding or removing an agent is a decision, so this list is exact.
+const REQUIRED_AGENTS = ["verifier.md"];
 const PRIVATE_LEAK_RE = /(UncleJobs|ss-work|ss-arch|대표님|gyeokmul|말주머니\.md|owner canon|canon A\d+|격물|엉클잡스|법전)/;
 
 const errors = [];
@@ -96,6 +97,10 @@ for (const a of REQUIRED_AGENTS) {
   for (const req of ["name", "description", "license"]) {
     if (!keys.includes(req)) errors.push(`${rel}: missing frontmatter key '${req}'`);
   }
+}
+
+for (const a of fs.existsSync(agentsDir) ? fs.readdirSync(agentsDir) : []) {
+  if (!REQUIRED_AGENTS.includes(a)) errors.push(`agents/${a}: not in the expected agent set (${REQUIRED_AGENTS.join(", ")})`);
 }
 
 // 3. Validate public OSS hygiene across all shipped dirs, manifests, docs, and tracked .openadhd state

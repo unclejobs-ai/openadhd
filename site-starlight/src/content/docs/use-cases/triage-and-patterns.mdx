@@ -16,7 +16,7 @@ Pulls are normal for a fast-moving builder. Instead of debating a shiny tool for
 
 ## Architecture
 
-Every pull runs through the five-step filter and lands in one of three outcomes. Local logs in `.openadhd/` feed seven deterministic pattern detectors and a 30-minute weekly sweep with `agents/coach.md`.
+Every pull runs through the five-step filter and lands in one of three outcomes. Local logs in `.openadhd/` feed seven deterministic pattern detectors.
 
 <TriageDiagram />
 
@@ -49,18 +49,18 @@ For direction, stack, pricing, or gate-override calls, compare two to three opti
 | `pull_storm` | 3+ pulls or tool installs in 24h | Park incoming pulls straight to `NOT NOW` and hold `NOW` for 25 minutes. |
 | `scope_drift` | 3+ out-of-bet paths edited | Revert the detour, or record it with `open-adhd decide`, drop the active bet (`open-adhd bet drop <id>`), then run `open-adhd bet add` with the new paths (queued bets start first). |
 | `unclosed_now` | `NOW` open 24h+ or overwritten 2+ times in 24h | Run `open-adhd now not`, then cut the next `NOW` to a 30-minute slice. |
-| `failure_loop` | 3+ consecutive failures of the same command in 30 min | Stop guessing; read primary docs, isolate a minimal repro, or run `sharpener`. |
+| `failure_loop` | 3+ consecutive failures of the same command in 30 min | Stop guessing; read primary docs, isolate a minimal repro, or shrink the thread to a 30-minute slice. |
 | `marathon_rot` | 20+ dirty files or 40+ tool calls since commit | Commit a checkpoint, run `verifier`, and rotate to a fresh session. |
 | `demo_drought` | >7 days without `open-adhd demo` in `prove`/`ship` | Ship and log one small visible slice today. |
-| `notnow_graveyard` | >15 open parked items (`open-adhd parked`) | Run `coach` for a 15-minute prune: promote at most 1, delete stale entries. |
+| `notnow_graveyard` | >15 open parked items (`open-adhd parked`) | Spend 15 minutes on `open-adhd parked`: keep at most one, drop stale entries with a reason. |
 
 <Aside type="note" title="Graduate repeated friction into code">
   When the same mistake or pull appears twice, log `open-adhd lesson "<mistake>" --rule "<guard>"` (synced to the latest 15 lines in `AGENTS.md`). Whenever a script, test, or hook can enforce it deterministically, move it out of prose into code.
 </Aside>
 
-## Weekly sweep
+## Weekly view
 
-Once a week (30 minutes), run `agents/coach.md` or `workflows/weekly-sweep.py`. In a single `openadhd_codemode` call it gathers patterns, demos, triage rows, decisions, lessons, and `notnow.md`, then returns an under-25-line report covering a bet verdict (`continue | narrow | pivot | stop`), a `NOT NOW` prune list, lesson-to-guard promotions, and one recommended next `NOW`.
+The coach agent and the weekly sweep workflow were removed. A deterministic weekly line (`open-adhd week`) is planned; until then `open-adhd parked` and `open-adhd patterns` show what a weekly review would look at.
 
 ## Getting started
 
@@ -73,8 +73,8 @@ open-adhd lesson "Ran two heavy builds at once" --rule "Wrap builds in open-adhd
 
 <CardGrid>
   <LinkCard
-    title="Role Agents & Workflows"
-    description="See how coach.md and workflows/weekly-sweep.py assemble telemetry."
+    title="Role Agent & Workflow"
+    description="See how the verifier agent and the tracer workflow fit together."
     href={withBase('/core/agents/')}
   />
   <LinkCard
@@ -84,4 +84,4 @@ open-adhd lesson "Ran two heavy builds at once" --rule "Wrap builds in open-adhd
   />
 </CardGrid>
 
-<SourceLinks items={[{ path: 'skills/focus/SKILL.md' }, { path: 'skills/focus/references/signals.md' }, { path: 'core/patterns.mjs' }, { path: 'workflows/weekly-sweep.py' }]} />
+<SourceLinks items={[{ path: 'skills/focus/SKILL.md' }, { path: 'skills/focus/references/signals.md' }, { path: 'core/patterns.mjs' }, { path: 'agents/verifier.md' }]} />

@@ -44,21 +44,20 @@ metadata:
 
 ## Role agent frontmatter
 
-Layer 2 role agents (`agents/sharpener.md`, `agents/verifier.md`, `agents/coach.md`) require three frontmatter keys: `name`, `description`, and `license`.
+The Layer 2 role agent (`agents/verifier.md`) requires three frontmatter keys: `name`, `description`, and `license`. The validator accepts exactly this one agent file.
 
-```yaml title="agents/sharpener.md (lines 1–5)"
+```yaml title="agents/verifier.md (lines 1–6)"
 ---
-name: open-adhd-sharpener
-description: Pre-build reframer and spec sharpener. Turns vague tasks into crisp Bet/NOW contracts with 4-step deepening, primary-source check, external oracle, and Experiment-vs-Taste split.
+name: open-adhd-verifier
+description: Stateless read-only Goldfish verifier. Audits diff-vs-bet scope, open-adhd check, and objective command/test evidence so the builder never grades its own work.
 license: MIT
+disallowedTools: Write, Edit, NotebookEdit
 ---
 ```
 
 | File | `name` | `license` |
 |---|---|---|
-| `agents/sharpener.md` | `open-adhd-sharpener` | `MIT` |
 | `agents/verifier.md` | `open-adhd-verifier` | `MIT` |
-| `agents/coach.md` | `open-adhd-coach` | `MIT` |
 
 ## CI validation rules
 
@@ -68,7 +67,7 @@ license: MIT
 |---|---|
 | Skill set | Exactly `focus`, `ship` and `learn` under `skills/`. |
 | Line budget | Each `SKILL.md` is ≤ 120 lines. |
-| Frontmatter keys | Only the allowed keys on `SKILL.md` (the six `agentskills.io` keys and `disable-model-invocation`); `ship` and `learn` must set it, `focus` must not; `name`, `description`, and `license` required on both skills and role agents. |
+| Frontmatter keys | Only the allowed keys on `SKILL.md` (the six `agentskills.io` keys and `disable-model-invocation`); `ship` and `learn` must set it, `focus` must not; `name`, `description`, and `license` required on both skills and the role agent; `agents/` holds only `verifier.md`. |
 | Harness portability | Rejects Claude-Code-only `` !`...` `` shell preprocessing syntax in `SKILL.md`. |
 | Relative links | Every relative markdown link inside `SKILL.md` must resolve to an existing path. |
 | Public hygiene | Scans `skills/`, `agents/`, `core/`, `adapters/`, `workflows/`, `.claude-plugin/`, `hooks/`, root docs, and tracked `.openadhd/` files for private leak strings. |
@@ -81,6 +80,6 @@ license: MIT
 	items={[
 		{ path: 'scripts/validate-skills.mjs' },
 		{ path: 'skills/ship/SKILL.md' },
-		{ path: 'agents/sharpener.md' },
+		{ path: 'agents/verifier.md' },
 	]}
 />
