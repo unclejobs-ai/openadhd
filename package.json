@@ -25,7 +25,6 @@
     "workflows/",
     "scripts/validate-skills.mjs",
     ".claude-plugin/",
-    ".mcp.json",
     "install.mjs",
     "README.md",
     "DESIGN.md",

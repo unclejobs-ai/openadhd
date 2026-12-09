@@ -18,17 +18,17 @@ One zero-dependency ESM core (entry `core/openadhd.mjs` re-exporting `state` · 
    - **Workflow Templates (`workflows/*.py`):** Reference `/run-workflow` pipelines (`tracer-cycle.py`, `weekly-sweep.py`).
 4. **Layer 4 — Cross-Harness Deterministic Hooks:**
    - **Antigravity (`adapters/antigravity/`):** Native plugin root (`plugin.json`, `hooks.json`, `mcp_config.json`, `rules/AGENTS.md`, `skills/`). `hookResponseAgy` speaks camelCase protojson (`SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `Stop`). Because AGY `PostToolUse` only supports `overwriteResult` and `Stop` only supports `decision: "continue"`, soft warnings and stop reminders queue into `.openadhd/runtime/pending_nudge.json` and surface cleanly on the next `PreInvocation` without overwriting stdout or burning extra turns.
-   - **Claude Code:** `.claude-plugin/plugin.json`, `hooks/hooks.json`, `.mcp.json`.
+   - **Claude Code:** `.claude-plugin/plugin.json` (manifest and `mcpServers`; no root `.mcp.json`, which Claude Code would also read as project config in this repo), `hooks/hooks.json`.
    - **Codex:** `adapters/codex/hooks.json` merged into `~/.codex/hooks.json` when `~/.codex/` exists, backing up an existing `hooks.json` with a timestamp first.
    - **OpenCode:** `adapters/opencode/openadhd.js` dual V2 (`setup`) + V1 (`server`) plugin with `recordToolResult` failure-loop capture.
-   - **Pi / Oh My Pi:** `adapters/pi/openadhd.ts` extension (`tool_call` + `before_agent_start`).
+   - **Pi / Oh My Pi:** `adapters/pi/openadhd.ts` extension (`tool_call` blocks, `tool_result` soft warnings, `before_agent_start` compass).
 
 ## Harness Feature Matrix
 
 | Harness | Discovery | Skills | Local MCP | Hooks / Guards | Adaptive Patterns |
 |---|---|---|---|---|---|
 | **Antigravity (`agy`)** | `~/.gemini/config/plugins/openadhd/` | 7 (`skills/`) | `mcp_config.json` (3 tools) | `hooks.json` (`--format agy`) | Compass + `PreInvocation` nudge queue |
-| **Claude Code** | `.claude-plugin/plugin.json` | 7 (`skills/`) | `.mcp.json` (3 tools) | `hooks/hooks.json` | Compass + `PostToolUse` failure loop |
+| **Claude Code** | `.claude-plugin/plugin.json` | 7 (`skills/`) | `plugin.json` `mcpServers` (3 tools) | `hooks/hooks.json` | Compass + `PostToolUseFailure` failure loop |
 | **Codex** | `~/.agents/skills/` + `~/.codex/hooks.json` | 7 | `open-adhd-mcp` bin | `adapters/codex/hooks.json` | Compass + `PostToolUse` failure loop |
 | **OpenCode** | `~/.agents/skills/` + `~/.config/opencode/plugins/` | 7 | `open-adhd-mcp` bin | `adapters/opencode/openadhd.js` | Compass + `execute.after` failure loop |
 | **Pi / Oh My Pi** | `~/.agents/skills/` + `~/.pi\|.omp/agent/extensions/` | 7 | `open-adhd-mcp` bin | `adapters/pi/openadhd.ts` | Compass |

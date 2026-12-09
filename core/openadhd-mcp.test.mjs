@@ -18,9 +18,9 @@ function repo() {
   return d;
 }
 
-function sendRpc(cwd, messages) {
+function sendRpc(cwd, messages, [command, ...args] = [process.execPath, MCP_BIN]) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [MCP_BIN], { cwd, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(command, args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
     let out = "";
     let err = "";
     child.stdout.on("data", (c) => { out += c.toString("utf8"); });
@@ -152,4 +152,19 @@ test("MCP stdio survives hostile codemode dynamic import and invalid JSON-RPC re
   assert.equal(res[0].error.code, -32600);
   assert.equal(res[1].result.isError, true);
   assert.deepEqual(res[2].result, {}, "server must stay alive after blocked dynamic import");
+});
+
+test("Claude Code plugin: MCP server is declared only in plugin.json and starts from the plugin root", async (t) => {
+  const pluginRoot = path.resolve(path.dirname(MCP_BIN), "..");
+  // A root .mcp.json is also read as this repo's project MCP config, where ${CLAUDE_PLUGIN_ROOT} is not expanded.
+  assert.ok(!fs.existsSync(path.join(pluginRoot, ".mcp.json")), "no root .mcp.json");
+  const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, ".claude-plugin", "plugin.json"), "utf8"));
+  const server = manifest.mcpServers?.["open-adhd"];
+  assert.ok(server, "plugin.json declares mcpServers.open-adhd");
+  const argv = [server.command, ...server.args].map((a) => a.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot));
+  const d = repo();
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const [init] = await sendRpc(d, [{ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } } }], argv);
+  assert.equal(init.id, 1);
+  assert.ok(init.result?.serverInfo?.name, "initialize answered by the manifest's server");
 });

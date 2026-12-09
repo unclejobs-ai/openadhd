@@ -5,7 +5,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import * as k from "./openadhd.mjs";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // Ensure deterministic Korean assertions for baseline tests regardless of CI runner LANG.
 process.env.OPENADHD_LANG = "ko";
@@ -336,4 +339,69 @@ test("statusSnapshot and matchPaths work cleanly for Code Mode", () => {
   const mp = k.matchPaths(["core/a.mjs", "skills/trace/SKILL.md"], ["core/**"]);
   assert.deepEqual(mp.inside, ["core/a.mjs"]);
   assert.deepEqual(mp.outside, ["skills/trace/SKILL.md"]);
+});
+
+test("Claude Code: failed commands arrive on PostToolUseFailure and trip the failure loop", (t) => {
+  const d = repo();
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  // Run the command exactly as hooks/hooks.json registers it, with the documented PostToolUseFailure payload.
+  const hooks = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "hooks", "hooks.json"), "utf8")).hooks;
+  const entry = hooks.PostToolUseFailure?.find((e) => new RegExp(`^(${e.matcher})$`).test("Bash"));
+  assert.ok(entry, "PostToolUseFailure is registered for Bash");
+  const run = (payload) => execFileSync("sh", ["-c", entry.hooks[0].command], {
+    input: JSON.stringify(payload), encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_ROOT: REPO_ROOT },
+  });
+  const fail = (extra = {}) => run({
+    hook_event_name: "PostToolUseFailure", cwd: d, tool_name: "Bash", tool_use_id: "toolu_1",
+    tool_input: { command: "npm test", description: "Run test suite" },
+    error: "Exit code 1\nError: Cannot find module 'express'", is_interrupt: false, duration_ms: 4187, ...extra,
+  });
+  assert.equal(fail(), "");
+  assert.equal(fail({ is_interrupt: true }), "", "a user abort is not reported");
+  assert.equal(fail(), "");
+  const out = JSON.parse(fail());
+  assert.equal(out.hookSpecificOutput.hookEventName, "PostToolUseFailure");
+  assert.match(out.hookSpecificOutput.additionalContext, /반복 실패/);
+  assert.match(out.hookSpecificOutput.additionalContext, /3번/, "the abort did not count");
+  // A success through PostToolUse resets the streak.
+  k.hookResponse("PostToolUse", { cwd: d, tool_name: "Bash", tool_input: { command: "npm test" }, tool_response: { stdout: "ok" } });
+  assert.equal(fail(), "");
+});
+
+test("pi adapter: soft warnings reach the model on tool_result, and are stamped only when delivered", { skip: !process.features?.typescript && "needs Node type stripping" }, async (t) => {
+  const d = repo();
+  const prevCwd = process.cwd();
+  t.after(() => { process.chdir(prevCwd); fs.rmSync(d, { recursive: true, force: true }); });
+  k.betAdd(d, "checkout", ["src/checkout/**"]);
+  const { default: openadhd } = await import(path.join(REPO_ROOT, "adapters", "pi", "openadhd.ts"));
+  const handlers = {};
+  openadhd({ on: (name, fn) => { handlers[name] = fn; } });
+  process.chdir(d);
+  const write = { toolName: "write", input: { path: path.join(d, "src/outside/a.ts"), content: "x" } };
+  const warned = () => { try { return Object.keys(JSON.parse(fs.readFileSync(path.join(d, ".openadhd", "runtime", "warned.json"), "utf8"))); } catch { return []; } };
+
+  // tool_call only blocks; it must not spend the dedupe stamp on a warning it cannot deliver.
+  assert.equal(handlers.tool_call(write), undefined);
+  assert.deepEqual(warned().filter((key) => key.startsWith("scope:")), []);
+  // A failed call gets no warning and no stamp.
+  assert.equal(handlers.tool_result({ ...write, content: [{ type: "text", text: "EACCES" }], isError: true }), undefined);
+  assert.deepEqual(warned().filter((key) => key.startsWith("scope:")), []);
+  // The finished call's result carries the warning, appended after the tool's own output.
+  const structured = { ok: true };
+  const r = handlers.tool_result({ ...write, content: [{ type: "text", text: "Wrote a.ts" }], structuredContent: structured, isError: false });
+  assert.equal(r.content[0].text, "Wrote a.ts");
+  assert.equal(r.content.length, 2);
+  assert.equal(r.content[1].type, "text");
+  assert.match(r.content[1].text, /범위/);
+  assert.equal(r.structuredContent, structured);
+  assert.deepEqual(warned().filter((key) => key.startsWith("scope:")), ["scope:src/outside/a.ts"]);
+  // Delivered once; the same warning stays quiet for the dedupe window.
+  assert.equal(handlers.tool_result({ ...write, content: [{ type: "text", text: "Wrote a.ts" }], isError: false }), undefined);
+  // Install warnings reach the model too (they used to be computed in tool_call and dropped).
+  // (Not a heavy command here: the suite itself runs under `heavy run`, which would turn that into a block.)
+  const install = { toolName: "bash", input: { command: "brew install --cask fancy-terminal" } };
+  assert.equal(handlers.tool_call(install), undefined);
+  assert.match(handlers.tool_result({ ...install, content: [{ type: "text", text: "installed" }], isError: false })?.content?.[1]?.text || "", /triage/);
+  // Blocks still happen in tool_call.
+  assert.equal(handlers.tool_call({ toolName: "bash", input: { command: "git push --force" } })?.block, true);
 });
