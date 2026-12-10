@@ -33,11 +33,13 @@ const sessionOf = (ctx?: HandlerContext): string => {
 // where it stays until the person acts: the next prompt clears it (clearLine) before its own line, if any, is shown.
 // Hosts with no widget fall back to a notify. Returns true when the line was handed to the UI.
 const WIDGET = "open-adhd";
+// Terminal columns of a text: Korean, Chinese and Japanese characters take two.
+const cols = (text: string): number => Array.from(text).reduce((n, c) => n + ((c.codePointAt(0) ?? 0) >= 0x1100 && /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/.test(c) ? 2 : 1), 0);
 const wrap = (text: string, width: number): string[] => {
   const lines: string[] = [];
   let line = "";
   for (const word of text.split(" ")) {
-    if (line && line.length + 1 + word.length > width) { lines.push(line); line = word; } else line = line ? line + " " + word : word;
+    if (line && cols(line) + 1 + cols(word) > width) { lines.push(line); line = word; } else line = line ? line + " " + word : word;
   }
   return line ? [...lines, line] : lines;
 };
