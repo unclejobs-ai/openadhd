@@ -42,6 +42,20 @@ export function oneLine(text) {
   const chars = Array.from(line);
   return chars.length > TEXT_MAX ? chars.slice(0, TEXT_MAX - 1).join("").trimEnd() + "…" : line;
 }
+const GLANCE_MAX = 48;
+/**
+ * A thread as a person reads it at a glance (the close-ask line): the first sentence or clause of the one line, and at
+ * most 48 characters, cut at a word boundary (at the character for text with no spaces) with an ellipsis.
+ */
+export function glanceLine(text) {
+  const full = oneLine(text);
+  const first = full.split(/(?<=[.!?。])\s+|\s[—–-]\s/)[0];
+  const chars = Array.from(first.replace(/[.。]+$/, ""));
+  if (chars.length <= GLANCE_MAX) return chars.join("") + (first.length < full.length ? "…" : "");
+  const cut = chars.slice(0, GLANCE_MAX - 1).join("");
+  const space = cut.lastIndexOf(" ");
+  return (space > GLANCE_MAX / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:]+$/, "") + "…";
+}
 /**
  * The thread a prompt names: the first line the person typed (pasted blocks, code and quotes skipped), ≤100 chars.
  * "" when the prompt is not a request to hold — harness text, our own output, a brief or report (isTypedRequest, the
@@ -206,7 +220,7 @@ export function askClose(target, { attended = false } = {}) {
     appendJsonl(threadsFile(), { op: "ask", id: th.id, repo: repoOf(s), ev, at: ts() });
     logEvent(s, { rule: "close-ask", id: ev, thread: th.id });
     updateSession(s, (ses) => { ses.closeAsked = th.id; });
-    return t("closeAskUser", { text: oneLine(th.text) });
+    return t("closeAskUser", { text: glanceLine(th.text) });
   } catch {
     return "";
   }

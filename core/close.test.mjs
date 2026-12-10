@@ -251,3 +251,20 @@ test("pi: agent_settled gives the same close-ask once to the person, only with a
   assert.deepEqual(askOutcomes(d), ["kept", "unanswered"]);
   assert.equal(asks(d).length, 2);
 });
+
+test("the close-ask quotes the thread as a short clause: first sentence, at most 48 characters, cut at a word with an ellipsis", () => {
+  const cases = [
+    ["Add a multiply(a, b) function to calc.py. Then spawn one general-purpose sub-agent with exactly this brief and nothing else", "Add a multiply(a, b) function to calc.py…"],
+    ["Fix the login redirect loop on Safari", "Fix the login redirect loop on Safari"],
+    ["Fix the login redirect loop on Safari.", "Fix the login redirect loop on Safari"],
+    ["Make the settings page load faster by moving the avatar upload behind a lazy boundary and caching it", "Make the settings page load faster by moving…"],
+    ["Refactor the billing module — it has three copies of the tax code", "Refactor the billing module…"],
+    ["결제 모듈의 세금 계산을 하나로 합치고 테스트를 붙이자", "결제 모듈의 세금 계산을 하나로 합치고 테스트를 붙이자"],
+    ["결제모듈의세금계산을".repeat(6), "결제모듈의세금계산을".repeat(4) + "결제모듈의세금" + "…"],
+  ];
+  for (const [text, want] of cases) {
+    const got = k.glanceLine(text);
+    assert.equal(got, want, text);
+    assert.ok(Array.from(got).length <= 48);
+  }
+});
