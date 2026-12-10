@@ -46,11 +46,7 @@ function need(root) {
   return root;
 }
 // The replacement each folded command points to (printed with removedFolded).
-const FOLDED = {
-  verdict: 'close the thread with `open-adhd done "<artifact>"`, `open-adhd not "<why>"` or `open-adhd drop "<why>"`.',
-  decide: 'put the reason in the line that closes the thread (`open-adhd done|not|drop "<why>"`), or in `open-adhd drop "<idea>" --why "<reason>"`.',
-  demo: 'what you showed is the artifact of `open-adhd done "<artifact>"`.',
-};
+const FOLDED = { verdict: "foldedVerdict", decide: "foldedDecide", demo: "foldedDemo" };
 const str = (v) => (typeof v === "string" ? v : "");
 // The host session a shell command runs in: Claude Code's Bash tool sets CLAUDE_CODE_SESSION_ID; pi's bash tool sets
 // PI_SESSION_ID (pi docs/environment-variables.md). "" in a plain terminal.
@@ -135,7 +131,7 @@ export function main(argv = process.argv.slice(2)) {
       case "decide":
       case "verdict":
       case "demo":
-        throw new Error(t("removedFolded", { what: cmd, use: FOLDED[cmd] }));
+        throw new Error(t("removedFolded", { what: cmd, use: t(FOLDED[cmd]) }));
       case "lesson": {
         const root = need(findRoot(cwd));
         const rule = str(flag(args, "rule"));
@@ -195,7 +191,7 @@ export function main(argv = process.argv.slice(2)) {
         if (id === true) throw new Error("open-adhd keep [--thread <id>]");
         const th = targetThread(scope, str(id));
         if (!th) throw new Error(t("nowMissing"));
-        if (!keepThread(scope, th)) throw new Error("open-adhd is switched off");
+        if (!keepThread(scope, th)) throw new Error(t("switchedOff"));
         if (asJson) console.log(JSON.stringify({ kept: th.text, thread: th.id }, null, 2));
         else console.log(t("threadKept", { text: oneLine(th.text) }));
         return 0;

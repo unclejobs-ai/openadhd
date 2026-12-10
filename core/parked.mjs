@@ -125,7 +125,7 @@ export function parkIdea(target, text, { why = "", source = "cli" } = {}) {
   const s = asScope(target);
   const line = oneLine(text);
   if (!line) throw new Error(t("parkUsage"));
-  if (isOff(s.root)) throw new Error("open-adhd is switched off");
+  if (isOff(s.root)) throw new Error(t("switchedOff"));
   const it = { id: newId(), text: line, why: oneLine(why), source, ev: newId(), at: ts(), closed: "" };
   appendJsonl(parkedFile(), { op: "park", id: it.id, repo: repoOf(s), session: s.session || "", text: it.text, ...(it.why ? { why: it.why } : {}), source, ev: it.ev, at: it.at });
   logEvent(s, { rule: "park", id: it.ev, parked: it.id, source });
@@ -151,7 +151,7 @@ export function dropIdea(target, key, why, { source = "cli" } = {}) {
   const s = asScope(target);
   const reason = oneLine(why);
   if (!oneLine(key) || !reason) throw new Error(t("dropUsage"));
-  if (isOff(s.root)) throw new Error("open-adhd is switched off");
+  if (isOff(s.root)) throw new Error(t("switchedOff"));
   const parked = findParked(s, key);
   const it = { id: newId(), text: parked ? parked.text : oneLine(key), why: reason, source, at: ts() };
   appendJsonl(droppedFile(), { op: "drop", id: it.id, repo: repoOf(s), session: s.session || "", text: it.text, why: it.why, source, at: it.at });

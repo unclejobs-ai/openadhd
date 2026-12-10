@@ -77,7 +77,10 @@ export function weekReport(target, { days = 7, now = Date.now(), from = now - da
   };
 }
 
-const list = (obj, order) => order.filter((k) => obj[k]).map((k) => `${obj[k]} ${k}`).join(" · ");
+const HOW = ["done", "not", "drop", "replaced", "resumed", "dropped"];
+// The word for how a thread or parked idea was closed, in the session language (i18n weekHow: the six words, then "none closed").
+const how = (k) => t("weekHow").split("|")[HOW.indexOf(k)] || k;
+const list = (obj, order) => order.filter((k) => obj[k]).map((k) => `${obj[k]} ${how(k)}`).join(" · ");
 
 /** The lines `open-adhd week` prints. */
 export function weekLines(r) {
@@ -85,7 +88,7 @@ export function weekLines(r) {
   const th = r.threads;
   out.push(t("weekThreads", { closed: th.closedTotal, how: list(th.closed, ["done", "not", "drop", "replaced"]) || "-", open: th.open }));
   const p = r.parked;
-  out.push(t("weekParked", { added: p.added, closed: list(p.closed, ["resumed", "dropped"]) || "none closed", open: p.open, old: p.old, days: PARKED_OLD_DAYS }));
+  out.push(t("weekParked", { added: p.added, closed: list(p.closed, ["resumed", "dropped"]) || t("weekHow").split("|")[6], open: p.open, old: p.old, days: PARKED_OLD_DAYS }));
   out.push(t("weekDropped", { n: r.dropped }));
   const names = Object.keys(r.notes).sort();
   if (!names.length) out.push(t("weekNoNotes"));
