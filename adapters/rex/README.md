@@ -1,8 +1,8 @@
 # adapters/rex · open-adhd resume picker (Rex palette)
 
-`openadhd.lua` defines the Rex action `openadhd_resume`: a `rex.ui.pick` (Continue /
-Done / Drop) in your connected Rex app; Done and Drop run `open-adhd done|drop --thread <id>`.
-Esc = Later, nothing recorded.
+`openadhd.lua` defines the Rex action `openadhd_resume`: a pure `rex.ui.pick`
+(이어서 / 끝났어요 / 버리기; labels come from `--args`, Korean defaults) that returns
+the choice as JSON. It never writes — the caller (pi) records done/drop itself.
 
 ## Add it to your Rex config
 
@@ -23,7 +23,7 @@ rex do openadhd_resume --args '{"thread":"demo","title":"한 줄 제목","age":"
 ```
 
 The palette appears in your Rex app(s); the command waits and prints the choice as
-JSON. Caller contract: `…/openadhd-resume-picker-1211/CONTRACT.md`.
+JSON. Caller contract: `…/openadhd-resume-picker-1211/CONTRACT-V2.md`.
 
 ## Limits
 

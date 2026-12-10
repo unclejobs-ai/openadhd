@@ -1,17 +1,19 @@
 -- openadhd.lua · Rex palette picker for the open-adhd "resume thread" question.
 --
 -- Define the `openadhd_resume` action: show `rex.ui.pick` in the connected Rex
--- app(s) and, on the person's choice, run `open-adhd done|drop --thread <id>`.
+-- app(s) and return the person's choice as data. The action NEVER writes: the
+-- caller (pi) records done/drop itself (CONTRACT-V2, pure picker).
 --
 -- Install (config): copy or symlink this file to ~/.config/rex/openadhd.lua and
 -- add `require("openadhd")` to ~/.config/rex/init.lua, then `rex config reload`.
--- Run without installing: rex do <path>/openadhd.lua -a openadhd_resume ...
--- See README.md in this directory and CONTRACT.md for the shell contract.
+-- See README.md in this directory and CONTRACT-V2.md for the shell contract.
 
 local MAX_TITLE_COLS = 60
+local PICK_TIMEOUT = 55  -- seconds; must stay below the caller's 60 s wait
 
--- Display width of one UTF-8 codepoint: CJK/Hangul ranges count as 2 columns.
+-- Display width of one UTF-8 codepoint: CJK/Hangul and astral glyphs count as 2.
 local function cp_width(cp)
+  if cp >= 126976 then return 2 end  -- ≥ 0x1F000: emoji and astral symbols
   if cp >= 4352 and (
       cp <= 4447 or                             -- Hangul Jamo
       (cp >= 11904 and cp <= 42191) or          -- CJK radicals … Yi
@@ -25,10 +27,13 @@ local function cp_width(cp)
   return 1
 end
 
--- Truncate s to max_cols display columns, adding "…" when cut. One line.
-local function truncate(s, max_cols)
+-- One line, at most max_cols display columns: control characters become
+-- spaces, and "…" is added only when text actually follows the cut (pi's
+-- clipLine shape). A title that fits exactly is left whole.
+local function clip(s, max_cols)
   if s == nil then return nil end
   local out, w, i = {}, 0, 1
+  local last_w = 0
   while i <= #s do
     local b = s:byte(i)
     local len, cp
@@ -42,17 +47,33 @@ local function truncate(s, max_cols)
       cp = ((((b % 16) * 64 + (s:byte(i + 1) % 128)) * 64) + (s:byte(i + 2) % 128)) * 64 +
            (s:byte(i + 3) % 128)
     end
-    if i + len - 1 > #s then len = #s - i + 1; cp = 65533 end
+    if i + len - 1 > #s then len = #s - i + 1; cp = 65533 end  -- truncated byte seq
     local cw = cp_width(cp)
-    if w + cw > max_cols - 1 then  -- leave room for the ellipsis
+    if cp < 32 or cp == 127 then cw = 1 end            -- flatten control chars
+    if w + cw > max_cols then
+      if w > max_cols - 1 then  -- make room for the ellipsis, whole glyphs kept
+        table.remove(out)
+        w = w - last_w
+      end
       return table.concat(out) .. "…"
     end
-    out[#out + 1] = s:sub(i, i + len - 1)
+    local piece = s:sub(i, i + len - 1)
+    if piece:byte(1) < 32 or piece:byte(1) == 127 then piece = " " end
+    out[#out + 1] = piece
     w = w + cw
+    last_w = cw
     i = i + len
   end
   return table.concat(out)
 end
+
+local DEFAULT_LABELS = {
+  question = "이어질까요?",
+  continue = "이어서",
+  done = "끝났어요",
+  drop = "버리기",
+  later = "나중에",
+}
 
 local function run(ctx, args)
   local thread = args.thread
@@ -60,47 +81,44 @@ local function run(ctx, args)
     return { choice = "error", reason = "missing thread id" }
   end
 
-  local title = truncate(args.title or thread, MAX_TITLE_COLS)
-  local detail = args.open and (tostring(args.open) .. " open") or nil
-  local hint
-  if args.age and args.project then
-    hint = args.age .. " · " .. args.project
-  else
-    hint = args.age or args.project
+  local labels = args.labels or {}
+  local function label(key)
+    local v = labels[key]
+    if type(v) == "string" and v ~= "" then return v end
+    return DEFAULT_LABELS[key]
   end
 
+  local parts = {}
+  if type(args.age) == "string" and args.age ~= "" then parts[#parts + 1] = args.age end
+  if type(args.project) == "string" and args.project ~= "" then parts[#parts + 1] = args.project end
+  parts[#parts + 1] = "Esc " .. label("later")
+  local hint = table.concat(parts, " · ")
+
+  local detail = args.open and (tostring(args.open) .. " open") or nil
+
   local choice, why, detail_err = rex.ui.pick{
-    title = title,
+    title = clip(args.title or thread, MAX_TITLE_COLS),
     placeholder = hint,
+    timeout = PICK_TIMEOUT,
     items = {
-      { id = "continue", title = "Continue (이어서)", subtitle = "keep it in view now",
+      { id = "continue", title = label("continue"), subtitle = "keep it in view now",
         detail = detail },
-      { id = "done", title = "Done (끝났어요)", subtitle = "close it as finished",
+      { id = "done", title = label("done"), subtitle = "close it as finished",
         detail = detail },
-      { id = "drop", title = "Drop (버리기)", subtitle = "forget this thread",
+      { id = "drop", title = label("drop"), subtitle = "forget this thread",
         detail = detail },
     },
   }
 
   if choice == nil then
     if why == "cancelled" then
-      -- Esc / closed without answering = Later: record nothing.
-      return { choice = "later", cancelled = true, thread = thread }
+      -- Esc / closed without answering = Later: the caller records nothing.
+      return { choice = "later", thread = thread }
     end
-    return { choice = "error", reason = why, detail = detail_err, thread = thread }
+    return { choice = "error", reason = why, detail = detail_err }
   end
 
-  if choice == "continue" then
-    return { choice = "continue", thread = thread }
-  end
-
-  local argv = { "open-adhd", choice, "--thread", thread }
-  local r, err = rex.exec(argv)
-  if r == nil then
-    return { choice = choice, thread = thread, error = err }
-  end
-  return { choice = choice, thread = thread, ok = r.ok, code = r.code,
-           output = r.output }
+  return { choice = choice, thread = thread }
 end
 
 rex.action{
@@ -114,6 +132,7 @@ rex.action{
     age = "string?",
     project = "string?",
     open = "integer?",
+    labels = "object?",
   },
   run = run,
 }
