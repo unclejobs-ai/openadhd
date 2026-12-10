@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync, spawnSync } from "node:child_process";
+import childProcess, { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as k from "./openadhd.mjs";
 
@@ -327,7 +327,8 @@ test("pi: the Korean resume picker fits a 200-character title on one terminal ro
   const calls = [];
   ctx.ui.select = async (...args) => { calls.push(args); };
   assert.equal(pi.h.session_start({ reason: "startup" }, ctx), undefined, "startup does not wait on the picker");
-  const [[header, options]] = calls;
+  const [[header, options, opts]] = calls;
+  assert.equal(opts.timeout, 120_000);
   const [question, gap, title, detail, , esc] = header.split("\n");
   assert.match(question, /^이어서 할까요\? +2개 열림$/);
   const cells = (line) => [...line].reduce((n, char) => n + (/\p{Script=Hangul}/u.test(char) ? 2 : 1), 0);
@@ -353,16 +354,17 @@ for (const [label, action] of [["Continue", null], ["Done", "done"], ["Drop", "d
       calls++;
       choose = () => resolve(options.find((option) => option.startsWith(`${label}  ·  `)));
     });
-    const before = eventRows(d);
+    const before = eventRows(d).length;
     assert.equal(pi.h.session_start({ reason: "startup" }, ctx), undefined);
     assert.equal(calls, 1);
+    assert.deepEqual(eventRows(d).slice(before).map((e) => e.rule), ["thread-shown"], "shown is recorded at opening");
     choose();
     await new Promise(setImmediate);
     pi.h.session_start({ reason: "startup" }, ctx);
     assert.equal(calls, 1, "not asked again in this session");
     assert.deepEqual(threadRows(d).filter((r) => r.op === "close").map((r) => [r.id, r.how]), action ? [[target.id, action]] : []);
     assert.ok(k.targetThread({ cwd: d }, other.id), "the other open thread is untouched");
-    if (!label) assert.deepEqual(eventRows(d), before, "Escape records nothing");
+    assert.deepEqual(eventRows(d).slice(before).map((e) => e.rule), action ? ["thread-shown", "outcome"] : ["thread-shown"], "dismissal records only that the picker was shown");
     assert.equal(pi.screen.widget, undefined);
     assert.deepEqual(pi.shown, action ? ["✓ closed · Previous thread"] : []);
   });
@@ -387,47 +389,62 @@ test("pi: headless, RPC and unavailable selectors keep the original startup path
   assert.equal(calls, 1, "only the terminal attempted a picker");
 });
 
-test("pi: Rex success does not reopen the picker or replay the close; invalid results fall back", TS, async (t) => {
+test("pi: Rex v2 answers use Pi's close path; failures fall back only before a prompt", TS, async (t) => {
   const d = plainRepo();
-  // Stub the installed action's CLI, not the adapter. Its answer arrives over stdout.
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-rex-bin-"));
-  const requestFile = path.join(bin, "request.json");
-  fs.writeFileSync(path.join(bin, "rex"), `#!/bin/sh\nprintf '%s' "$6" > "$REX_REQUEST_FILE"\nprintf '%s' "$REX_REPLY"\n`, { mode: 0o700 });
-  const pathBefore = process.env.PATH;
-  Object.assign(process.env, { PATH: `${bin}:${pathBefore}`, REX_BLOCK: "pane-test", REX_REQUEST_FILE: requestFile });
-  t.after(() => {
-    process.env.PATH = pathBefore;
-    delete process.env.REX_BLOCK;
-    delete process.env.REX_REQUEST_FILE;
-    delete process.env.REX_REPLY;
-  });
+  const oldLang = process.env.OPENADHD_LANG;
+  Object.assign(process.env, { REX_BLOCK: "pane-test", OPENADHD_LANG: "ko" });
+  t.after(() => { delete process.env.REX_BLOCK; process.env.OPENADHD_LANG = oldLang; });
   const pi = await piProcess(t, d, { widgets: true });
   const title = 'Previous "thread" with $ punctuation';
-  const th = k.setNow({ cwd: d, session: "old" }, title);
   const cases = [
-    { choice: "done", ok: true, code: 0, output: "closed" },
-    { choice: "done", ok: false, code: 1, output: "failed" },
-    { choice: "error", reason: "no_client" },
-    { choice: "continue", thread: "wrong-id" },
-    "not JSON",
+    { reply: { choice: "done" }, close: "done" },
+    { reply: { choice: "drop" }, close: "drop" },
+    { reply: { choice: "later" } },
+    { reply: { choice: "continue" } },
+    { reply: { choice: "error", reason: "no_client" }, fallback: true },
+    { reply: { choice: "continue", thread: "wrong-id" }, fallback: true },
+    { reply: "not JSON", fallback: true },
+    { error: Object.assign(new Error("spawn rex ENOENT"), { code: "ENOENT" }), fallback: true },
+    { error: Object.assign(new Error("Rex timed out"), { killed: true }), fallback: true },
+    { reply: { choice: "error", reason: "busy" }, prompted: true },
+    { shutdown: true },
   ];
-  for (const [i, response] of cases.entries()) {
-    const expectedFallback = i > 0;
-    process.env.REX_REPLY = typeof response === "string" ? response : JSON.stringify({ thread: th.id, ...response });
-    const ctx = pi.ctxOf(`rex-${i}`);
-    let fallback = false;
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("Rex picker did not finish")), 2000);
-      const finish = () => { clearTimeout(timer); resolve(); };
-      ctx.ui.select = async () => { fallback = true; finish(); };
-      ctx.ui.notify = (text) => { pi.shown.push(text); finish(); };
-      assert.equal(pi.h.session_start({ reason: "startup" }, ctx), undefined);
+  let invocation;
+  t.mock.method(childProcess, "execFile", (file, argv, options, callback) => {
+    invocation = { file, argv, options, callback };
+    options.signal.addEventListener("abort", () => callback(new Error("Rex aborted")), { once: true });
+  });
+  for (const [i, { reply, close, fallback = false, error, prompted, shutdown }] of cases.entries()) {
+    const th = k.setNow({ cwd: d, session: `old-${i}` }, title);
+    const session = `rex-${i}`;
+    const ctx = pi.ctxOf(session);
+    const select = t.mock.fn(async () => undefined);
+    ctx.ui.select = select;
+    const toastCount = pi.shown.length;
+    const before = eventRows(d).length;
+    invocation = undefined;
+    assert.equal(pi.h.session_start({ reason: "startup" }, ctx), undefined);
+    assert.equal(invocation.file, "rex");
+    const { argv, options, callback } = invocation;
+    assert.deepEqual(argv.slice(0, -1), ["do", "openadhd_resume", "-b", "pane-test", "--autostart=false", "--timeout", "60s", "--json", "--args"]);
+    assert.equal(options.timeout, 60_000);
+    assert.deepEqual(JSON.parse(argv[argv.indexOf("--args") + 1]), {
+      thread: th.id, title, age: "오늘", project: path.basename(d), open: 1 + Math.max(0, i - 2),
+      labels: { question: "이어서 할까요?", continue: "이어서", done: "끝났어요", drop: "버리기", later: "나중에" },
     });
-    assert.equal(fallback, expectedFallback);
-    assert.deepEqual(JSON.parse(fs.readFileSync(requestFile, "utf8")), { thread: th.id, title, age: "today", project: path.basename(d), open: 1 });
+    if (prompted) pi.prompt(session, "ok");
+    if (shutdown) {
+      pi.end(session);
+      assert.equal(options.signal.aborted, true, "ending the session aborts the waiting child");
+    } else {
+      callback(error ?? null, typeof reply === "string" ? reply : JSON.stringify({ thread: th.id, ...reply }));
+    }
+    await new Promise(setImmediate);
+    assert.equal(select.mock.callCount(), Number(fallback), `Rex case ${i}: Pi fallback`);
+    assert.deepEqual(threadRows(d).filter((r) => r.id === th.id && r.op === "close").map((r) => r.how), close ? [close] : []);
+    assert.equal(eventRows(d).slice(before).filter((e) => e.rule === "thread-shown").length, prompted || shutdown ? 0 : 1);
+    if (!prompted) assert.deepEqual(pi.shown.slice(toastCount), close ? [`✓ 닫았어요 · ${title}`] : []);
   }
-  assert.deepEqual(pi.shown, [`✓ closed · ${title}`]);
-  assert.equal(threadRows(d).filter((r) => r.op === "close").length, 0, "Pi does not repeat Rex's close");
 });
 
 test("pi: the park offer stays readable until the next turn starts", TS, async (t) => {
