@@ -171,6 +171,10 @@ test("stages and gates are gone: init writes none, the old commands fail with on
     assert.match(r.stderr.trim(), /^open-adhd (stage|gate|set stage|set freeze) was removed: stages and gates are gone\. .*\/open-adhd:ship.*`open-adhd check`\.$/, args.join(" "));
     assert.equal(r.stderr.trim().split("\n").length, 1, "one line");
   }
+  // The pointer is shown in a folder with no open-adhd state too.
+  const bare = spawnSync(process.execPath, [path.join(import.meta.dirname, "openadhd.mjs"), "set", "stage", "ship"], { cwd: os.tmpdir(), env: { ...process.env, OPENADHD_LANG: "ko" }, encoding: "utf8" });
+  assert.equal(bare.status, 1);
+  assert.match(bare.stderr.trim(), /^open-adhd set stage was removed: /);
   assert.deepEqual(JSON.parse(run("status", "--json").stdout).gate, undefined);
   assert.equal(JSON.parse(run("status", "--json").stdout).stage, undefined);
 });
