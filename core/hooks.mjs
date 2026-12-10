@@ -3,8 +3,8 @@ import fs from "node:fs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { t } from "./i18n.mjs";
-import { kpath, isOff, updateSession, queueNudge, drainNudges, scopeOf, fire, settle } from "./state.mjs";
-import { threadOnPrompt, lastThread, threadShown, endSessionThreads, askClose, closeAskNote, daysAgo, oneLine } from "./thread.mjs";
+import { kpath, isOff, isProject, updateSession, queueNudge, drainNudges, scopeOf, fire, settle } from "./state.mjs";
+import { threadOnPrompt, lastThread, threadShown, endSessionThreads, askClose, closeAskNote, daysAgo, oneLine, glanceLine } from "./thread.mjs";
 import { compass, compassHash } from "./compass.mjs";
 import { looksLikePull, isTypedRequest, ownText } from "./commands.mjs";
 import { recallDropped } from "./parked.mjs";
@@ -42,14 +42,16 @@ export const sessionOf = (payload = {}) => [payload.session_id, payload.agent_id
  * its thread (never a sub-agent's), and a pull note is given only when the session already has a thread (never on the
  * prompt that set it). At session start (not on resume or compaction): the last undecided thread of this repo, once,
  * with its age. Once a week per repo, a typed prompt of an attended session also gets the Monday line (user only).
+ * A headless run (pi -p, claude -p: no person) captures no thread. Outside a project (isProject) nothing is captured
+ * and no last thread is shown.
  * Returns { notes: lines for the model, user: a line for the person, captured, shown }. The session-start line counts as
  * shown (a "thread-shown" row) when this returns, unless `logShown` is false: then the host logs it once it has
  * delivered the line, and `shown` is the thread that line names (null when there is none).
  */
-function threadNotes(scope, { prompt, text, subagent = false, source, attended = false, logShown = true }) {
+function threadNotes(scope, { prompt, text, subagent = false, source, attended = false, headless = false, logShown = true }) {
   const notes = [];
   let user = "", shown = null;
-  const { thread, captured } = prompt ? threadOnPrompt(scope, text, { subagent }) : {};
+  const { thread, captured } = prompt ? threadOnPrompt(scope, text, { subagent, attended: !headless }) : {};
   if (captured) {
     notes.push(t("threadSet", { text: oneLine(thread.text) }));
     threadShown(scope, thread, "capture");
@@ -58,12 +60,12 @@ function threadNotes(scope, { prompt, text, subagent = false, source, attended =
   // Harness text (a notification, a hand-back) does not use it up.
   const answer = prompt && !subagent && isTypedRequest(text) ? closeAskNote(scope) : "";
   if (answer) notes.push(answer);
-  if (!prompt && !subagent && (!source || source === "startup" || source === "clear")) {
+  if (!prompt && !subagent && (!source || source === "startup" || source === "clear") && isProject(scope)) {
     const { last, open } = lastThread(scope);
     if (last) {
       const n = daysAgo(last.at);
       const v = { age: n === 0 ? t("ageToday") : n === 1 ? t("ageYesterday") : t("ageDays", { n }), text: oneLine(last.text), more: open > 1 ? t("threadMore", { n: open }) : "", id: last.id };
-      user = t("threadLastUser", v);
+      user = t("threadLastUser", { ...v, text: glanceLine(last.text) });
       notes.push(t("threadLastModel", v));
       if (logShown) threadShown(scope, last, "session-start"); else shown = last;
     }
@@ -118,7 +120,7 @@ export function threadMoment(event, { cwd = process.cwd(), session = "", text = 
     if (event !== "start" && event !== "prompt") return none;
     const prompt = event === "prompt";
     if (prompt) settleOnPrompt(scope);
-    return threadNotes(scope, { prompt, text, subagent, source, attended, logShown: false });
+    return threadNotes(scope, { prompt, text, subagent, source, attended, headless: prompt && !attended, logShown: false });
   } catch {
     return none;
   }
@@ -159,7 +161,7 @@ export function hookResponse(event, payload = {}) {
     const prompt = event === "UserPromptSubmit";
     // A new prompt settles what this session left open (settleOnPrompt).
     if (prompt) settleOnPrompt(scope);
-    const { notes, user, captured } = threadNotes(scope, { prompt, text: payload.prompt, subagent: !!payload.agent_id, source: payload.source, attended: attendedClaude() });
+    const { notes, user, captured } = threadNotes(scope, { prompt, text: payload.prompt, subagent: !!payload.agent_id, source: payload.source, attended: attendedClaude(), headless: !attendedClaude() });
     const reply = (lines) => lines.length || user ? { ...(user ? { systemMessage: user } : {}), ...(lines.length ? { hookSpecificOutput: { hookEventName: event, additionalContext: lines.join("\n") } } : {}) } : null;
     if (!root) return reply(notes);
     if (compassSeen(scope, compassHash(root, { session })) && prompt) return reply(notes);

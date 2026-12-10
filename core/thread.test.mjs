@@ -241,3 +241,32 @@ test("pi: the compass is computed once per session and given unchanged on later 
   const omp = handlers.before_agent_start({ systemPrompt: ["base"] }, ctxPi);
   assert.deepEqual(omp.systemPrompt, ["base", first], "the whole-prompt fallback gives the same text too");
 });
+
+// Owner 12-11 「너무 쌩뚱맞잖아」: a fresh pi in ~ showed "reply with just: ok" (a pi -p probe) as the last work there.
+test("re-entry: no capture and no last-thread line in the home folder or a plain folder; probes and headless runs are not work", () => {
+  const home = fs.realpathSync(os.homedir());
+  const plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-plain-")));
+  for (const d of [home, plain]) {
+    const r = k.threadMoment("prompt", { cwd: d, session: "re-a-" + path.basename(d), text: "Fix the billing page", attended: true });
+    assert.equal(r.captured, false, `no capture in ${d}`);
+    assert.equal(threadRows(d).length, 0);
+    assert.equal(k.threadMoment("start", { cwd: d, session: "re-b", source: "startup" }).user, "", `no line in ${d}`);
+  }
+  const d = plainRepo();
+  for (const probe of ["reply with just: ok", "Reply with only OK.", "say ok", "respond with: pong", "ping", "test"])
+    assert.equal(k.threadFromPrompt(probe), "", probe);
+  assert.equal(k.threadFromPrompt("Say what the billing page shows when the card fails"), "Say what the billing page shows when the card fails");
+  // pi -p / claude -p: no person, no thread.
+  assert.equal(k.threadMoment("prompt", { cwd: d, session: "re-p", text: "Fix the billing page", attended: false }).captured, false);
+  say(d, "re-c", "Fix the billing page");
+  assert.equal(opened(d, "re-c").length, 1, "an attended Claude Code session still captures");
+  process.env.CLAUDE_CODE_SESSION_ATTENDED = "0";
+  try { say(d, "re-q", "Fix the checkout page"); } finally { delete process.env.CLAUDE_CODE_SESSION_ATTENDED; }
+  assert.equal(opened(d, "re-q").length, 0);
+  // In a project the line names the task at a glance, never the raw prompt.
+  const long = "Rebuild the onboarding flow so that new users see three steps — account, workspace and invite — with progress";
+  assert.equal(k.threadMoment("prompt", { cwd: d, session: "re-l", text: long, attended: true }).captured, true);
+  const line = k.threadMoment("start", { cwd: d, session: "re-n", source: "startup" }).user;
+  assert.match(line, /Rebuild the onboarding flow so that new users…/);
+  assert.ok(!line.includes("with progress"), line);
+});

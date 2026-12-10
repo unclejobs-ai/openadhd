@@ -111,6 +111,17 @@ export function repoOf(target) {
   const s = asScope(target);
   return (s.repo ??= real(s.root || gitTop(s.cwd) || s.cwd));
 }
+/**
+ * True when the scope is a project: an open-adhd root, or a git work tree other than the home folder. The home folder
+ * and plain folders (no root, no git) are not: nothing is captured there and no last thread is shown (owner 12-11:
+ * a fresh pi in ~ showed a probe prompt as "last work").
+ */
+export function isProject(target) {
+  const s = asScope(target);
+  if (s.root) return true;
+  const top = gitTop(s.cwd);
+  return !!top && real(top) !== real(os.homedir());
+}
 export function logEvent(target, ev) {
   try {
     const s = asScope(target);

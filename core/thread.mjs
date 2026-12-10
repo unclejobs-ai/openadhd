@@ -13,7 +13,7 @@
 // thread is closed, kept, or unanswered when its session ends first.
 import path from "node:path";
 import crypto from "node:crypto";
-import { homeDir, appendJsonl, readJsonl, ts, logEvent, repoOf, isOff, kpath, hash, asScope, readSession, updateSession } from "./state.mjs";
+import { homeDir, appendJsonl, readJsonl, ts, logEvent, repoOf, isOff, isProject, kpath, hash, asScope, readSession, updateSession } from "./state.mjs";
 import { isTypedRequest, ownText } from "./commands.mjs";
 import { t } from "./i18n.mjs";
 
@@ -22,6 +22,8 @@ export const CLOSE_HOW = ["done", "not", "drop"];
 const TEXT_MAX = 100;
 // A first prompt that only greets, agrees or says "go on" is not a request to hold; the next one is taken instead.
 const ACK = /^(hi|hello|hey|ok(ay)?|yes|yep|no|nope|y|n|thanks?( you)?|ty|continue|go( on)?|proceed|keep going|계속(해|하자)?|ㄱㄱ|응|네|예|ㅇㅇ|좋아|고마워|안녕)[\s.!?~]*$/i;
+// A probe or test prompt ("reply with just: ok", "say OK", "ping") checks the harness; it is not work to hold.
+const PROBE = /^(?:(?:please\s+)?(?:reply|respond|answer|say|print|output|return)\b.{0,40}?\b(?:ok|okay|pong|yes|hi|hello|done|test|\d+)\b[\s.!"'`]*$|ping|pong|test(?:ing)?|hello world)[\s.!?]*$/i;
 const newId = () => crypto.randomBytes(4).toString("hex");
 const undecided = (th) => !th.closed;
 // The close-ask outcome a close records.
@@ -64,7 +66,7 @@ export function glanceLine(text) {
 export function threadFromPrompt(prompt) {
   if (!isTypedRequest(prompt)) return "";
   const text = oneLine(ownText(prompt).split("\n").find((l) => l.trim()) || "");
-  if (!text || ACK.test(text) || text.startsWith("/")) return "";
+  if (!text || ACK.test(text) || PROBE.test(text) || text.startsWith("/")) return "";
   return text;
 }
 
@@ -244,14 +246,14 @@ export function threadShown(target, th, where) {
 
 /**
  * The first prompt of a session that is a request (threadFromPrompt) becomes its thread ("auto"), once per session:
- * a session that has any thread is not captured again. No capture for a sub-agent, with no session id, or with
- * OPENADHD_CAPTURE=0. Returns { thread: the current thread or null, captured }. Never throws.
+ * a session that has any thread is not captured again. No capture for a sub-agent, an unattended run (pi -p, claude -p),
+ * outside a project (isProject: the home folder, a plain folder), with no session id, or with OPENADHD_CAPTURE=0. Returns { thread: the current thread or null, captured }. Never throws.
  */
-export function threadOnPrompt(target, prompt, { subagent = false } = {}) {
+export function threadOnPrompt(target, prompt, { subagent = false, attended = true } = {}) {
   try {
     const s = asScope(target);
     const list = threadsOf(s);
-    if (s.session && !subagent && process.env.OPENADHD_CAPTURE !== "0" && !list.some((th) => th.session === s.session)) {
+    if (s.session && !subagent && attended && process.env.OPENADHD_CAPTURE !== "0" && isProject(s) && !list.some((th) => th.session === s.session)) {
       const text = threadFromPrompt(prompt);
       const th = text ? openThread(s, text, "auto") : null;
       if (th) return { thread: th, captured: true };
