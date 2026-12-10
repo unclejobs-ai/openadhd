@@ -10,15 +10,13 @@
 
 ## 워크플로 & 4계층 구조 (`v0.5.0`)
 ```text
-/open-adhd:aim ─▶ /open-adhd:probe ─▶ /open-adhd:stack ─▶ /open-adhd:trace ─▶ /open-adhd:deliver
-   조준            시험              설계              관통              내보내기
-
-언제든: /open-adhd:triage (NOW · NOT NOW · NEVER · 패턴 회복 · 주간 정리)
-        /open-adhd:learn  (예측 우선 능동 학습 · 내 말로 설명)
+/open-adhd:focus  (지금 하는 한 가지 · 끌림 정리 · 막힘 · 마무리)
+/open-adhd:ship   (지금 단계의 체크리스트: 조준 · 시험 · 설계 · 내보내기, 부를 때만)
+/open-adhd:learn  (예측 우선 능동 학습 · 내 말로 설명, 부를 때만)
 ```
 - **Layer 1 (상시 계약 + 적응형 나침반):** 얇은 `AGENTS.md`와 3줄 나침반(+ 감지된 행동 패턴 1줄)을 시작 시점과 상태 변경 시점에만 주입한다(KV 캐시 보존).
-- **Layer 2 (격리된 역할 에이전트):** `agents/sharpener.md`(사전 재정의·실험/취향 분리), `agents/verifier.md`(독립 읽기전용 검증 — 만든 에이전트가 스스로 채점하지 않는다), `agents/coach.md`(행동 패턴 진단·주간 정리).
-- **Layer 3 (자체 Code-Mode MCP + 7개 표준 스킬):** 무의존성 로컬 MCP(`openadhd_state`, `openadhd_act`, `openadhd_codemode`)와 `agentskills.io` 6키 표준 7개 스킬, `/run-workflow` 템플릿.
+- **Layer 2 (격리된 역할 에이전트):** `agents/verifier.md`(독립 읽기전용 검증 — 만든 에이전트가 스스로 채점하지 않는다).
+- **Layer 3 (자체 Code-Mode MCP + 3개 표준 스킬):** 무의존성 로컬 MCP(`openadhd_state`, `openadhd_act`, `openadhd_codemode`)와 `agentskills.io` 표준 3개 스킬, `/run-workflow` 템플릿.
 - **Layer 4 (6개 하네스 결정적 훅):** Antigravity, Claude Code, Codex, OpenCode, Pi / Oh My Pi에서 되돌릴 수 없는 명령, 기기 과부하, 출시 동결, 범위 이탈, 3회 연속 실패 루프를 잡는다.
 
 ## 왜 만들었나 — 반복되는 실패 패턴
@@ -43,7 +41,7 @@
 2. **지금 단계의 일만 한다:** 다섯 단계(`frame → prove → ship → learn → grow`)와 근거 기반 관문을 둔다.
 3. **범위는 예산이다:** 진행 중인 내기(bet) 기본 1개, 대기 2개, 기한 2주. 기한이 지나면 연장 대신 좁히거나 접는다.
 4. **새는 건 정상이다 — 30초 판정과 행동 패턴 적응:** 끌림은 5단계(의심 · 지우기 · 단순화 · 속도 · 자동화)로 `NOW / NOT NOW / NEVER` 판정한다. `core/patterns.mjs`가 로컬 로그에서 `pull_storm`, `scope_drift`, `unclosed_now`, `failure_loop`, `marathon_rot`, `demo_drought`, `notnow_graveyard`를 감지해 코칭 모드를 스스로 바꾼다.
-5. **만들기 전에 날카롭게, 만든 뒤엔 남이 검증:** `agents/sharpener.md`로 실험(Experiment)과 취향(Taste)을 먼저 가르고, 완료 전에는 `agents/verifier.md`가 독립된 읽기전용 문맥에서 검증한다.
+5. **만들기 전에 날카롭게, 만든 뒤엔 남이 검증:** `/open-adhd:focus`의 참고 문서로 실험(Experiment)과 취향(Taste)을 먼저 가르고, 완료 전에는 `agents/verifier.md`가 독립된 읽기전용 문맥에서 검증한다.
 6. **주장에는 근거, 모르는 건 모른다고:** 모든 관문 체크와 검증은 실제 파일·명령 출력·링크 근거를 요구한다.
 7. **결정은 영수증을 남긴다:** `open-adhd decide`로 질문·선택지·선택·이유·되돌리는 법을 `.openadhd/decisions.jsonl`에 남긴다.
 8. **미리보기 → 승인 → 적용 → 확인:** 되돌릴 수 없는 명령은 대상별 확인(`# open-adhd:confirmed <target>`) 없이는 막고, 루트·홈·프로젝트 밖 삭제는 에이전트가 확인할 수 없다.

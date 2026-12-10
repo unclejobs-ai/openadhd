@@ -63,7 +63,7 @@ export function main(argv = process.argv.slice(2)) {
         const r = init(cwd, { name: str(flag(args, "name")) });
         if (flag(args, "json")) console.log(JSON.stringify(r, null, 2));
         else console.log(r.created
-          ? (ko ? `openadhd를 시작했습니다: ${r.root}/.openadhd/\n다음: /open-adhd:aim으로 누구·고통·약속을 정하세요.` : `Initialized open-adhd: ${r.root}/.openadhd/\nNext: run /open-adhd:aim to set target user, pain, and promise.`)
+          ? (ko ? `openadhd를 시작했습니다: ${r.root}/.openadhd/\n다음: /open-adhd:ship으로 누구·고통·약속을 정하세요.` : `Initialized open-adhd: ${r.root}/.openadhd/\nNext: run /open-adhd:ship to set target user, pain, and promise.`)
           : (ko ? `이미 있습니다: ${r.root}/.openadhd/` : `Already initialized: ${r.root}/.openadhd/`));
         return 0;
       }

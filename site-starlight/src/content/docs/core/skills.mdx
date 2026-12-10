@@ -1,122 +1,54 @@
 ---
-title: The Seven Skills
-description: Five steps in order, two you can use at any time.
+title: The Three Skills
+description: One for the moments you are lost or pulled, two you start yourself.
 ---
 
-import PaperSvgDefs from '../../../components/PaperSvgDefs.astro';
-import SkillRow from '../../../components/SkillRow.astro';
 import SourceLinks from '../../../components/SourceLinks.astro';
 
-export const orderedSkills = [
-	{
-		id: 'skill-aim',
-		step: 1,
-		command: '/open-adhd:aim',
-		useWhen: 'You say “I want to build X”, or there is no north star.',
-		itDoes: 'Names the person, their pain, the promise, and what you will not build.',
-		youLeaveWith: 'A north star and non-goals.',
-		showStem: true,
-	},
-	{
-		id: 'skill-probe',
-		step: 2,
-		command: '/open-adhd:probe',
-		useWhen: 'You are about to build something big and untested.',
-		itDoes: 'Tests demand cheaply and sets a deadline and kill criteria.',
-		youLeaveWith: 'A decision: continue, narrow, pivot, or stop.',
-		showStem: true,
-	},
-	{
-		id: 'skill-stack',
-		step: 3,
-		command: '/open-adhd:stack',
-		useWhen: 'You ask “what stack” or “how should I structure this”.',
-		itDoes: 'Picks a boring, borrowed stack — existing open source and templates first.',
-		youLeaveWith: 'A one-page architecture.',
-		showStem: true,
-	},
-	{
-		id: 'skill-trace',
-		step: 4,
-		command: '/open-adhd:trace',
-		useWhen: 'You start building, or there is no visible progress.',
-		itDoes: 'Pushes one thin slice end to end, screen to storage, and has it verified independently.',
-		youLeaveWith: 'A daily NOW and a weekly demo.',
-		showStem: true,
-	},
-	{
-		id: 'skill-deliver',
-		step: 5,
-		command: '/open-adhd:deliver',
-		useWhen: 'The product is “almost done”, before a first release.',
-		itDoes: 'Finishes the last mile: signing, payments, updates, a clean-machine rehearsal. New features are frozen here.',
-		youLeaveWith: 'Something a stranger can install, pay for, and update.',
-		showStem: false,
-	},
-];
-
-export const anytimeSkills = [
-	{
-		id: 'skill-triage',
-		command: '/open-adhd:triage',
-		useWhen: 'You are pulled toward a new tool, idea, or link mid-task.',
-		itDoes: 'Walks you to a NOW / NOT NOW / NEVER verdict in 30 seconds. Also bets and the weekly sweep.',
-		youLeaveWith: 'A verdict and a decision receipt.',
-	},
-	{
-		id: 'skill-learn',
-		command: '/open-adhd:learn',
-		useWhen: 'You want to understand a concept, an article, or a piece of code.',
-		itDoes: 'Has you predict first, try it by hand, and explain it in your own words.',
-		youLeaveWith: 'One point per session.',
-	},
-];
-
-<p class="page-lead">Five steps in order, two you can use at any time. OpenAdhd caps skills at seven and grows capabilities through role agents, MCP tools, and progressive reference files.</p>
+<p class="page-lead">One skill for the moments you are lost, stuck or pulled, and two you start yourself. OpenAdhd caps skills at seven; it ships three, and grows through reference files that load on demand.</p>
 
 <SourceLinks placement="top" items={[{ path: 'skills', kind: 'tree', label: 'skills/' }]} />
 
-<PaperSvgDefs />
+## `/open-adhd:focus` — the one thing, and what pulls you off it
 
-## In order
+The model may use it mid-task. OpenAdhd already records the first request of a session as the Thread, shows it again at the next session start, and notes a new pull in one line. `focus` is for when you want a judgement or a hand.
 
-<div class="not-content skills-page">
-	<ol class="skills-flow">
-		{orderedSkills.map((skill) => <SkillRow {...skill} totalSteps={orderedSkills.length} />)}
-	</ol>
-</div>
+| | |
+|---|---|
+| Use it when | You are lost or stuck, a command keeps failing, you are drawn to a new tool, idea or link, or you want to refine, switch, close or drop the thread. |
+| It does | Restates the thread with a way to tell it is done; settles a pull as carry on, park, drop or switch; names the way out of a failure loop; closes the thread. |
+| You leave with | One thread, with the pull parked, dropped, or made the thread. |
 
-## Any time
+## `/open-adhd:ship` — the checklist for where the product is
 
-<div class="not-content skills-page">
-	<ul class="skills-anytime">
-		{anytimeSkills.map((skill) => <SkillRow {...skill} />)}
-	</ul>
-</div>
+Only you start it. It reads which situation you are in and loads one reference file.
 
-## Companion agents & references
+| Situation | Reference | You leave with |
+|---|---|---|
+| No clear person, pain or promise | `aim.md` | A north star, three non-goals and a first channel. |
+| About to build something big and untested | `probe.md` | A bet with kill criteria, a deadline and a decision. |
+| Choosing the stack or hosting | `stack.md` | A one-page architecture and the command that verifies the work. |
+| "Almost done", before a first release | `deliver.md` | Every `open-adhd check` failure fixed and a clean-machine rehearsal. |
 
-Each skill ships as a concise `SKILL.md` (under 120 lines, `agentskills.io` 6-key frontmatter) with optional progressive `references/` files and a paired Layer 2 role agent:
+## `/open-adhd:learn` — predict first, one point at a time
 
-| Skill | Stage metadata | Companion agent (agents/) | Progressive references |
-|---|---|---|---|
-| `/open-adhd:aim` | `frame` | `sharpener.md` | — |
-| `/open-adhd:probe` | `frame` *(prove gates)* | `sharpener.md` | — |
-| `/open-adhd:stack` | `prove` | `sharpener.md` | `FOUNDATIONS.md`, `STACKS.md`, `DESIGN-SYSTEM.md`, `UIUX.md`, `BACKEND-INFRA.md` |
-| `/open-adhd:trace` | `prove` | `sharpener.md`, `verifier.md` | `sharpen-and-verify.md` |
-| `/open-adhd:deliver` | `ship` | `verifier.md` | — |
-| `/open-adhd:triage` | `any` | `coach.md` | `pattern-playbook.md` |
-| `/open-adhd:learn` | `any` | `verifier.md` | `LIBRARY.md` |
+Only you start it. It has you predict first, try it by hand and explain it in your own words, then leaves one note with a recall question for later.
+
+## Frontmatter and references
+
+Each skill is a concise `SKILL.md` (under 120 lines). `ship` and `learn` set `disable-model-invocation: true`.
+
+| Skill | Model may start it | Progressive references |
+|---|---|---|
+| `/open-adhd:focus` | Yes | `sharpen-and-verify.md`, `signals.md` |
+| `/open-adhd:ship` | No | `aim.md`, `probe.md`, `stack.md`, `deliver.md`, `FOUNDATIONS.md`, `STACKS.md`, `DESIGN-SYSTEM.md`, `UIUX.md`, `BACKEND-INFRA.md` |
+| `/open-adhd:learn` | No | `LIBRARY.md` |
 
 <SourceLinks
 	items={[
 		{ path: 'skills', kind: 'tree', label: 'skills/' },
-		{ path: 'skills/aim/SKILL.md' },
-		{ path: 'skills/probe/SKILL.md' },
-		{ path: 'skills/stack/SKILL.md' },
-		{ path: 'skills/trace/SKILL.md' },
-		{ path: 'skills/deliver/SKILL.md' },
-		{ path: 'skills/triage/SKILL.md' },
+		{ path: 'skills/focus/SKILL.md' },
+		{ path: 'skills/ship/SKILL.md' },
 		{ path: 'skills/learn/SKILL.md' },
 	]}
 />

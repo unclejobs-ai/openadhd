@@ -31,14 +31,14 @@ const hooks: HookItem[] = [
 const sides: SideCard[] = [
 	{ id: 'notnow', icon: 'notes', title: 'NOT NOW', chip: '.openadhd/notnow.md', stackStep: 1, stackRel: 'defer' },
 	{ id: 'never', icon: 'close', title: 'NEVER', meta: 'Log & drop', inline: true, stackStep: 1, stackRel: 'drop' },
-	{ id: 'sweep', icon: 'clock', title: 'Weekly sweep', meta: 'Prune NOT NOW.', stackStep: 1, stackRel: 'prunes NOT NOW', wideRow: '5', wideCol: 'left', wideAlign: 'center' },
-	{ id: 'reads', icon: 'open-book', title: 'What the agent reads', meta: 'Compass · 7 skills · 3 MCP tools', stackStep: 4, stackRel: 'reads → 4', wideRow: '7', wideCol: 'left', wideAlign: 'center' },
+	{ id: 'sweep', icon: 'clock', title: 'Weekly look', meta: 'Prune NOT NOW.', stackStep: 1, stackRel: 'prunes NOT NOW', wideRow: '5', wideCol: 'left', wideAlign: 'center' },
+	{ id: 'reads', icon: 'open-book', title: 'What the agent reads', meta: 'Compass · 3 skills · 3 MCP tools', stackStep: 4, stackRel: 'reads → 4', wideRow: '7', wideCol: 'left', wideAlign: 'center' },
 	{ id: 'hooks', icon: 'padlock', title: 'Hooks', isHooks: true, quietMeta: 'Every guard fails open.', stackStep: 4, stackRel: 'blocks → 4', wideRow: '9 / 12', wideCol: 'right', wideAlign: 'start' },
 	{ id: 'pattern', icon: 'analytics', title: 'Pattern engine', meta: '7 signals', chips: ['pull_storm', 'failure_loop'], stackStep: 6, stackRel: 'logs from 6', stackFeedback: 'signals → What the agent reads', wideRow: '11 / 14', wideCol: 'left', wideAlign: 'end' },
 ];
 
 const steps: StepItem[] = [
-	{ num: 1, row: 3, title: 'Triage', chip: '/open-adhd:triage', meta: '30s · 5 questions', nextLabel: 'NOW', human: { text: 'Record the verdict', connLabel: 'judge', connDir: 'right' } },
+	{ num: 1, row: 3, title: 'Triage', chip: '/open-adhd:focus', meta: '30s · 5 questions', nextLabel: 'NOW', human: { text: 'Record the verdict', connLabel: 'judge', connDir: 'right' } },
 	{ num: 2, row: 5, title: 'One NOW, one bet', chip: 'open-adhd now', meta: '1 active · 2 queued', nextLabel: 'Set scope', human: { text: 'Pick the bet', connLabel: 'pick', connDir: 'left' } },
 	{ num: 3, row: 7, title: 'Sharpen', meta: 'Experiment vs Taste', nextLabel: 'Build' },
 	{ num: 4, row: 9, title: 'Build one slice', meta: 'Stay inside bet paths', nextLabel: 'Audit' },

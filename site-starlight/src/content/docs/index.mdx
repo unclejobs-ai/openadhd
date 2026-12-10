@@ -5,7 +5,6 @@ description: Keeps you and your coding agent on one thing until it ships.
 
 import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 import ShipFlowDiagram from '../../components/ShipFlowDiagram.astro';
-import FlowDiagram from '../../components/FlowDiagram.astro';
 import SourceLinks from '../../components/SourceLinks.astro';
 import { withBase } from '../../lib/url';
 
@@ -19,7 +18,7 @@ For a fast, easily pulled brain there are two times: **NOW** and **NOT NOW**. Op
 
 <div class="intro-actions not-content">
   <a class="btn-primary" href={withBase('/quickstart/')} id="cta-quickstart">Quickstart</a>
-  <a class="link-secondary" href={withBase('/core/skills/')}>See the seven skills</a>
+  <a class="link-secondary" href={withBase('/core/skills/')}>See the three skills</a>
 </div>
 
 ## What it does
@@ -28,7 +27,7 @@ For a fast, easily pulled brain there are two times: **NOW** and **NOT NOW**. Op
 |---|---|
 | A new tool or idea pulls you mid-task | Shows your current `NOW` and offers a 30-second triage (`NOW`, `NOT NOW`, or `NEVER`). Park it in one line (`open-adhd park "<idea>"`); a later pull toward a dropped idea says so. |
 | Scope creeps | Holds one active bet with a due date. If the bet has paths, supported edit hooks warn at most once per path every six hours when an edit lands outside them. |
-| The agent grades its own work | Ships three separate role agents for planning, verification, and weekly review. |
+| The agent grades its own work | Ships one read-only verifier agent for an independent check. |
 | A command cannot be undone | Blocks common forms of `rm -rf`, force push, `git reset --hard`, and DB drops until re-run with a target confirmation. |
 | Two heavy builds start at once | Blocks the second one so `open-adhd heavy run -- <cmd>` waits in line instead. |
 | You are about to release | During the `ship` stage, blocks file-tool writes that create new files outside the active bet. |
@@ -39,18 +38,16 @@ OpenAdhd wraps your agent in local files under `.openadhd/`, and `core/patterns.
 
 <ShipFlowDiagram />
 
-## The workflow
+## The skills
 
-Five skills run in order from framing to release, and two can be called at any time. See <a href={withBase('/core/skills/')}>The Seven Skills</a> for what each skill takes and leaves behind.
-
-<FlowDiagram />
+Three skills: `focus` for the moments you are lost or pulled, and `ship` and `learn`, which only start when you ask. See <a href={withBase('/core/skills/')}>The Three Skills</a> for what each takes and leaves behind.
 
 ## Supported agents
 
 | Agent | Skills & roles | MCP server | Hooks |
 |---|---|---|---|
-| Claude Code | Plugin (7 skills, 3 roles) | `plugin.json` `mcpServers` | `hooks/hooks.json` |
-| Antigravity (`agy`) | Plugin (7 skills, 3 roles) | `mcp_config.json` | <code>adapters/antigravity/<wbr/>hooks.json</code> |
+| Claude Code | Plugin (3 skills, 1 role agent) | `plugin.json` `mcpServers` | `hooks/hooks.json` |
+| Antigravity (`agy`) | Plugin (3 skills, 1 role agent) | `mcp_config.json` | <code>adapters/antigravity/<wbr/>hooks.json</code> |
 | Codex | <code>&#126;/.agents/<wbr/>skills/</code> · roles manual | `open-adhd-mcp` | <code>&#126;/.codex/<wbr/>hooks.json</code> |
 | OpenCode | <code>&#126;/.agents/<wbr/>skills/</code> · roles manual | `open-adhd-mcp` | <code>adapters/opencode/<wbr/>openadhd.js</code> |
 | Pi / Oh My Pi | <code>&#126;/.agents/<wbr/>skills/</code> · roles manual | `open-adhd-mcp` | <code>adapters/pi/<wbr/>openadhd.ts</code> |
@@ -75,8 +72,8 @@ The Claude Code path is exercised most; treat the other agents as less tested. F
     href={withBase('/use-cases/coding-agents/')}
   />
   <LinkCard
-    title="The Seven Skills"
-    description="Walk through aim, probe, stack, trace, deliver, plus triage and learn."
+    title="The Three Skills"
+    description="Walk through aim, probe, stack, deliver, plus focus and learn."
     href={withBase('/core/skills/')}
   />
   <LinkCard

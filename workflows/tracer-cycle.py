@@ -17,11 +17,11 @@ if not task:
 # Stage 1: Load ground truth + patterns in one call
 state = call_tool("openadhd_state", {"includePatterns": True})
 
-# Stage 2: Isolated Pre-Build Sharpener (read-only)
+# Stage 2: Isolated pre-build contract (read-only)
 sharpened = agent(
-    role="open-adhd-sharpener",
+    role="contract-writer",
     prompt=(
-        "Read agents/sharpener.md and follow its protocol strictly.\n"
+        "Read skills/focus/references/sharpen-and-verify.md (section: Sharpen before coding) and follow it.\n"
         f"Current state:\n{json.dumps(state, ensure_ascii=False)}\n\n"
         f"Requested task: {task}\n"
         f"Proposed oracle: {oracle}\n"

@@ -41,7 +41,7 @@ For a fast, easily pulled brain there are two times: **NOW** and **NOT NOW**. Op
 |---|---|
 | A new tool or idea pulls you mid-task | Shows your current NOW and offers a 30-second triage: **NOW**, **NOT NOW**, or **NEVER**. Park it in one line (`open-adhd park "<idea>"`); a later pull toward an idea you dropped (`open-adhd drop "<idea>" --why`) says so. Any repo, no init. |
 | Scope creeps | By default, one bet with a due date can be active. If paths are set, supported edit hooks can warn about out-of-scope edits, at most once per path per six hours. |
-| The agent grades its own work | Ships three separate role agents for planning, verification, and the weekly review. The skills ask for them; nothing forces the hand-off. |
+| The agent grades its own work | Ships one read-only verifier agent for an independent check. `focus` says when it is worth asking for; nothing forces the hand-off. |
 | A command cannot be undone | Blocks the common forms of `rm -rf`, force push, `git reset --hard`, and database drops until the command is re-run with a confirmation that names the target. |
 | Two heavy builds start at once | Blocks the second one. `open-adhd heavy run -- <cmd>` waits in line instead. |
 | You are about to release | During the `ship` stage, blocks file-tool writes that create new files outside the active bet. |
@@ -75,27 +75,25 @@ open-adhd now "Ship the thinnest end-to-end slice"
 open-adhd bet add "Inbox v1" --paths "src/inbox/**" --weeks 2
 ```
 
-## The seven skills
+## The three skills
 
-Five steps in order, two you can use at any time.
+`focus` is for the moments you are lost, stuck or pulled; the model may use it mid-task. `ship` and `learn` start only when you ask, so they never compete with your other skills.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/flow-loop-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/flow-loop-light.svg">
-    <img alt="aim, probe, stack, trace, deliver in order; triage and learn at any time" src="assets/flow-loop-dark.svg" width="720">
+    <img alt="focus for the one thing and its pulls; ship for the checklist of the product's stage; learn for predicting first" src="assets/flow-loop-dark.svg" width="720">
   </picture>
 </p>
 
 | Skill | Use it to |
 |---|---|
-| `/open-adhd:aim` | Name the person, their pain, the promise, and what you will not build. |
-| `/open-adhd:probe` | Test demand cheaply and set a deadline and kill criteria. |
-| `/open-adhd:stack` | Pick a boring, borrowed stack and write a one-page architecture. |
-| `/open-adhd:trace` | Push one thin slice end to end and demo it. |
-| `/open-adhd:deliver` | Finish the last mile: signing, payments, updates, a clean-machine rehearsal. |
-| `/open-adhd:triage` | Decide NOW / NOT NOW / NEVER in 30 seconds. Also bets and the weekly sweep. |
+| `/open-adhd:focus` | Keep the one thing you are doing in view; settle a pull, a stuck spot or a close. |
+| `/open-adhd:ship` | Get the checklist for where the product is: who it is for, whether anyone wants it, the stack, the last mile. |
 | `/open-adhd:learn` | Understand a concept or a piece of code: predict first, then try it. |
+
+Earlier versions had seven skills (`aim`, `probe`, `stack`, `trace`, `deliver`, `triage`, `learn`). `aim`, `probe`, `stack` and `deliver` are now reference files of `ship`; `trace` and `triage` became `focus`. The old slash names no longer exist.
 
 ## Guards
 
@@ -148,15 +146,15 @@ For real protection, rely on your agent's permission system and sandbox.
 | Layer | What it is | Where |
 |---|---|---|
 | 1 · Compass | Three lines of state (stage, north star, bet, NOW), injected at session start and when the state changes. | `core/openadhd.mjs` |
-| 2 · Role agents | `open-adhd-sharpener` (before building), `open-adhd-verifier` (independent check), `open-adhd-coach` (weekly sweep). | `agents/` |
-| 3 · Skills and MCP | Seven skills and a local MCP server with three tools: `openadhd_state`, `openadhd_act`, `openadhd_codemode`. | `skills/` · `core/openadhd-mcp.mjs` |
+| 2 · Role agent | `open-adhd-verifier` (independent, read-only check of finished work). | `agents/` |
+| 3 · Skills and MCP | Three skills and a local MCP server with three tools: `openadhd_state`, `openadhd_act`, `openadhd_codemode`. | `skills/` · `core/openadhd-mcp.mjs` |
 | 4 · Hooks | Deterministic guards before and after tool calls. | `hooks/` · `adapters/` |
 
 The pattern engine (`core/patterns.mjs`) reads your local `.openadhd/` logs and git state and looks for seven signals: `pull_storm`, `scope_drift`, `failure_loop`, `marathon_rot`, `unclosed_now`, `demo_drought`, and `notnow_graveyard`. When one fires, it adds a single line to the compass. Nothing leaves your machine.
 
 ## Supported agents
 
-| Agent | Skills | Role agents | MCP server | Hooks |
+| Agent | Skills | Role agent | MCP server | Hooks |
 |---|---|---|---|---|
 | Claude Code | Plugin | Plugin | `.claude-plugin/plugin.json` (`mcpServers`) | `hooks/hooks.json` |
 | Antigravity (`agy`) | Plugin | Plugin | `mcp_config.json` | `adapters/antigravity/hooks.json` |
@@ -164,7 +162,7 @@ The pattern engine (`core/patterns.mjs`) reads your local `.openadhd/` logs and 
 | OpenCode | `~/.agents/skills/` | not wired | `open-adhd-mcp` | `adapters/opencode/openadhd.js` |
 | Pi / Oh My Pi | `~/.agents/skills/` | not wired | `open-adhd-mcp` | `adapters/pi/openadhd.ts` |
 
-Role agents are registered by the Claude Code and Antigravity plugins. On the other agents the files in `agents/` are prompts you pass to a fresh session yourself. The Claude Code path is the one exercised most; treat the others as less tested.
+The verifier agent is registered by the Claude Code and Antigravity plugins. On the other agents the file in `agents/` is a prompt you pass to a fresh session yourself. The Claude Code path is the one exercised most; treat the others as less tested.
 
 ## Good to know
 

@@ -12,7 +12,7 @@ import { withBase } from '../../../lib/url';
 
 <SourceLinks placement="top" items={[{ path: 'skills/learn/SKILL.md' }]} />
 
-`/open-adhd:learn` is for genuine comprehension, not for deciding whether to adopt a new tool (use `/open-adhd:triage` for adoption verdicts). Each session stays scoped to one point and never spoils the answer before you predict.
+`/open-adhd:learn` is for genuine comprehension, not for deciding whether to adopt a new tool (use `/open-adhd:focus` to settle whether to adopt it). Each session stays scoped to one point and never spoils the answer before you predict.
 
 ## Architecture
 
@@ -53,8 +53,8 @@ If you set `$OPENADHD_LEARN_HOME`, `/open-adhd:learn` saves study notes in your 
 - **LLMs and agents** and **Building with agents (method)**
 - **Product and customers**, **Design and UI**, and **Backend and infrastructure**
 
-<Aside type="tip" title="Use triage for shiny tools">
-  If you find yourself asking "should we adopt this library?", switch to `/open-adhd:triage` for a 30-second verdict rather than opening a study session.
+<Aside type="tip" title="Use focus for shiny tools">
+  If you find yourself asking "should we adopt this library?", switch to `/open-adhd:focus` for a 30-second answer rather than opening a study session.
 </Aside>
 
 ## Getting started
@@ -67,7 +67,7 @@ Pair it with a file path, concept name, or article URL — for example: `/open-a
 
 <CardGrid>
   <LinkCard
-    title="The Seven Skills"
+    title="The Three Skills"
     description="See where /open-adhd:learn sits alongside the five ordered workflow skills."
     href={withBase('/core/skills/')}
   />

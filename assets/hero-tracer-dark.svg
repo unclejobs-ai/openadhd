@@ -194,7 +194,7 @@
       <rect x="0" y="10" width="3.5" height="42" rx="1.75" fill="#58a6ff"/>
       <circle cx="170" cy="14" r="3" fill="#58a6ff" class="pulse-dot" style="animation-delay: 0.60s;"/>
       <text x="14" y="20" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5" font-weight="700" letter-spacing="0.06em" fill="#58a6ff">L2 · ISOLATED ROLES</text>
-      <text x="14" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#f0f6fc">sharpener · verifier · coach</text>
+      <text x="14" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#f0f6fc">verifier</text>
       <text x="14" y="53" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">Zero self-grading</text>
     </g>
     <g transform="translate(452, 282)">
@@ -203,7 +203,7 @@
       <circle cx="170" cy="14" r="3" fill="#3fb950" class="pulse-dot" style="animation-delay: 1.20s;"/>
       <text x="14" y="20" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5" font-weight="700" letter-spacing="0.06em" fill="#3fb950">L3 · CODE-MODE MCP</text>
       <text x="14" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#f0f6fc">3 tools · vm sandbox</text>
-      <text x="14" y="53" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">7 agentskills.io</text>
+      <text x="14" y="53" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">3 agentskills.io</text>
     </g>
     <g transform="translate(660, 282)">
       <rect width="184" height="62" rx="8" fill="#151b23" stroke="#2b3441" stroke-width="1"/>

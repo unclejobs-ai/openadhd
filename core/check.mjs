@@ -21,7 +21,7 @@ export function check(root, { lang = resolveLang() } = {}) {
   try { s = load(root); } catch {}
 
   if (s) {
-    add("northStar", s.northStar?.sentence ? "ok" : "fail", ko ? "북극성 한 문장" : "One-sentence north star", s.northStar?.sentence || (ko ? "/open-adhd:aim으로 정하세요" : "Set via /open-adhd:aim"));
+    add("northStar", s.northStar?.sentence ? "ok" : "fail", ko ? "북극성 한 문장" : "One-sentence north star", s.northStar?.sentence || (ko ? "/open-adhd:ship으로 정하세요" : "Set via /open-adhd:ship"));
     add("nonGoals", (s.nonGoals?.length || 0) >= 3 ? "ok" : "warn", ko ? "하지 않을 것 3개 이상" : "At least 3 non-goals", `${s.nonGoals?.length || 0}`);
     const active = s.bets.filter((b) => b.status === "active");
     add("budget", active.length <= s.budget ? "ok" : "fail", ko ? "진행 중인 내기" : "Active bet budget", `${active.length}/${s.budget}`);

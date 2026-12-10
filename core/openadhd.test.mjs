@@ -475,9 +475,9 @@ test("statusSnapshot and matchPaths work cleanly for Code Mode", () => {
   assert.ok(snap.patterns && snap.check);
   assert.equal(snap.check.items.find((i) => i.id === "budget").label, "Active bet budget", "check respects explicit lang=en");
   assert.equal(snap.gate.items.find((i) => i.id === "northStar").label, "One-sentence north star", "gate respects explicit lang=en");
-  const mp = k.matchPaths(["core/a.mjs", "skills/trace/SKILL.md"], ["core/**"]);
+  const mp = k.matchPaths(["core/a.mjs", "skills/focus/SKILL.md"], ["core/**"]);
   assert.deepEqual(mp.inside, ["core/a.mjs"]);
-  assert.deepEqual(mp.outside, ["skills/trace/SKILL.md"]);
+  assert.deepEqual(mp.outside, ["skills/focus/SKILL.md"]);
 });
 
 test("Claude Code: failed commands arrive on PostToolUseFailure and trip the failure loop", (t) => {

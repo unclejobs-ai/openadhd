@@ -70,7 +70,7 @@ function localizeSignal(id, meta, lang) {
     case "failure_loop":
       return {
         short: ko ? `'${meta.sig}' ${meta.count}회 연속 실패` : `'${meta.sig}' failed ${meta.count}x in a row`,
-        action: ko ? "추측 중단 → 공식 문서·최소 재현·sharpener" : "stop guessing -> docs, minimal repro, or sharpener",
+        action: ko ? "같은 명령 재시도 중단 → 전체 오류·공식 문서 읽기 또는 최소 재현" : "stop retrying -> read the full error and the docs, or build a minimal repro",
       };
     case "pull_storm":
       return {
@@ -104,7 +104,7 @@ function localizeSignal(id, meta, lang) {
     case "notnow_graveyard":
       return {
         short: ko ? `NOT NOW ${meta.count}개 적체` : `${meta.count} items piled in NOT NOW`,
-        action: ko ? "coach 주간 정리(삭제·보류·승격)" : "run coach weekly sweep (prune/promote)",
+        action: ko ? "open-adhd parked로 정리(오래된 것은 이유와 함께 drop)" : "prune with open-adhd parked (drop stale items with a reason)",
       };
     default:
       return { short: id, action: "" };

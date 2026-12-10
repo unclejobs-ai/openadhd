@@ -155,8 +155,8 @@ export default defineConfig({
 				{
 					label: 'Core',
 					items: [
-						{ label: 'Seven Skills', slug: 'core/skills' },
-						{ label: 'Role Agents', slug: 'core/agents' },
+						{ label: 'Three Skills', slug: 'core/skills' },
+						{ label: 'Role Agent', slug: 'core/agents' },
 						{ label: 'Guards & Limits', slug: 'core/guards-and-limits' },
 						{ label: 'Stages & Gates', slug: 'core/stages-and-gates' },
 					],
