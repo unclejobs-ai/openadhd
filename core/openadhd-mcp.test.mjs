@@ -7,7 +7,7 @@ import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as k from "./openadhd.mjs";
-import { runCodeMode } from "./openadhd-mcp.mjs";
+import { handleRequest } from "./openadhd-mcp.mjs";
 
 const MCP_BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "openadhd-mcp.mjs");
 
@@ -36,7 +36,7 @@ function sendRpc(cwd, messages, [command, ...args] = [process.execPath, MCP_BIN]
   });
 }
 
-test("MCP stdio handshake: initialize, tools/list (exact 3 tools), resources/list (4 resources)", async () => {
+test("MCP stdio handshake: initialize, tools/list (exactly 2 tools), no resources", async () => {
   const d = repo();
   const res = await sendRpc(d, [
     { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
@@ -49,36 +49,21 @@ test("MCP stdio handshake: initialize, tools/list (exact 3 tools), resources/lis
   assert.equal(res[0].result.serverInfo.name, "open-adhd-mcp");
   assert.deepEqual(
     res[1].result.tools.map((t) => t.name),
-    ["openadhd_state", "openadhd_act", "openadhd_codemode"],
+    ["openadhd_state", "openadhd_act"],
   );
-  assert.equal(res[2].result.resources.length, 4);
-  assert.match(res[3].result.contents[0].text, /mcp-demo/);
+  assert.deepEqual(res[0].result.capabilities, { tools: {} }, "no resources capability");
+  assert.deepEqual(res[2].result.resources, []);
+  assert.equal(res[3].error.message, "openadhd_codemode and the open-adhd:// resources were removed: call openadhd_state for the snapshot, or run the open-adhd CLI with --json (open-adhd status|patterns|parked|check --json).");
 });
 
-test("MCP tools/call: openadhd_act + openadhd_state + openadhd_codemode end-to-end", async () => {
+test("MCP tools/call: openadhd_act + openadhd_state end-to-end, and the removed codemode tool says so", async () => {
   const d = repo();
   const res = await sendRpc(d, [
     { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "openadhd_act", arguments: { cwd: d, action: "now", params: { thing: "Ship MCP server" } } } },
     { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "openadhd_act", arguments: { cwd: d, action: "bet_add", params: { title: "MCP", paths: ["core/**"], weeks: 2 } } } },
     { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "openadhd_act", arguments: { cwd: d, action: "triage", params: { what: "shiny-tool", verdict: "notnow", why: "stay focused" } } } },
     { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "openadhd_state", arguments: { cwd: d, includePatterns: true, lang: "en" } } },
-    {
-      jsonrpc: "2.0",
-      id: 5,
-      method: "tools/call",
-      params: {
-        name: "openadhd_codemode",
-        arguments: {
-          cwd: d,
-          code: `
-            const st = adhd.state();
-            const bet = st.bets.find(b => b.status === "active");
-            const checkScope = adhd.matchPaths(["core/openadhd-mcp.mjs", "skills/focus/SKILL.md"], bet.paths);
-            return { betId: bet.id, parked: adhd.notnow().length, triageCount: adhd.logs("triage", 10).length, checkScope };
-          `,
-        },
-      },
-    },
+    { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "openadhd_codemode", arguments: { cwd: d, code: "return adhd.state();" } } },
   ]);
 
   const actNow = JSON.parse(res[0].result.content[0].text);
@@ -90,59 +75,11 @@ test("MCP tools/call: openadhd_act + openadhd_state + openadhd_codemode end-to-e
   assert.equal(stateSnap.activeBet.id, "B1");
   assert.ok(stateSnap.patterns);
 
-  const cm = JSON.parse(res[4].result.content[0].text);
-  assert.equal(cm.ok, true);
-  assert.equal(cm.result.betId, "B1");
-  assert.equal(cm.result.parked, 1);
-  assert.equal(cm.result.triageCount, 1);
-  assert.deepEqual(cm.result.checkScope.inside, ["core/openadhd-mcp.mjs"]);
-  assert.deepEqual(cm.result.checkScope.outside, ["skills/focus/SKILL.md"]);
+  assert.equal(res[4].result.isError, true);
+  assert.equal(JSON.parse(res[4].result.content[0].text).error, "openadhd_codemode and the open-adhd:// resources were removed: call openadhd_state for the snapshot, or run the open-adhd CLI with --json (open-adhd status|patterns|parked|check --json).");
 });
 
-test("openadhd_codemode sandbox blocks host escapes, infinite loops, and oversized output", () => {
-  const d = repo();
-  // 1. No process / require / fs access
-  assert.throws(() => runCodeMode({ cwd: d, code: "return process.exit(1);" }), /process is not defined/);
-  assert.throws(() => runCodeMode({ cwd: d, code: "return require('node:fs');" }), /require is not defined/);
-
-  // 2. Constructor escape via guest or adhd function must fail (codeGeneration.strings=false + zero host refs)
-  assert.throws(
-    () => runCodeMode({ cwd: d, code: "return adhd.state.constructor.constructor('return process')();" }),
-    /Code generation from strings disallowed|process is not defined/,
-  );
-  assert.throws(
-    () => runCodeMode({ cwd: d, code: "return globalThis.constructor.constructor('return process')();" }),
-    /Code generation from strings disallowed|process is not defined/,
-  );
-
-  // 3. Infinite loop terminates within timeout
-  assert.throws(
-    () => runCodeMode({ cwd: d, code: "while (true) {}", timeoutMs: 120 }),
-    /timed out/i,
-  );
-
-  // 4. Dynamic import(), Promise.reject, and async throws cannot escape or crash the server
-  assert.throws(
-    () => runCodeMode({ cwd: d, code: 'return import("node:fs");' }),
-    /dynamic import\(\) is not allowed/,
-  );
-  assert.throws(
-    () => runCodeMode({ cwd: d, code: 'return Promise.reject(new Error("boom"));' }),
-    /Promise is not defined/,
-  );
-  assert.throws(
-    () => runCodeMode({ cwd: d, code: 'return (async () => { throw new Error("boom"); })();' }),
-    /Promise returns are not supported/,
-  );
-
-  // 5. Oversized quote-heavy JSON payload is strictly capped <= 8192 bytes UTF-8
-  const big = runCodeMode({ cwd: d, code: 'return Array.from({ length: 500 }, (_, i) => ({ id: i, msg: "quote \\"한글\\" test" }));' });
-  assert.equal(big.truncated, true);
-  assert.equal(big.result.truncated, true);
-  assert.ok(Buffer.byteLength(JSON.stringify(big.result), "utf8") <= 8192, "final serialized payload must stay <= 8192 bytes");
-});
-
-test("MCP stdio survives hostile codemode dynamic import and invalid JSON-RPC request", async () => {
+test("MCP stdio survives a call to the removed codemode tool and an invalid JSON-RPC request", async () => {
   const d = repo();
   const res = await sendRpc(d, [
     123,
@@ -151,7 +88,7 @@ test("MCP stdio survives hostile codemode dynamic import and invalid JSON-RPC re
   ]);
   assert.equal(res[0].error.code, -32600);
   assert.equal(res[1].result.isError, true);
-  assert.deepEqual(res[2].result, {}, "server must stay alive after blocked dynamic import");
+  assert.deepEqual(res[2].result, {}, "server must stay alive after the removed tool");
 });
 
 test("Claude Code plugin: MCP server is declared only in plugin.json and starts from the plugin root", async (t) => {
@@ -167,4 +104,42 @@ test("Claude Code plugin: MCP server is declared only in plugin.json and starts 
   const [init] = await sendRpc(d, [{ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } } }], argv);
   assert.equal(init.id, 1);
   assert.ok(init.result?.serverInfo?.name, "initialize answered by the manifest's server");
+});
+
+test("openadhd_act: stage and gate actions fail with one line naming the replacement; the snapshot has no stage or gate", () => {
+  const d = repo();
+  const prev = process.cwd();
+  const act = (action, params = {}) => handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "openadhd_act", arguments: { cwd: d, action, params } } }).result;
+  for (const [action, params, what] of [["gate_tick", { id: "ci", evidence: "x" }, "gate_tick"], ["stage_next", {}, "stage_next"], ["set", { key: "stage", value: "ship" }, "set stage"], ["set", { key: "freeze", value: "off" }, "set freeze"]]) {
+    const r = act(action, params);
+    assert.equal(r.isError, true, action);
+    const { error } = JSON.parse(r.content[0].text);
+    assert.equal(error, `open-adhd ${what} was removed: stages and gates are gone. For the checklist of where your product is, use /open-adhd:ship; for repo health, run \`open-adhd check\`.`);
+  }
+  assert.equal(handleRequest({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }).result.tools.find((t) => t.name === "openadhd_act").inputSchema.properties.action.enum.some((a) => /gate|stage/.test(a)), false);
+  process.chdir(d);
+  try {
+    const snap = JSON.parse(handleRequest({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "openadhd_state", arguments: { cwd: d } } }).result.content[0].text);
+    assert.equal(snap.stage, undefined);
+    assert.equal(snap.gate, undefined);
+  } finally { process.chdir(prev); }
+});
+
+test("openadhd_act: verdict, decide and demo are folded into closing the thread and fail with one line that says so", () => {
+  const d = repo();
+  const act = (action, params = {}) => handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "openadhd_act", arguments: { cwd: d, action, params } } }).result;
+  const lines = {
+    verdict: "open-adhd verdict was removed: close the thread with action now_close (params: did, output, thread); the reason goes in output.",
+    decide: "open-adhd decide was removed: put the reason in the output of now_close, or park or drop the idea with its reason.",
+    demo: "open-adhd demo was removed: what you showed is the output of now_close.",
+  };
+  for (const [action, line] of Object.entries(lines)) {
+    const r = act(action, { verdict: "stop", why: "x", chose: "A", what: "x" });
+    assert.equal(r.isError, true, action);
+    assert.equal(JSON.parse(r.content[0].text).error, line);
+  }
+  assert.equal(fs.existsSync(path.join(d, ".openadhd", "decisions.jsonl")), false, "init no longer creates the receipt files");
+  assert.equal(fs.existsSync(path.join(d, ".openadhd", "demos.jsonl")), false);
+  const enum_ = handleRequest({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }).result.tools.find((x) => x.name === "openadhd_act").inputSchema.properties.action.enum;
+  assert.deepEqual(enum_, ["init", "set", "now", "now_close", "notnow", "triage", "bet_add", "bet_done", "bet_drop", "lesson"]);
 });

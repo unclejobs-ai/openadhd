@@ -8,6 +8,7 @@ import { threadOnPrompt, lastThread, threadShown, endSessionThreads, askClose, c
 import { compass, compassHash } from "./compass.mjs";
 import { looksLikePull, isTypedRequest, ownText } from "./commands.mjs";
 import { recallDropped } from "./parked.mjs";
+import { mondayLine } from "./week.mjs";
 import { recordToolResult, evaluateToolCall, shellCommand, GUARD_FAILED } from "./policy.mjs";
 
 // The pre-tool hook answers by this time after the process started (the hook allows 5 s), whatever the check is doing.
@@ -40,9 +41,10 @@ export const sessionOf = (payload = {}) => [payload.session_id, payload.agent_id
  * The thread moments, in any repo, shared by the hook protocols. On a prompt: the first request of a session becomes
  * its thread (never a sub-agent's), and a pull note is given only when the session already has a thread (never on the
  * prompt that set it). At session start (not on resume or compaction): the last undecided thread of this repo, once,
- * with its age. Returns { notes: lines for the model, user: a line for the person, captured }.
+ * with its age. Once a week per repo, a typed prompt of an attended session also gets the Monday line (user only).
+ * Returns { notes: lines for the model, user: a line for the person, captured }.
  */
-function threadNotes(scope, { prompt, text, subagent = false, source }) {
+function threadNotes(scope, { prompt, text, subagent = false, source, attended = false }) {
   const notes = [];
   let user = "";
   const { thread, captured } = prompt ? threadOnPrompt(scope, text, { subagent }) : {};
@@ -77,6 +79,8 @@ function threadNotes(scope, { prompt, text, subagent = false, source }) {
     notes.push(t("pullNote", { now: oneLine(thread.text).replace(/[.。]+$/, "") }));
     if (!user) user = t("pullPark", { thread: oneLine(thread.text) });
   }
+  // The Monday line goes to the person only, with the first typed prompt of an attended session if nothing else is said (week.mjs).
+  if (prompt && !subagent) { const week = mondayLine(scope, text, { attended, free: !user }); if (week) user = week; }
   return { notes, user, captured };
 }
 /**
@@ -111,7 +115,7 @@ export function threadMoment(event, { cwd = process.cwd(), session = "", text = 
     if (event !== "start" && event !== "prompt") return none;
     const prompt = event === "prompt";
     if (prompt) settleOnPrompt(scope);
-    return threadNotes(scope, { prompt, text, subagent, source });
+    return threadNotes(scope, { prompt, text, subagent, source, attended });
   } catch {
     return none;
   }
@@ -152,7 +156,7 @@ export function hookResponse(event, payload = {}) {
     const prompt = event === "UserPromptSubmit";
     // A new prompt settles what this session left open (settleOnPrompt).
     if (prompt) settleOnPrompt(scope);
-    const { notes, user, captured } = threadNotes(scope, { prompt, text: payload.prompt, subagent: !!payload.agent_id, source: payload.source });
+    const { notes, user, captured } = threadNotes(scope, { prompt, text: payload.prompt, subagent: !!payload.agent_id, source: payload.source, attended: attendedClaude() });
     const reply = (lines) => lines.length || user ? { ...(user ? { systemMessage: user } : {}), ...(lines.length ? { hookSpecificOutput: { hookEventName: event, additionalContext: lines.join("\n") } } : {}) } : null;
     if (!root) return reply(notes);
     if (compassSeen(scope, compassHash(root, { session })) && prompt) return reply(notes);

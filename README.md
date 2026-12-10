@@ -44,7 +44,6 @@ For a fast, easily pulled brain there are two times: **NOW** and **NOT NOW**. Op
 | The agent grades its own work | Ships one read-only verifier agent for an independent check. `focus` says when it is worth asking for; nothing forces the hand-off. |
 | A command cannot be undone | Blocks the common forms of `rm -rf`, force push, `git reset --hard`, and database drops until the command is re-run with a confirmation that names the target. |
 | Two heavy builds start at once | Blocks the second one. `open-adhd heavy run -- <cmd>` waits in line instead. |
-| You are about to release | During the `ship` stage, blocks file-tool writes that create new files outside the active bet. |
 
 ## Quick start
 
@@ -127,30 +126,21 @@ The guards are a speed bump against accidents, not a security boundary.
 - **A write through a symlink is checked as written.** A writer (`touch`, `cp`, `tee`, a redirect) whose destination is an existing link to a kill-switch file is not caught; only the written path is compared with the switch.
 - **A variable output destination is not checked.** A `git --output` or `git archive -o` file given as a variable or substitution is compared with the kill switch only as written.
 - **The confirmation is a comment.** An agent can write it. It makes the agent stop and look; it does not prove a human approved.
-- **The ship freeze sees file tools only.** A file created from the shell is not blocked.
-- **`openadhd_act` can change state.** Through the MCP server an agent can change the stage, turn the freeze off, or tick a gate. Use your agent's own permission prompts for that tool if you need a human in the loop.
+- **`openadhd_act` can change state.** Through the MCP server an agent can set the thread, park or drop ideas, and change bets and the project frame. Use your agent's own permission prompts for that tool if you need a human in the loop.
 - **Accuracy is not measured.** The guards are tested against fixed lists of commands that must be blocked or must pass, and replayed over recorded agent calls; there is no measured rate of how often the pull note or the guards are right on new input.
 
 For real protection, rely on your agent's permission system and sandbox.
 
 ## How it works
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/adaptive-loop-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/adaptive-loop-light.svg">
-    <img alt="OpenAdhd pattern engine and MCP server" src="assets/adaptive-loop-dark.svg" width="880">
-  </picture>
-</p>
-
 | Layer | What it is | Where |
 |---|---|---|
-| 1 · Compass | Three lines of state (stage, north star, bet, NOW), injected at session start and when the state changes. | `core/openadhd.mjs` |
+| 1 · Compass | Three lines of state (north star, bet, NOW), injected at session start and when the state changes. | `core/openadhd.mjs` |
 | 2 · Role agent | `open-adhd-verifier` (independent, read-only check of finished work). | `agents/` |
-| 3 · Skills and MCP | Three skills and a local MCP server with three tools: `openadhd_state`, `openadhd_act`, `openadhd_codemode`. | `skills/` · `core/openadhd-mcp.mjs` |
+| 3 · Skills and MCP | Three skills and a local MCP server with two tools: `openadhd_state`, `openadhd_act`. | `skills/` · `core/openadhd-mcp.mjs` |
 | 4 · Hooks | Deterministic guards before and after tool calls. | `hooks/` · `adapters/` |
 
-The pattern engine (`core/patterns.mjs`) reads your local `.openadhd/` logs and git state and looks for seven signals: `pull_storm`, `scope_drift`, `failure_loop`, `marathon_rot`, `unclosed_now`, `demo_drought`, and `notnow_graveyard`. When one fires, it adds a single line to the compass. Nothing leaves your machine.
+The pattern engine (`core/patterns.mjs`) reads your local logs and looks for three signals: `pull_storm`, `failure_loop` and `unclosed_now`. When one fires, it adds a single line to the compass. Nothing leaves your machine.
 
 ## Supported agents
 
@@ -172,7 +162,7 @@ The verifier agent is registered by the Claude Code and Antigravity plugins. On 
 - **Names.** The product is OpenAdhd. The command and plugin are `open-adhd`; state lives in `.openadhd/`.
 - **Tests.** `npm test` runs the core, pattern, and MCP tests plus the skill validator.
 
-More: [DESIGN.md](DESIGN.md) · [PHILOSOPHY.md](PHILOSOPHY.md) · [ROADMAP.md](ROADMAP.md)
+More: [DESIGN.md](DESIGN.md) · [PHILOSOPHY.md](PHILOSOPHY.md)
 
 <details>
 <summary><strong>한국어 안내</strong></summary>

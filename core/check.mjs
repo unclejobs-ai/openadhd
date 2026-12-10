@@ -1,9 +1,8 @@
-// open-adhd core · repo check and stage gates. Split out of openadhd.mjs; the entry file re-exports everything here.
+// open-adhd core · repo check. Split out of openadhd.mjs; the entry file re-exports everything here.
 import fs from "node:fs";
 import path from "node:path";
-import { resolveLang, stageLabel, t } from "./i18n.mjs";
-import { STAGES, load, save, ts, days, git, lines } from "./state.mjs";
-import { decide } from "./work.mjs";
+import { resolveLang, t } from "./i18n.mjs";
+import { load, days, git, lines } from "./state.mjs";
 
 // ---------- repo check ----------
 const EXCLUDE = ["*/node_modules/*", "node_modules/*", "dist/*", "*/dist/*", "*.lock", "*package-lock.json", ".openadhd/*"].map((g) => ":(exclude)" + g);
@@ -94,92 +93,4 @@ function collectVersions(root, files) {
     else if (base === "pyproject.toml" && depth <= 2) { const m = read(f).match(/^\s*version\s*=\s*"([^"]+)"/m); if (m) out.push({ file: f, version: m[1] }); }
   }
   return out.slice(0, 12);
-}
-
-// ---------- gates ----------
-const GATES = {
-  frame: [
-    { id: "northStar", ko: "북극성 한 문장", en: "One-sentence north star", auto: "northStar" },
-    { id: "nonGoals", ko: "하지 않을 것 3개 이상", en: "At least 3 non-goals", auto: "nonGoals" },
-    { id: "commitment", ko: "대상 사용자가 시간·돈·평판 중 하나를 걸었다", en: "Target user committed time, money, or reputation" },
-    { id: "alternatives", ko: "지금 그 사람들이 쓰는 대안을 직접 써 보고 차이를 적음", en: "Tried current alternatives first-hand and noted gaps" },
-    { id: "channel", ko: "첫 사용자를 어디서 데려올지(판매 경로) 한 줄 가설", en: "One-line acquisition channel hypothesis" },
-  ],
-  prove: [
-    { id: "pretotype", ko: "만들기 전에 가짜 시제품으로 수요를 쟀다", en: "Tested demand with a cheap pretotype before building" },
-    { id: "tracer", ko: "핵심 흐름 하나가 끝까지 돈다 (데모)", en: "One thin end-to-end tracer flow works (demoed)" },
-    { id: "oneUser", ko: "내가 아닌 한 사람이 써 봤다", en: "At least one person besides you used it" },
-    { id: "externalWaits", ko: "기다려야 하는 외부 일을 신청함 (서명, 결제, 심사)", en: "Started external waits (signing, payment, store review)" },
-    { id: "budget", ko: "범위 예산 안", en: "Within active bet budget", auto: "budget" },
-  ],
-  ship: [
-    { id: "ci", ko: "PR 자동 검사", en: "PR CI checks enabled", auto: "ci" },
-    { id: "emptyPayment", ko: "결제 설정 빈 값 없음", en: "No empty payment config values", auto: "emptyPayment" },
-    { id: "secrets", ko: "비밀 키 없음", en: "No secret-like tokens in repo", auto: "secrets" },
-    { id: "personalPaths", ko: "출시 코드에 개인 경로 없음", en: "No personal paths in shipped code", auto: "personalPaths" },
-    { id: "privateIPs", ko: "출시 코드에 사설 IP 없음", en: "No private IPs in shipped code", auto: "privateIPs" },
-    { id: "cleanInstall", ko: "깨끗한 기기에서 설치 → 결제 → 업데이트", en: "Clean-machine install -> pay -> update rehearsal" },
-    { id: "signedOrHttps", ko: "서명·공증 또는 공개 HTTPS", en: "Code signing/notarization or public HTTPS" },
-  ],
-  learn: [
-    { id: "channelRun", ko: "판매 경로 하나를 실제로 돌려 사람을 데려왔다", en: "Ran one acquisition channel and brought real users" },
-    { id: "metric", ko: "핵심 지표 하나를 정하고 매주 잰다", en: "Tracking one core metric weekly" },
-    { id: "retained", ko: "다시 돌아온 사용자 또는 돈을 낸 사용자가 있다", en: "At least one retained or paying user" },
-  ],
-  grow: [],
-};
-const STRICT_AUTO = new Set(["personalPaths", "privateIPs", "secrets"]);
-export function gate(root, stage, { lang = resolveLang() } = {}) {
-  const l = resolveLang(lang);
-  const s = load(root);
-  const st = stage || s.stage;
-  const c = check(root, { lang: l });
-  const byId = Object.fromEntries(c.items.map((i) => [i.id, i]));
-  const ticks = s.gates?.[st] || {};
-  const items = (GATES[st] || []).map((g) => {
-    const label = l === "ko" ? g.ko : g.en;
-    if (g.auto) {
-      const it = byId[g.auto];
-      const passed = !!it && it.status !== "fail" && !(STRICT_AUTO.has(g.auto) && it.status === "warn");
-      return { id: g.id, label, auto: g.auto, passed, detail: it?.detail || (l === "ko" ? "확인 불가" : "unavailable") };
-    }
-    const tk = ticks[g.id];
-    return {
-      id: g.id,
-      label,
-      passed: !!tk,
-      detail: tk
-        ? `${tk.evidence} (${tk.at.slice(0, 10)})`
-        : (l === "ko" ? `근거 필요: open-adhd gate tick ${g.id} --evidence "..."` : `Evidence needed: open-adhd gate tick ${g.id} --evidence "..."`),
-    };
-  });
-  return { stage: st, items, passed: items.every((i) => i.passed) };
-}
-export function gateTick(root, id, evidence, stage) {
-  if (!evidence || evidence.trim().length < 4) throw new Error(t("evidenceRequired"));
-  const s = load(root);
-  const st = stage || s.stage;
-  if (!(GATES[st] || []).some((g) => g.id === id && !g.auto)) throw new Error(t("gateItemMissing", { id, stage: st }));
-  s.gates = s.gates || {};
-  s.gates[st] = s.gates[st] || {};
-  s.gates[st][id] = { evidence, at: ts() };
-  save(root, s);
-}
-export function stageNext(root, { force = false, why = "" } = {}) {
-  const s = load(root);
-  const i = STAGES.indexOf(s.stage);
-  if (i < 0) throw new Error(t("stageStopped", { stage: stageLabel(s.stage) }));
-  if (i >= STAGES.length - 1) throw new Error(t("stageLast"));
-  const g = gate(root);
-  if (!g.passed && !force) {
-    const miss = g.items.filter((x) => !x.passed).map((x) => `- ${x.label}: ${x.detail}`).join("\n");
-    throw new Error(t("gateBlocked", { miss }));
-  }
-  if (!g.passed) {
-    if (!why) throw new Error(t("forceWhyRequired"));
-    decide(root, { question: `Override ${s.stage} gate`, options: ["wait", "override"], chose: "override", why, undo: "open-adhd set stage " + s.stage, missing: g.items.filter((x) => !x.passed).map((x) => x.id) });
-  }
-  s.stage = STAGES[i + 1];
-  save(root, s);
-  return s.stage;
 }

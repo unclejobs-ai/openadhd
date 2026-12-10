@@ -1,6 +1,6 @@
 ---
 title: Triage & Pattern Recovery
-description: Turn mid-task pulls into 30-second verdicts and recover from seven local behavioral signals.
+description: Turn mid-task pulls into 30-second verdicts and recover from three local behavioral signals.
 ---
 
 import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
@@ -16,7 +16,7 @@ Pulls are normal for a fast-moving builder. Instead of debating a shiny tool for
 
 ## Architecture
 
-Every pull runs through the five-step filter and lands in one of three outcomes. Local logs in `.openadhd/` feed seven deterministic pattern detectors.
+Every pull runs through the five-step filter and lands in one of three outcomes. Local logs in `.openadhd/` feed three deterministic pattern detectors.
 
 <TriageDiagram />
 
@@ -38,21 +38,17 @@ The human — never the agent — records the verdict (`now`, `notnow`, or `neve
 
 Keep at most one active bet and two queued bets, each scoped with `--paths` and a 1–2 week due date. Overdue bets are narrowed or dropped rather than silently extended.
 
-For direction, stack, pricing, or gate-override calls, compare two to three options across cost, risk, and reversibility, then record a receipt in `.openadhd/decisions.jsonl` with `open-adhd decide`.
+For direction, stack or pricing calls, compare two to three options across cost, risk, and reversibility, then write the reason in the line that closes the thread or parks the idea.
 
 ## Seven behavioral signals
 
-`core/patterns.mjs` computes seven local signals from `.openadhd/` logs and git status, picks a priority mode (`recover`, `narrow`, `verify`, `focus`, `sweep`), and tracks 14-day rhythm metrics (`nowCompletionRate`, `pullToNowRatio`, `daysSinceDemo`).
+`core/patterns.mjs` computes three local signals from the home records and `.openadhd/` logs, picks a priority mode (`recover`, `narrow`, `focus`), and tracks 14-day rhythm metrics (`nowCompletionRate`, `pullToNowRatio`).
 
 | Signal | Trigger | Recommended response |
 |---|---|---|
 | `pull_storm` | 3+ pulls or tool installs in 24h | Park incoming pulls straight to `NOT NOW` and hold `NOW` for 25 minutes. |
-| `scope_drift` | 3+ out-of-bet paths edited | Revert the detour, or record it with `open-adhd decide`, drop the active bet (`open-adhd bet drop <id>`), then run `open-adhd bet add` with the new paths (queued bets start first). |
 | `unclosed_now` | `NOW` open 24h+ or overwritten 2+ times in 24h | Run `open-adhd now not`, then cut the next `NOW` to a 30-minute slice. |
 | `failure_loop` | 3+ consecutive failures of the same command in 30 min | Stop guessing; read primary docs, isolate a minimal repro, or shrink the thread to a 30-minute slice. |
-| `marathon_rot` | 20+ dirty files or 40+ tool calls since commit | Commit a checkpoint, run `verifier`, and rotate to a fresh session. |
-| `demo_drought` | >7 days without `open-adhd demo` in `prove`/`ship` | Ship and log one small visible slice today. |
-| `notnow_graveyard` | >15 open parked items (`open-adhd parked`) | Spend 15 minutes on `open-adhd parked`: keep at most one, drop stale entries with a reason. |
 
 <Aside type="note" title="Graduate repeated friction into code">
   When the same mistake or pull appears twice, log `open-adhd lesson "<mistake>" --rule "<guard>"` (synced to the latest 15 lines in `AGENTS.md`). Whenever a script, test, or hook can enforce it deterministically, move it out of prose into code.
@@ -60,14 +56,13 @@ For direction, stack, pricing, or gate-override calls, compare two to three opti
 
 ## Weekly view
 
-The coach agent and the weekly sweep workflow were removed. A deterministic weekly line (`open-adhd week`) is planned; until then `open-adhd parked` and `open-adhd patterns` show what a weekly review would look at.
+The coach agent and the weekly sweep workflow were removed. `open-adhd week` replaces them: a deterministic summary of the last 7 days from the home records (threads closed and open, ideas parked and dropped, and what each automatic note led to). Once a week per repo, the first typed prompt of an attended session also shows the person a one-line version (the Monday line); headless runs, sub-agents and briefed sessions get none.
 
 ## Getting started
 
 ```sh title="Terminal"
 open-adhd patterns
 open-adhd triage "Try new CSS framework" --verdict notnow --why "Delete: current styles work"
-open-adhd decide "Keep SQLite for v1?" --options "SQLite|Postgres" --chose SQLite --why "Zero ops" --undo "Migrate schema later"
 open-adhd lesson "Ran two heavy builds at once" --rule "Wrap builds in open-adhd heavy run -- <cmd>"
 ```
 
@@ -76,11 +71,6 @@ open-adhd lesson "Ran two heavy builds at once" --rule "Wrap builds in open-adhd
     title="Role Agent & Workflow"
     description="See how the verifier agent and the tracer workflow fit together."
     href={withBase('/core/agents/')}
-  />
-  <LinkCard
-    title="Stages & Gates"
-    description="See how continue, narrow, pivot, and stop verdicts interact with stages."
-    href={withBase('/core/stages-and-gates/')}
   />
 </CardGrid>
 

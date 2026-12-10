@@ -18,5 +18,4 @@ Start with `open-adhd check --json`. Fix every `fail` item before the `warn` ite
 2. Rehearse download, install, open, pay, activate, update on a clean machine that has never seen the app. Write down the date, the machine and a recording or screenshot.
 
 ## While shipping
-- While the stage is `ship`, open-adhd blocks new files outside the active bet. If a new file is release-critical, add it with `open-adhd bet add`; otherwise park the idea (`open-adhd park`).
 - Irreversible commands (`rm -rf`, force push, `git reset --hard`, DB drops, infrastructure destroy) are stopped until the exact target is shown and the command is re-run with `# open-adhd:confirmed <target>`. Only a person can switch open-adhd off.

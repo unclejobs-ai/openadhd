@@ -19,7 +19,7 @@ Measure skin in the game: emails, money or booked time, never likes.
 
 ## Time box and decision
 - A pretotype takes days; a build bet takes one to two weeks (`open-adhd bet add "…" --paths "src/…" --weeks 2`). Past due means narrow or drop, never a silent extension.
-- Decide out loud with the numbers and record it: `open-adhd verdict continue|narrow|pivot|stop --why "<what the numbers showed>"`. Stopping is progress.
+- Decide out loud with the numbers and write them in the line that closes the thread (`open-adhd done|not|drop "<what the numbers showed>"`). Stopping is progress.
 
 ## Start slow external waits early
 Code signing and notarization, payment and tax approval, and store review have queues of days to weeks. Start them now and write the date next to the item.

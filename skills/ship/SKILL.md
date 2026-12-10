@@ -20,7 +20,7 @@ Ask which one fits, or read the repository and say which you guess and why (READ
 | No clear person, pain or promise, or README, landing page and pricing disagree | [references/aim.md](references/aim.md) | The north star, three non-goals and the first channel are recorded, and the disagreements are listed with the person's answer on which is true. |
 | About to build something big and untested, or "will people want this" | [references/probe.md](references/probe.md) | A falsifiable bet with kill criteria written before the test, a deadline, and a decision (continue, narrow, pivot, stop) recorded once the numbers are in. |
 | Choosing or structuring the stack, design system, hosting or data | [references/stack.md](references/stack.md) | A one-page `docs/ARCHITECTURE.md` the person approved, including the exact command the agent uses to verify its work. |
-| "Almost done", a first release, or entering the ship stage | [references/deliver.md](references/deliver.md) | Every `fail` from `open-adhd check` is fixed and a stranger's path (download, install, open, pay, activate, update) has been rehearsed on a clean machine. |
+| "Almost done" or a first release | [references/deliver.md](references/deliver.md) | Every `fail` from `open-adhd check` is fixed and a stranger's path (download, install, open, pay, activate, update) has been rehearsed on a clean machine. |
 
 Situations overlap in real projects. When two apply, finish the earlier row's list first, because a stack chosen for an unproven promise is the common waste.
 

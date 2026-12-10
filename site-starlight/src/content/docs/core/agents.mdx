@@ -15,13 +15,13 @@ Layer 2 of OpenAdhd ships one role agent prompt in `agents/` and one reference `
 
 ## The verifier
 
-The verifier runs read-only and loads workspace truth through `openadhd_state` or `openadhd_codemode` rather than guessing from chat history. Earlier versions also shipped a sharpener (pre-build reframing) and a coach (weekly sweep). The sharpening steps now live in `skills/focus/references/sharpen-and-verify.md`; the weekly view is planned as a deterministic `open-adhd week` line.
+The verifier runs read-only and loads workspace truth through `openadhd_state` or the CLI (`open-adhd now --json`, `open-adhd check --json`, `git diff`) rather than guessing from chat history. Earlier versions also shipped a sharpener (pre-build reframing) and a coach (weekly sweep). The sharpening steps now live in `skills/focus/references/sharpen-and-verify.md`; the weekly view is the deterministic `open-adhd week` summary.
 
 | Agent & file | Tier | Input & protocol | Output contract |
 |---|---|---|---|
-| `open-adhd-verifier`<br/>`agents/verifier.md` | `reasoning` | Stateless Goldfish; one `openadhd_codemode` preflight auditing `git diff` vs bet paths and `open-adhd check`, then executes the exact oracle command. | `PASS` or `FAIL`, oracle evidence, scope audit, `file:line` defects, optional lesson candidate. |
+| `open-adhd-verifier`<br/>`agents/verifier.md` | `reasoning` | Stateless Goldfish; a three-command preflight (`open-adhd now --json`, `git diff --name-only HEAD`, `open-adhd check --json`) comparing the diff with the thread, then executes the exact oracle command. | `PASS` or `FAIL`, oracle evidence, scope audit, `file:line` defects, optional lesson candidate. |
 
-## Code-Mode workflow template
+## Workflow template
 
 A reference Python script in `workflows/` orchestrates the roles using `call_tool` and `agent` calls (designed for Antigravity `/run-workflow` and adaptable to other Python orchestrators):
 
@@ -32,7 +32,7 @@ A reference Python script in `workflows/` orchestrates the roles using `call_too
 1. Calls `openadhd_state(includePatterns=True)` to load ground truth.
 2. Invokes a read-only `contract-writer` that follows the sharpening steps to produce the ≤ 12-line Bet/NOW contract.
 3. Invokes `tracer-builder` to implement only the thinnest slice inside the listed paths.
-4. Invokes `open-adhd-verifier` in a fresh context to audit scope via `openadhd_codemode` and run the exact `oracle` command.
+4. Invokes `open-adhd-verifier` in a fresh context to compare the diff with the thread and run the exact `oracle` command.
 
 ```python title="workflows/tracer-cycle.py (args)"
 # args.task   — short description of the tracer slice to build

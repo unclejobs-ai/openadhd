@@ -7,12 +7,10 @@ import { execFileSync } from "node:child_process";
 import { resolveLang } from "./i18n.mjs";
 
 export const VERSION = "0.5.0";
-export const STAGES = ["frame", "prove", "ship", "learn", "grow"];
 export const DEFAULT_BUDGET = 1; // active build bets; more ideas wait in the queue
 export const QUEUE_MAX = 2;
 export const DEFAULT_BET_WEEKS = 2;
 export const LESSON_BLOCK_MAX = 15;
-export const VERDICTS = ["continue", "narrow", "pivot", "stop"];
 
 // ---------- state ----------
 export function findRoot(start = process.cwd()) {
@@ -52,23 +50,7 @@ export const readJsonl = (file) => {
 export const ts = () => new Date().toISOString();
 export const days = (ms) => ms / 86400000;
 
-const LOG_MAP = {
-  events: path.join("runtime", "events.jsonl"),
-  now: "now.jsonl",
-  triage: "triage.jsonl",
-  demos: "demos.jsonl",
-  decisions: "decisions.jsonl",
-  lessons: "lessons.jsonl",
-};
-export function readLogs(root, kind, limit = 50) {
-  const rel = LOG_MAP[kind];
-  if (!rel) throw new Error(`Unknown log kind: ${kind}. Use: ${Object.keys(LOG_MAP).join(", ")}`);
-  const rows = kind === "events" ? readEvents(root) : readJsonl(kpath(root, rel));
-  const n = Math.max(1, Math.min(500, Number(limit) || 50));
-  return rows.slice(-n);
-}
-
-export function init(dir, { name, northStar = "", stage = "frame" } = {}) {
+export function init(dir, { name, northStar = "" } = {}) {
   const root = path.resolve(dir);
   if (fs.existsSync(kpath(root, "state.json"))) return { root, created: false };
   fs.mkdirSync(kpath(root, "runtime"), { recursive: true });
@@ -78,16 +60,13 @@ export function init(dir, { name, northStar = "", stage = "frame" } = {}) {
     northStar: { who: "", pain: "", promise: "", sentence: northStar },
     nonGoals: [],
     channel: "",
-    stage,
     budget: DEFAULT_BUDGET,
-    freezeInShip: true,
     bets: [],
-    gates: {},
     createdAt: ts(),
   });
   // NOT NOW lives in the home store (parked.mjs); an older notnow.md is read once and never written.
   const lang = resolveLang();
-  for (const f of ["decisions.jsonl", "lessons.jsonl", "demos.jsonl", "triage.jsonl"]) fs.writeFileSync(kpath(root, f), "");
+  for (const f of ["lessons.jsonl", "triage.jsonl"]) fs.writeFileSync(kpath(root, f), "");
   fs.writeFileSync(
     kpath(root, "refs.md"),
     lang === "ko"
