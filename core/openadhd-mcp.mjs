@@ -75,6 +75,9 @@ function handleAct({ cwd = process.cwd(), action, params = {} } = {}) {
     const r = core.init(dir, { name: params.name, northStar: params.northStar });
     return { ok: true, result: r, compass: core.compass(r.root) };
   }
+  // Removed actions answer before the repo is looked up.
+  if (action === "gate_tick" || action === "stage_next") throw new Error(removedStages(action));
+  if (action === "set" && (params.key === "stage" || params.key === "freeze")) throw new Error(removedStages(`set ${params.key}`));
   const root = requireRoot(dir);
   if (core.isOff(root)) throw new Error("open-adhd is disabled via kill switch.");
   let result = null;
@@ -87,7 +90,6 @@ function handleAct({ cwd = process.cwd(), action, params = {} } = {}) {
       else if (key === "nongoal") s.nonGoals.push(String(value || ""));
       else if (key === "channel") s.channel = String(value || "");
       else if (key === "budget") s.budget = Math.max(1, Number(value) || 1);
-      else if (key === "stage" || key === "freeze") throw new Error(removedStages(`set ${key}`));
       else throw new Error("Unsupported set key");
       fs.writeFileSync(path.join(root, ".openadhd", "state.json"), JSON.stringify(s, null, 2) + "\n");
       result = { key, value };
@@ -135,9 +137,6 @@ function handleAct({ cwd = process.cwd(), action, params = {} } = {}) {
       result = { count };
       break;
     }
-    case "gate_tick":
-    case "stage_next":
-      throw new Error(removedStages(action));
     default:
       throw new Error(`Unknown action: ${action}`);
   }

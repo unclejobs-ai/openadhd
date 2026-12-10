@@ -92,6 +92,8 @@ export function main(argv = process.argv.slice(2)) {
         return 0;
       }
       case "set": {
+        // Removed settings answer before the repo is looked up, so the pointer is shown in any folder.
+        if (args[0] === "stage" || args[0] === "freeze") throw new Error(t("removedStages", { what: `set ${args[0]}` }));
         const root = need(findRoot(cwd));
         const key = args.shift(); const val = args.join(" ");
         const s = load(root);
@@ -100,7 +102,6 @@ export function main(argv = process.argv.slice(2)) {
         else if (key === "nongoal") s.nonGoals.push(val);
         else if (key === "channel") s.channel = val;
         else if (key === "budget") s.budget = Math.max(1, Number(val) || DEFAULT_BUDGET);
-        else if (key === "stage" || key === "freeze") throw new Error(t("removedStages", { what: `set ${key}` }));
         else throw new Error("set north|who|pain|promise|nongoal|channel|budget <value>");
         save(root, s);
         console.log(ko ? "저장했습니다." : "Saved.");
