@@ -5,6 +5,7 @@ import { VERSION, STAGES, DEFAULT_BUDGET, DEFAULT_BET_WEEKS, findRoot, load, sav
 import { betAdd, betDone, notNow, decide, verdict, lesson, demo, setNow, closeNow, nowThing, triage } from "./work.mjs";
 import { lastThread, currentThread, targetThread, keepThread, daysAgo, oneLine } from "./thread.mjs";
 import { openParked, findParked, dropIdea } from "./parked.mjs";
+import { weekReport, weekLines } from "./week.mjs";
 import { check, gate, gateTick, stageNext } from "./check.mjs";
 import { compass, statusSnapshot } from "./compass.mjs";
 import { gitRoot } from "./commands.mjs";
@@ -290,6 +291,14 @@ export function main(argv = process.argv.slice(2)) {
         console.log(rows.length ? rows.map(([k, v]) => `${k}\t${v}`).join("\n") : (ko ? "아직 기록 없음" : "No events yet"));
         return 0;
       }
+      case "week": {
+        // Works with no init: the last days of this repo from the home records.
+        const days = Number(flag(args, "days", 7)) || 7;
+        const r = weekReport({ root: findRoot(cwd), cwd, session: "" }, { days });
+        if (flag(args, "json")) console.log(JSON.stringify(r, null, 2));
+        else console.log(weekLines(r).join("\n"));
+        return 0;
+      }
       case "version":
       case "--version":
         console.log(VERSION);
@@ -314,6 +323,7 @@ export function main(argv = process.argv.slice(2)) {
   open-adhd check [--json] · open-adhd gate [tick <id> --evidence "..."] [--json] · open-adhd stage next
   open-adhd heavy run [--wait sec] -- <cmd>
   open-adhd stats [--json]
+  open-adhd week [--days 7] [--json] · what closed, stayed open, was parked or dropped, and what each note led to
   open-adhd hook [--format claude|agy] <Event>`);
         return cmd ? 1 : 0;
     }

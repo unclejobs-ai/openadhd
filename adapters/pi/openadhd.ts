@@ -133,7 +133,7 @@ export default function openadhd(pi: HostAPI): void {
       typed.delete(session);
       const text = kept?.text ?? event.prompt;
       const p = event.messageType !== "custom" && typeof text === "string"
-        ? threadMoment("prompt", { cwd, session, text, subagent: !!kept?.extension })
+        ? threadMoment("prompt", { cwd, session, text, subagent: !!kept?.extension, attended: !!ctx?.hasUI })
         : { notes: [], user: "", captured: false };
       const notes = [...(pending.get(session) || []), ...p.notes];
       pending.delete(session);

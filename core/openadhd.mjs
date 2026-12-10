@@ -12,6 +12,7 @@ export * from "./state.mjs";
 export * from "./work.mjs";
 export * from "./thread.mjs";
 export * from "./parked.mjs";
+export * from "./week.mjs";
 export * from "./check.mjs";
 export * from "./compass.mjs";
 export * from "./commands.mjs";
