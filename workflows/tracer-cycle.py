@@ -1,4 +1,4 @@
-"""open-adhd Code-Mode workflow template: Sharpen -> Build -> Independent Verify.
+"""open-adhd workflow template: Sharpen -> Build -> Independent Verify.
 
 Designed for Antigravity `/run-workflow` (or adaptable to any Python orchestrator).
 Separates roles cleanly so the builder never grades its own work.
@@ -46,7 +46,7 @@ verdict = agent(
         "Read agents/verifier.md and run an independent PASS/FAIL audit.\n"
         f"Contract:\n{sharpened}\n\n"
         f"Required oracle command: {oracle}\n"
-        "Use openadhd_codemode for scope/check audit and run the exact oracle command."
+        "Compare the diff with the thread (open-adhd now --json), run open-adhd check --json, and run the exact oracle command."
     ),
 )
 

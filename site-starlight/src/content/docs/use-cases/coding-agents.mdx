@@ -38,7 +38,7 @@ A coding agent should not grade its own work. OpenAdhd separates each tracer sli
 
 1. **Pre-build framing (`skills/focus/references/sharpen-and-verify.md`):** Splits Experiment work from Taste work and fixes one primary source and one external oracle command.
 2. **Thin tracer build:** Implements only the smallest slice inside the active bet's file globs.
-3. **Independent verification (`agents/verifier.md`):** Runs read-only in a fresh context, calls `openadhd_codemode` to compare `git diff` against bet paths and `open-adhd check`, and executes the exact oracle command.
+3. **Independent verification (`agents/verifier.md`):** Runs read-only in a fresh context, compares `git diff` with the thread and `open-adhd check`, and executes the exact oracle command.
 
 Claude Code and Antigravity register the verifier agent through their plugins; on Codex, OpenCode, and Pi you pass `agents/verifier.md` to a fresh session yourself.
 
@@ -50,7 +50,7 @@ If a heavy build or full test suite is already running on the machine, a second 
 
 ## Failure loops & context rot rescue
 
-`core/patterns.mjs` watches local `.openadhd/` logs and git status for seven signals, including three consecutive failures of the same command within 30 minutes (`failure_loop`), 20 dirty files or 40 tool calls without a commit (`marathon_rot`), and three pulls in 24 hours (`pull_storm`). When a signal fires, it adds one line to the compass so you can switch to recovery mode in `/open-adhd:focus` or read the response table in `skills/focus/references/signals.md`. See <a href={withBase('/use-cases/triage-and-patterns/')}>Triage &amp; Pattern Recovery</a>.
+`core/patterns.mjs` watches local `.openadhd/` logs for three signals: three consecutive failures of the same command within 30 minutes (`failure_loop`), three pulls in 24 hours (`pull_storm`), and a thread left open (`unclosed_now`). When a signal fires, it adds one line to the compass so you can switch to recovery mode in `/open-adhd:focus` or read the response table in `skills/focus/references/signals.md`. See <a href={withBase('/use-cases/triage-and-patterns/')}>Triage &amp; Pattern Recovery</a>.
 
 ## Getting started
 
@@ -73,7 +73,7 @@ open-adhd triage "New CLI tool" --verdict notnow --why "Wait until Inbox v1 ship
   />
   <LinkCard
     title="CLI & MCP Reference"
-    description="Look up every open-adhd command and the three local MCP tools."
+    description="Look up every open-adhd command and the two local MCP tools."
     href={withBase('/reference/cli-and-mcp/')}
   />
 </CardGrid>

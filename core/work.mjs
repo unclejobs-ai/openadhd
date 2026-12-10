@@ -1,12 +1,12 @@
-// open-adhd core · bets, decisions, lessons, demos, NOW, triage. Split out of openadhd.mjs; the entry file re-exports everything here.
+// open-adhd core · bets, lessons, NOW, triage. Split out of openadhd.mjs; the entry file re-exports everything here.
 import fs from "node:fs";
 import path from "node:path";
 import { resolveLang, t } from "./i18n.mjs";
-import { QUEUE_MAX, DEFAULT_BET_WEEKS, LESSON_BLOCK_MAX, VERDICTS, kpath, load, save, appendJsonl, readJsonl, ts, updateSession } from "./state.mjs";
+import { QUEUE_MAX, DEFAULT_BET_WEEKS, LESSON_BLOCK_MAX, kpath, load, save, appendJsonl, readJsonl, ts } from "./state.mjs";
 import { CLOSE_HOW, setThread, closeThread, currentThread, targetThread } from "./thread.mjs";
 import { parkIdea, dropIdea, resumeParked } from "./parked.mjs";
 
-// ---------- bets / parking / decisions / lessons / demos ----------
+// ---------- bets / parking / lessons ----------
 export function betAdd(root, title, paths = [], weeks = DEFAULT_BET_WEEKS) {
   const s = load(root);
   const active = s.bets.filter((b) => b.status === "active").length;
@@ -41,21 +41,6 @@ export function betDone(root, id, status = "done") {
 export function notNow(target, idea, why = "", source = "cli") {
   return parkIdea(target, idea, { why, source });
 }
-export function decide(root, d) {
-  const rec = { at: ts(), ...d };
-  appendJsonl(kpath(root, "decisions.jsonl"), rec);
-  return rec;
-}
-export function verdict(root, v, why) {
-  if (!VERDICTS.includes(v)) throw new Error(t("verdictInvalid"));
-  if (!why) throw new Error(t("verdictWhyRequired"));
-  const s = load(root);
-  decide(root, { question: `${s.stage} verdict`, options: VERDICTS, chose: v, why, kind: "verdict" });
-  if (v === "stop") { s.stoppedFrom = s.stage; s.stage = "stopped"; }
-  if (v === "pivot") { s.pivots = (s.pivots || 0) + 1; s.stage = "frame"; }
-  save(root, s);
-  return s.stage;
-}
 export function lesson(root, mistake, rule) {
   if (!mistake || !rule) throw new Error(t("lessonUsage"));
   appendJsonl(kpath(root, "lessons.jsonl"), { at: ts(), mistake, rule });
@@ -75,11 +60,6 @@ export function lesson(root, mistake, rule) {
   fs.writeFileSync(file, next);
   return all.length;
 }
-export function demo(root, what) {
-  appendJsonl(kpath(root, "demos.jsonl"), { at: ts(), what });
-  updateSession(root, (ses) => { ses.toolCallsSinceCommit = 0; });
-}
-
 // ---------- NOW / NOT NOW / NEVER (one thing held, 30-second verdict on every pull) ----------
 // NOW is the thread (thread.mjs): kept in the home folder per repo and session, so it works with no init. `target` is a
 // root path or a scope ({ root, cwd, session }). Old .openadhd/now.jsonl rows are brought in once and never rewritten.

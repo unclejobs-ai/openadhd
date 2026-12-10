@@ -100,13 +100,6 @@ test("scope warnings fire once per path", () => {
   assert.ok(!k.evaluateToolCall({ tool: "Edit", input: { file_path: path.join(d, "src/checkout/a.ts") }, cwd: d }).warn);
 });
 
-test("verdicts: stop and pivot are first-class", () => {
-  const d = repo();
-  assert.throws(() => k.verdict(d, "stop"), /--why/);
-  assert.equal(k.verdict(d, "pivot", "대상이 돈을 안 냄"), "frame");
-  assert.equal(k.verdict(d, "stop", "수요 없음"), "stopped");
-});
-
 test("lessons are written into AGENTS.md in one managed block", () => {
   const d = repo();
   fs.writeFileSync(path.join(d, "AGENTS.md"), "# Rules\n");
@@ -173,6 +166,43 @@ test("stages and gates are gone: init writes none, the old commands fail with on
   }
   assert.deepEqual(JSON.parse(run("status", "--json").stdout).gate, undefined);
   assert.equal(JSON.parse(run("status", "--json").stdout).stage, undefined);
+});
+
+test("verdict, decide and demo are folded into closing the thread: each fails with one line naming the replacement and leaves old receipts as they are", () => {
+  const d = repo();
+  const old = { "decisions.jsonl": '{"at":"2026-12-01T00:00:00.000Z","question":"q","chose":"A","why":"w"}\n', "demos.jsonl": '{"at":"2026-12-02T00:00:00.000Z","what":"showed it"}\n' };
+  for (const [f, text] of Object.entries(old)) fs.writeFileSync(path.join(d, ".openadhd", f), text);
+  const run = (...args) => spawnSync(process.execPath, [path.join(import.meta.dirname, "openadhd.mjs"), ...args], { cwd: d, env: { ...process.env, OPENADHD_LANG: "en" }, encoding: "utf8" });
+  const lines = {
+    verdict: ["verdict", "stop", "--why", "no demand"],
+    decide: ["decide", "which db", "--options", "A|B", "--chose", "A", "--why", "simple"],
+    demo: ["demo", "login works"],
+  };
+  const want = {
+    verdict: 'open-adhd verdict was removed: close the thread with `open-adhd done "<artifact>"`, `open-adhd not "<why>"` or `open-adhd drop "<why>"`.',
+    decide: 'open-adhd decide was removed: put the reason in the line that closes the thread (`open-adhd done|not|drop "<why>"`), or in `open-adhd drop "<idea>" --why "<reason>"`.',
+    demo: 'open-adhd demo was removed: what you showed is the artifact of `open-adhd done "<artifact>"`.',
+  };
+  for (const [name, args] of Object.entries(lines)) {
+    const r = run(...args);
+    assert.equal(r.status, 1, name);
+    assert.equal(r.stdout, "", name);
+    assert.equal(r.stderr.trim(), want[name]);
+  }
+  for (const [f, text] of Object.entries(old)) assert.equal(fs.readFileSync(path.join(d, ".openadhd", f), "utf8"), text, f + " is untouched");
+  assert.equal(k.decide, undefined);
+  assert.equal(k.verdict, undefined);
+  assert.equal(k.demo, undefined);
+  assert.equal(k.VERDICTS, undefined);
+  // Closing the thread is the replacement, with the reason in the line.
+  assert.equal(run("now", "ship v0.6").status, 0);
+  assert.equal(run("done", "released v0.6, tagged").status, 0);
+  const th = k.threadsOf({ root: d, cwd: d, session: "" }).at(-1);
+  assert.deepEqual([th.closed, th.output], ["done", "released v0.6, tagged"]);
+  assert.match(run("status").stdout, /open-adhd — demo\./);
+  // A fresh init writes no receipt files.
+  const fresh = repo();
+  assert.deepEqual(["decisions.jsonl", "demos.jsonl"].map((f) => fs.existsSync(path.join(fresh, ".openadhd", f))), [false, false]);
 });
 
 test("check: empty payment, secrets, personal paths, private IPs; tests in code dirs ignored", () => {
@@ -339,9 +369,9 @@ test("records: patterns and stats read home rows for the repo plus old rows in .
   const old = path.join(d, ".openadhd", "runtime", "events.jsonl");
   fs.appendFileSync(old, JSON.stringify({ at: new Date().toISOString(), rule: "heavy-block" }) + "\n");
   for (let i = 0; i < 3; i++) k.hookResponse("PostToolUseFailure", { cwd: d, session_id: "s-r", tool_name: "Bash", tool_input: { command: "npm test" }, error: "x" });
-  assert.equal(k.readLogs(d, "events").filter((r) => r.rule === "tool-failure").length, 3);
-  assert.ok(k.analyzePatterns(d, { lang: "en", session: "s-r", dirtyFiles: 0 }).signals.some((s) => s.id === "failure_loop"));
-  assert.ok(!k.analyzePatterns(d, { lang: "en", session: "s-other", dirtyFiles: 0 }).signals.some((s) => s.id === "failure_loop"), "another session sees no loop");
+  assert.equal(k.readEvents(d).filter((r) => r.rule === "tool-failure").length, 3);
+  assert.ok(k.analyzePatterns(d, { lang: "en", session: "s-r" }).signals.some((s) => s.id === "failure_loop"));
+  assert.ok(!k.analyzePatterns(d, { lang: "en", session: "s-other" }).signals.some((s) => s.id === "failure_loop"), "another session sees no loop");
   const stats = JSON.parse(execFileSync(process.execPath, [path.join(REPO_ROOT, "core", "openadhd.mjs"), "stats", "--json"], { cwd: d, encoding: "utf8" }));
   assert.equal(stats.byRule["heavy-block"], 1, "an old row is still counted");
   assert.equal(stats.byRule["tool-failure"], 3);
@@ -429,7 +459,7 @@ test("pull detection: the corpus of pulls is caught, and briefs, hand-backs, not
   const note = corpus.notPulls.find((p) => p.includes("<task-notification>"));
   const r = k.hookResponse("UserPromptSubmit", { cwd: d, prompt: note });
   assert.doesNotMatch(r?.hookSpecificOutput?.additionalContext || "", /끌린 것/);
-  const pulls = k.readLogs(d, "events", 500).filter((e) => e.rule === "pull-prompt");
+  const pulls = k.readEvents(d).filter((e) => e.rule === "pull-prompt");
   assert.equal(pulls.length, 0);
 });
 
@@ -474,11 +504,11 @@ test("Antigravity PreInvocation does not duplicate pullNote or pull-prompt acros
   assert.deepEqual(inv2, {});
   const inv1Dup = k.hookResponseAgy("PreInvocation", { cwd: d, conversationId: "c1", invocationNum: 1, lastUserInput: "잠깐 이 새 툴 끌린다" });
   assert.deepEqual(inv1Dup, {});
-  const pulls = k.readLogs(d, "events", 50).filter((e) => e.rule === "pull-prompt");
+  const pulls = k.readEvents(d).filter((e) => e.rule === "pull-prompt");
   assert.equal(pulls.length, 1);
 });
 
-test("statusSnapshot and matchPaths work cleanly for Code Mode", () => {
+test("statusSnapshot gives the thread, the bet, patterns and the check in one object", () => {
   const d = repo();
   k.setNow(d, "ship v0.5");
   k.betAdd(d, "core", ["core/**"]);
@@ -487,11 +517,9 @@ test("statusSnapshot and matchPaths work cleanly for Code Mode", () => {
   assert.equal(snap.now, "ship v0.5");
   assert.equal(snap.activeBet.id, "B1");
   assert.ok(snap.patterns && snap.check);
+  assert.equal(k.matchPaths, undefined);
   assert.equal(snap.check.items.find((i) => i.id === "budget").label, "Active bet budget", "check respects explicit lang=en");
   assert.equal(snap.gate, undefined);
-  const mp = k.matchPaths(["core/a.mjs", "skills/focus/SKILL.md"], ["core/**"]);
-  assert.deepEqual(mp.inside, ["core/a.mjs"]);
-  assert.deepEqual(mp.outside, ["skills/focus/SKILL.md"]);
 });
 
 test("Claude Code: failed commands arrive on PostToolUseFailure and trip the failure loop", (t) => {

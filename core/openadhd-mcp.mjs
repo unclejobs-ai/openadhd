@@ -1,18 +1,14 @@
 #!/usr/bin/env node
 // open-adhd-mcp: zero-dependency, 100% local stdio JSON-RPC 2.0 MCP server.
-// Code-Mode-first: exposes 3 compact tools (openadhd_state, openadhd_act, openadhd_codemode)
-// and 4 resources instead of dozens of fine-grained CRUD schemas.
+// Two compact tools (openadhd_state, openadhd_act) instead of dozens of fine-grained CRUD schemas.
 import fs from "node:fs";
 import path from "node:path";
-import vm from "node:vm";
 import readline from "node:readline";
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as core from "./openadhd.mjs";
 import { t } from "./i18n.mjs";
 
 const PROTOCOL_VERSION = "2025-03-26";
-const MAX_OUTPUT_BYTES = 8192;
 
 const TOOLS = [
   {
@@ -33,7 +29,7 @@ const TOOLS = [
   {
     name: "openadhd_act",
     description:
-      "Execute one typed, receipt-audited open-adhd state mutation (init, set, now, now_close, notnow, triage, bet_add, bet_done, bet_drop, decide, verdict, demo, lesson).",
+      "Execute one typed open-adhd state mutation (init, set, now, now_close, notnow, triage, bet_add, bet_done, bet_drop, lesson).",
     inputSchema: {
       type: "object",
       required: ["action"],
@@ -43,8 +39,7 @@ const TOOLS = [
           type: "string",
           enum: [
             "init", "set", "now", "now_close", "notnow", "triage",
-            "bet_add", "bet_done", "bet_drop", "decide", "verdict",
-            "demo", "lesson",
+            "bet_add", "bet_done", "bet_drop", "lesson",
           ],
         },
         params: { type: "object", description: "Action-specific arguments" },
@@ -52,206 +47,25 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
-  {
-    name: "openadhd_codemode",
-    description:
-      "Run a short read-only JavaScript expression/program inside an isolated vm sandbox (<=2000ms, no fs/process/net) with a typed `adhd` API (`state()`, `compass()`, `patterns()`, `check()`, `logs(kind, limit)`, `notnow()`, `refs()`, `git.status()`, `git.diffFiles()`, `git.branches()`, `matchPaths(files, globs)`). Return only the distilled JSON summary (capped at 8KB).",
-    inputSchema: {
-      type: "object",
-      required: ["code"],
-      properties: {
-        cwd: { type: "string", description: "Workspace directory (defaults to server cwd)" },
-        code: { type: "string", description: "JavaScript body that returns a JSON-serializable result (use `return ...`)" },
-        timeoutMs: { type: "number", description: "Sandbox timeout in ms (100..2000, default 1000)" },
-      },
-      additionalProperties: false,
-    },
-  },
 ];
 
-const RESOURCES = [
-  { uri: "open-adhd://compass", name: "open-adhd Compass", mimeType: "text/plain", description: "Compact 3-4 line workspace compass with active pattern signal." },
-  { uri: "open-adhd://patterns", name: "open-adhd Behavioral Patterns", mimeType: "application/json", description: "Adaptive behavioral pattern signals and 14-day builder rhythm." },
-  { uri: "open-adhd://state", name: "open-adhd State Snapshot", mimeType: "application/json", description: "Full structured open-adhd status snapshot." },
-  { uri: "open-adhd://notnow", name: "open-adhd NOT NOW List", mimeType: "text/markdown", description: "Parked ideas and pulls awaiting weekly sweep." },
-];
-
-function gitRun(root, args) {
-  try {
-    return execFileSync("git", ["-C", root, ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 8 << 20,
-    });
-  } catch (e) {
-    return e.stdout ? String(e.stdout) : "";
-  }
-}
-
-function readTextSafe(file) {
-  try { return fs.readFileSync(file, "utf8"); } catch { return ""; }
-}
-
+// Removed with Code Mode: the tool and the four resources fail with one line that names the replacement.
+const CODEMODE_GONE = "openadhd_codemode and the open-adhd:// resources were removed: call openadhd_state for the snapshot, or run the open-adhd CLI with --json (open-adhd status|patterns|parked|check --json).";
+// The thread scope of an MCP call: the Claude Code session it runs in, when the host passes one in the environment,
+// so a call never replaces or closes another session's live thread (thread.mjs).
+const nowScope = (root) => ({ root, cwd: root, session: process.env.CLAUDE_CODE_SESSION_ID || "" });
 function requireRoot(cwd) {
   const root = core.findRoot(cwd || process.cwd());
   if (!root) throw new Error("No open-adhd state found in this workspace. Run openadhd_act(action='init') first.");
   return root;
 }
 
-// The thread scope of an MCP call: the Claude Code session it runs in, when the host passes one in the environment,
-// so a call never replaces or closes another session's live thread (thread.mjs).
-const nowScope = (root) => ({ root, cwd: root, session: process.env.CLAUDE_CODE_SESSION_ID || "" });
-// NOT NOW = the repo's open parked items (parked.mjs), one "- <day> <idea>" line each, as notnow.md used to list them.
-const notNowLines = (root) => core.openParked({ root, cwd: root, session: "" }).map((it) => `- ${String(it.at || "").slice(0, 10)} ${it.text}`);
-function appendAudit(root, entry) {
-  core.logEvent(root, entry);
-}
-
-function truncateJson(str) {
-  if (Buffer.byteLength(str, "utf8") <= MAX_OUTPUT_BYTES) return { text: str, truncated: false };
-  // Binary-search largest UTF-8 safe prefix whose JSON-encoded wrapper stays strictly <= MAX_OUTPUT_BYTES.
-  let lo = 0;
-  let hi = Math.min(str.length, MAX_OUTPUT_BYTES);
-  let best = JSON.stringify({ truncated: true, maxBytes: MAX_OUTPUT_BYTES, preview: "" });
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    // Avoid splitting a UTF-16 surrogate pair
-    const end = mid > 0 && mid < str.length && str.charCodeAt(mid - 1) >= 0xd800 && str.charCodeAt(mid - 1) <= 0xdbff ? mid - 1 : mid;
-    const candidate = JSON.stringify({ truncated: true, maxBytes: MAX_OUTPUT_BYTES, preview: str.slice(0, end) });
-    if (Buffer.byteLength(candidate, "utf8") <= MAX_OUTPUT_BYTES) {
-      best = candidate;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return { text: best, truncated: true };
-}
-
-/**
- * Execute read-only agent JS inside a zero-host-reference node:vm sandbox.
- * Only a primitive JSON string crosses into the guest realm, making prototype/constructor
- * escapes to host process/fs/require impossible.
- */
-export function runCodeMode({ cwd = process.cwd(), code = "", timeoutMs = 1000 } = {}) {
-  const root = requireRoot(cwd);
-  if (core.isOff(root)) throw new Error("open-adhd is disabled via kill switch.");
-  const src = String(code || "").trim();
-  if (!src) throw new Error("code must be a non-empty JavaScript string.");
-  if (src.length > 16384) throw new Error("code exceeds 16KB limit.");
-  if (/\bimport\s*\(/.test(src)) throw new Error("codemode error: dynamic import() is not allowed in sandbox.");
-
-  const timeout = Math.max(100, Math.min(2000, Number(timeoutMs) || 1000));
-  const started = Date.now();
-
-  const needCheck = /\bcheck\b/.test(src);
-  const needGitDiff = /\bdiffFiles\b/.test(src);
-  const needGitBranches = /\bbranches\b/.test(src);
-  const needLogs = /\blogs\b/.test(src);
-
-  const logsData = {};
-  if (needLogs) {
-    for (const kind of ["events", "now", "triage", "demos", "decisions", "lessons"]) {
-      logsData[kind] = core.readLogs(root, kind, 200);
-    }
-  }
-
-  const stateObj = core.load(root);
-  const statusLines = gitRun(root, ["status", "--porcelain"]).split("\n").filter(Boolean);
-  let diffFilesList = [];
-  if (needGitDiff) {
-    const trackedDiff = gitRun(root, ["diff", "--name-only", "HEAD"]).split("\n").filter(Boolean);
-    const porcelainPaths = statusLines.map((l) => l.slice(3).split(" -> ").pop().replace(/^"|"$/g, "")).filter(Boolean);
-    diffFilesList = [...new Set([...trackedDiff, ...porcelainPaths])];
-  }
-
-  const dataPayload = {
-    root,
-    state: stateObj,
-    compass: core.compass(root),
-    patterns: core.analyzePatterns(root),
-    check: needCheck ? core.check(root) : null,
-    logs: logsData,
-    notnow: notNowLines(root),
-    refs: readTextSafe(path.join(root, ".openadhd", "refs.md")),
-    git: {
-      status: statusLines,
-      diffFiles: diffFilesList,
-      branches: needGitBranches ? gitRun(root, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).split("\n").filter(Boolean) : [],
-    },
-  };
-
-  // Pure guest-realm context: zero host objects/functions exposed, eval/new Function disabled, isolated microtask queue.
-  const sandbox = Object.create(null);
-  sandbox.__DATA_JSON__ = JSON.stringify(dataPayload);
-  const ctx = vm.createContext(sandbox, {
-    name: "open-adhd-codemode",
-    codeGeneration: { strings: false, wasm: false },
-    microtaskMode: "afterEvaluate",
-  });
-
-  const guestProgram = `
-"use strict";
-(() => {
-  try { delete globalThis.Promise; } catch {}
-  const __D = JSON.parse(__DATA_JSON__);
-  delete globalThis.__DATA_JSON__;
-  const clone = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
-  const globToRe = (g) => {
-    const esc = String(g).replace(/[.+^$()|[\\]\\\\{}]/g, "\\\\$&").replace(/\\*\\*/g, "\\u0000").replace(/\\*/g, "[^/]*").replace(/\\u0000/g, ".*");
-    return new RegExp("^" + esc + (String(g).endsWith("/") ? ".*" : "(/.*)?") + "$");
-  };
-  const adhd = Object.freeze({
-    state: () => clone(__D.state),
-    compass: () => __D.compass,
-    patterns: () => clone(__D.patterns),
-    check: () => clone(__D.check),
-    logs: (kind, limit = 50) => {
-      const arr = __D.logs[kind] || [];
-      const n = Math.max(1, Math.min(200, Number(limit) || 50));
-      return clone(arr.slice(-n));
-    },
-    notnow: () => clone(__D.notnow),
-    refs: () => __D.refs,
-    git: Object.freeze({
-      status: () => clone(__D.git.status),
-      diffFiles: () => clone(__D.git.diffFiles),
-      branches: () => clone(__D.git.branches),
-    }),
-    matchPaths: (files, globs) => {
-      const res = (globs || []).map(globToRe);
-      const inside = [], outside = [];
-      for (const f of (files || [])) {
-        const norm = String(f).replace(/^\\.\\//, "");
-        if (!res.length || res.some((re) => re.test(norm))) inside.push(norm);
-        else outside.push(norm);
-      }
-      return { inside, outside };
-    },
-  });
-  const __run = (adhd) => {\n${src}\n};
-  const __res = __run(adhd);
-  if (__res && typeof __res.then === "function") {
-    if (typeof __res.catch === "function") __res.catch(() => {});
-    throw new Error("async/Promise returns are not supported in codemode");
-  }
-  return JSON.stringify(__res === undefined ? null : __res);
-})();
-`;
-
-  try {
-    const raw = vm.runInContext(guestProgram, ctx, { timeout, filename: "open-adhd-codemode.js" });
-    const ms = Date.now() - started;
-    appendAudit(root, { rule: "codemode", ok: true, ms });
-    const out = truncateJson(typeof raw === "string" ? raw : "null");
-    return { ok: true, ms, truncated: out.truncated, result: JSON.parse(out.text) };
-  } catch (e) {
-    const ms = Date.now() - started;
-    appendAudit(root, { rule: "codemode", ok: false, ms });
-    throw new Error(`codemode error: ${e.message}`);
-  }
-}
-
+// What a folded action points to: closing the thread (now_close), as in the CLI.
+const FOLDED = {
+  verdict: "close the thread with action now_close (params: did, output, thread); the reason goes in output.",
+  decide: "put the reason in the output of now_close, or park or drop the idea with its reason.",
+  demo: "what you showed is the output of now_close.",
+};
 // Stages and gates were removed; the call fails with the same line as the CLI.
 const removedStages = (what) => t("removedStages", { what });
 
@@ -312,28 +126,10 @@ function handleAct({ cwd = process.cwd(), action, params = {} } = {}) {
       result = { id: params.id, status: action === "bet_done" ? "done" : "dropped", nextActive: next };
       break;
     }
-    case "decide": {
-      if (!params.chose || !params.why) throw new Error("params.chose and params.why are required");
-      result = core.decide(root, {
-        question: String(params.question || ""),
-        options: Array.isArray(params.options) ? params.options : [],
-        chose: String(params.chose),
-        why: String(params.why),
-        undo: String(params.undo || ""),
-      });
-      break;
-    }
-    case "verdict": {
-      const stage = core.verdict(root, String(params.verdict || ""), String(params.why || ""));
-      result = { verdict: params.verdict, stage };
-      break;
-    }
-    case "demo": {
-      if (!params.what) throw new Error("params.what is required");
-      core.demo(root, String(params.what));
-      result = { demo: String(params.what) };
-      break;
-    }
+    case "decide":
+    case "verdict":
+    case "demo":
+      throw new Error(t("removedFolded", { what: action, use: FOLDED[action] }));
     case "lesson": {
       const count = core.lesson(root, String(params.mistake || ""), String(params.rule || ""));
       result = { count };
@@ -363,26 +159,15 @@ export function handleRequest(req) {
         id,
         result: {
           protocolVersion: PROTOCOL_VERSION,
-          capabilities: { tools: {}, resources: {} },
+          capabilities: { tools: {} },
           serverInfo: { name: "open-adhd-mcp", version: core.VERSION },
         },
       };
     }
     if (method === "ping") return { jsonrpc: "2.0", id, result: {} };
     if (method === "tools/list") return { jsonrpc: "2.0", id, result: { tools: TOOLS } };
-    if (method === "resources/list") return { jsonrpc: "2.0", id, result: { resources: RESOURCES } };
-    if (method === "resources/read") {
-      const uri = String(params.uri || "");
-      const root = requireRoot(process.cwd());
-      let text = "";
-      let mimeType = "application/json";
-      if (uri === "open-adhd://compass") { text = core.compass(root); mimeType = "text/plain"; }
-      else if (uri === "open-adhd://patterns") { text = JSON.stringify(core.analyzePatterns(root), null, 2); }
-      else if (uri === "open-adhd://state") { text = JSON.stringify(core.statusSnapshot(root, { includePatterns: true }), null, 2); }
-      else if (uri === "open-adhd://notnow") { text = ["# NOT NOW", "", ...notNowLines(root)].join("\n") + "\n"; mimeType = "text/markdown"; }
-      else return { jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown resource URI: ${uri}` } };
-      return { jsonrpc: "2.0", id, result: { contents: [{ uri, mimeType, text }] } };
-    }
+    if (method === "resources/list") return { jsonrpc: "2.0", id, result: { resources: [] } };
+    if (method === "resources/read") return { jsonrpc: "2.0", id, error: { code: -32602, message: CODEMODE_GONE } };
     if (method === "tools/call") {
       const { name, arguments: args = {} } = params;
       let data;
@@ -396,7 +181,7 @@ export function handleRequest(req) {
       } else if (name === "openadhd_act") {
         data = handleAct(args);
       } else if (name === "openadhd_codemode") {
-        data = runCodeMode(args);
+        throw new Error(CODEMODE_GONE);
       } else {
         return { jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown tool: ${name}` } };
       }

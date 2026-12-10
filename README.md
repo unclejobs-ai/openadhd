@@ -133,22 +133,14 @@ For real protection, rely on your agent's permission system and sandbox.
 
 ## How it works
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/adaptive-loop-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/adaptive-loop-light.svg">
-    <img alt="OpenAdhd pattern engine and MCP server" src="assets/adaptive-loop-dark.svg" width="880">
-  </picture>
-</p>
-
 | Layer | What it is | Where |
 |---|---|---|
 | 1 · Compass | Three lines of state (north star, bet, NOW), injected at session start and when the state changes. | `core/openadhd.mjs` |
 | 2 · Role agent | `open-adhd-verifier` (independent, read-only check of finished work). | `agents/` |
-| 3 · Skills and MCP | Three skills and a local MCP server with three tools: `openadhd_state`, `openadhd_act`, `openadhd_codemode`. | `skills/` · `core/openadhd-mcp.mjs` |
+| 3 · Skills and MCP | Three skills and a local MCP server with two tools: `openadhd_state`, `openadhd_act`. | `skills/` · `core/openadhd-mcp.mjs` |
 | 4 · Hooks | Deterministic guards before and after tool calls. | `hooks/` · `adapters/` |
 
-The pattern engine (`core/patterns.mjs`) reads your local `.openadhd/` logs and git state and looks for seven signals: `pull_storm`, `scope_drift`, `failure_loop`, `marathon_rot`, `unclosed_now`, `demo_drought`, and `notnow_graveyard`. When one fires, it adds a single line to the compass. Nothing leaves your machine.
+The pattern engine (`core/patterns.mjs`) reads your local logs and looks for three signals: `pull_storm`, `failure_loop` and `unclosed_now`. When one fires, it adds a single line to the compass. Nothing leaves your machine.
 
 ## Supported agents
 

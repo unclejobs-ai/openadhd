@@ -58,7 +58,7 @@ function failedShell(cwd, e) {
 }
 
 /**
- * Counts a finished call in its session: the failure streak and the calls since the last commit. Rows are written in
+ * Counts a finished call in its session: the failure streak and the last commit. Rows are written in
  * any repo; the loop warning is given only in an open-adhd root, as before.
  */
 export function recordToolResult({ tool = "", input = {}, error = "", cwd = process.cwd(), session = "" } = {}) {
@@ -78,9 +78,7 @@ export function recordToolResult({ tool = "", input = {}, error = "", cwd = proc
 
     let loopWarn = "", fired = null;
     updateSession(scope, (ses) => {
-      ses.toolCallsSinceCommit = (Number(ses.toolCallsSinceCommit) || 0) + 1;
       if (cmd && /\bgit\s+commit\b/.test(cmd) && !hasError) {
-        ses.toolCallsSinceCommit = 0;
         // Something was done in this session: the close-ask (thread.mjs askClose) waits for it.
         ses.committedAt = ts();
       }

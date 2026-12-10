@@ -20,22 +20,19 @@ import SourceLinks from '../../../components/SourceLinks.astro';
     |---|---|---|
     | `init` | `open-adhd init` `[--name "..."]` | Creates `.openadhd/` state files in the current directory (`--json`). |
     | `status` | `open-adhd status` <code class="nowrap">{'[--json]'}</code> *(alias: `compass`)* | Prints the 3–4 line compass (or a JSON status snapshot with patterns). |
-    | `patterns` | `open-adhd patterns` <code class="nowrap">{'[--json]'}</code> | Shows active mode (`focus/recover/narrow/verify/sweep`), signals, and 14-day rhythm. |
+    | `patterns` | `open-adhd patterns` <code class="nowrap">{'[--json]'}</code> | Shows active mode (`focus/recover/narrow`), signals, and 14-day rhythm. |
     | `now` | `open-adhd now "<one thing>"`<br/>`open-adhd now done\|not` `[--output "..."]` | Shows, sets, or closes the active `NOW` entry (`--json`). |
     | `keep` | `open-adhd keep` <code class="nowrap">{'[--thread <id>] [--json]'}</code> | Keeps the thread for next time (an answer to the close-ask): it stays open and shows at the next session start. |
     | `park` | `open-adhd park "<idea>"` *(old name: `notnow`)* | Parks an idea for this repo in `~/.openadhd/parked.jsonl` (no init) and names the thread to go back to. |
     | `parked` | `open-adhd parked` <code class="nowrap">{'[--json]'}</code> | Lists this repo's parked ideas; `open-adhd now <id>` resumes one. |
     | `drop` (idea) | `open-adhd drop "<idea\|id>" --why "..."` | Remembers a dropped idea in `~/.openadhd/dropped.jsonl`; a later prompt or install naming it gets a one-line recall. Without `--why`, `drop` closes the thread. |
     | `triage` | `open-adhd triage "<pull>"`<br/>`--verdict now\|notnow\|never` `--why "..."` | Logs a 30-second verdict; parks `notnow` or replaces `NOW`. |
-    | `demo` | `open-adhd demo "<what you showed>"` | Logs a visible demo and resets `toolCallsSinceCommit`. |
-  </TabItem>
+      </TabItem>
   <TabItem label="Scope & lessons">
     | Command | Usage | What it does |
     |---|---|---|
     | `set` | `open-adhd set <field> <val>` | Updates `state.json` (`north`, `who`, `pain`, `promise`, `nongoal`, `channel`, `budget`). |
     | `bet` | `open-adhd bet add "<title>" --paths "<glob>"`<br/>`open-adhd bet done\|drop <id>` | Lists bets, opens a scoped bet (default `--weeks 2` and 1 active; up to 2 queued), or closes and promotes queued bets (`--json`). |
-    | `decide` | `open-adhd decide "<question>"`<br/>`--options "A\|B" --chose A --why "..."` | Appends a decision receipt (`--undo "..."`) to `.openadhd/decisions.jsonl`. |
-    | `verdict` | `open-adhd verdict continue\|narrow\|pivot\|stop`<br/>`--why "..."` | Records a bet verdict receipt. |
     | `lesson` | `open-adhd lesson "<mistake>"`<br/>`--rule "<guard>"` | Appends to `lessons.jsonl` and keeps the latest 15 rules in `AGENTS.md`. |
     | `check` | `open-adhd check [--json]` | Runs up to 14 repo hygiene checks and computes a 0–100 score. |
   </TabItem>
@@ -51,32 +48,22 @@ import SourceLinks from '../../../components/SourceLinks.astro';
   </TabItem>
 </Tabs>
 
-## Local MCP server (3 tools)
+## Local MCP server (2 tools)
 
-`open-adhd-mcp` (`core/openadhd-mcp.mjs`) is a zero-dependency stdio JSON-RPC 2.0 server (`2025-03-26`). Instead of exposing dozens of CRUD schemas, it ships three tools:
+`open-adhd-mcp` (`core/openadhd-mcp.mjs`) is a zero-dependency stdio JSON-RPC 2.0 server (`2025-03-26`). Instead of exposing dozens of CRUD schemas, it ships two tools:
 
 | Tool | Inputs | Behavior |
 |---|---|---|
 | `openadhd_state` | `cwd`, `includeCheck` (default `false`), `includePatterns` (default `true`), `lang` (`en`\|`ko`) | Returns compass, north star, active `NOW`, bets, patterns, and optional repo check in one call. |
-| `openadhd_act` | `cwd`, `action`, `params` | Executes one state mutation and returns the refreshed compass. Actions (13): `init`, `set`, `now`, `now_close`, `notnow`, `triage`, `bet_add`, `bet_done`, `bet_drop`, `decide`, `verdict`, `demo`, `lesson`. |
-| `openadhd_codemode` | `cwd`, `code` (`<=16KB`), `timeoutMs` (`100..2000`, default `1000`) | Runs read-only JS inside a `node:vm` context (`strings: false`, `wasm: false`, zero host objects, output `<=8KB`). Exposes 11 `adhd.*` helpers: `state()`, `compass()`, `patterns()`, `check()`, `logs(kind, limit)`, `notnow()`, `refs()`, `git.status()`, `git.diffFiles()`, `git.branches()`, `matchPaths(files, globs)`. |
+| `openadhd_act` | `cwd`, `action`, `params` | Executes one state mutation and returns the refreshed compass. Actions (10): `init`, `set`, `now`, `now_close`, `notnow`, `triage`, `bet_add`, `bet_done`, `bet_drop`, `lesson`. `decide`, `verdict` and `demo` were folded into `now_close`; `gate_tick` and `stage_next` were removed with stages. |
 
-<Aside type="caution" title="Sandbox scope">
-  Node documents `node:vm` as not a security boundary. Treat `openadhd_codemode` as a read-only convenience for the agent's own queries, not as isolation for untrusted code.
-</Aside>
+## Removed: Code Mode and resources
 
-## MCP resources (4 URIs)
-
-| URI | MIME type | Contents |
-|---|---|---|
-| `open-adhd://compass` | `text/plain` | 3–4 line workspace compass with active pattern line. |
-| `open-adhd://patterns` | `application/json` | Behavioral signals and 14-day builder rhythm. |
-| `open-adhd://state` | `application/json` | Full `statusSnapshot` (`includePatterns: true`). |
-| `open-adhd://notnow` | `text/markdown` | This repo's open parked ideas, one `- YYYY-MM-DD idea` line each. |
+`openadhd_codemode` and the four `open-adhd://` resources (`compass`, `patterns`, `state`, `notnow`) were removed. A call to either fails with one line that names `openadhd_state` and the CLI `--json` commands (`open-adhd status|patterns|parked|check --json`). The server no longer advertises the `resources` capability.
 
 ## Locale and environment
 
-`core/i18n.mjs` resolves output language in order: explicit `lang` argument → `OPENADHD_LANG` → `LC_ALL` / `LC_MESSAGES` / `LANG` → `"en"`. Any value starting with `ko` switches compass lines, warnings, and gate labels to Korean.
+`core/i18n.mjs` resolves output language in order: explicit `lang` argument → `OPENADHD_LANG` → `LC_ALL` / `LC_MESSAGES` / `LANG` → `"en"`. Any value starting with `ko` switches compass lines, warnings, and warnings to Korean.
 
 ```sh title="Environment variables"
 # Force Korean output (or "en" for English)

@@ -49,7 +49,7 @@ import SourceLinks from '../../../components/SourceLinks.astro';
   - scope.mjs Glob matching against active bet paths
   - shell.mjs Shell reader (quotes, comments, substitutions, heredocs) for the guard
   - state.mjs .openadhd/ file I/O and session helpers
-  - work.mjs Bets, NOW, triage, decisions, demos, lessons
+  - work.mjs Bets, NOW, triage, lessons
 - hooks/
   - hooks.json Claude Code hook configuration
 - scripts/
@@ -100,7 +100,7 @@ import SourceLinks from '../../../components/SourceLinks.astro';
   - scope.mjs Glob matching against active bet paths
   - shell.mjs Shell reader (quotes, comments, substitutions, heredocs) for the guard
   - state.mjs .openadhd/ file I/O and session helpers
-  - work.mjs Bets, NOW, triage, decisions, demos, lessons
+  - work.mjs Bets, NOW, triage, lessons
 - hooks/
   - hooks.json Claude Code hook configuration
 - scripts/
@@ -136,14 +136,14 @@ Running `open-adhd init` creates `.openadhd/` at the repository root along with 
 |---|---|---|
 | `state.json` | Tracked · `init`, `save`, `openadhd_act` | Schema v2: `name`, `northStar`, `nonGoals`, `channel`, `budget` (`1`), `bets`, `createdAt`. |
 | `notnow.md` | Legacy · read only | Old parked ideas; open lines are brought once into `~/.openadhd/parked.jsonl` and never changed. |
-| `decisions.jsonl` | Tracked · `decide`, `verdict` | Append-only decision receipts (`question`, `options`, `chose`, `why`, `undo`). |
+| `decisions.jsonl` | Legacy · read by nothing | Older decision receipts; no longer written. The file stays where it is. |
 | `lessons.jsonl` | Tracked · `lesson` | Append-only mistake/rule log; latest 15 entries sync into the root `AGENTS.md` block. |
-| `demos.jsonl` | Tracked · `demo` | Visible demo log used for the `demo_drought` (`>7d`) detector. |
+| `demos.jsonl` | Legacy · read by nothing | Older demo log; no longer written. The file stays where it is. |
 | `triage.jsonl` | Tracked · `triage` | 30-second triage verdicts (`what`, `verdict`, `why`, `now`) for `pull_storm` and `pullToNowRatio`. |
 | `now.jsonl` | Legacy · read only | Old daily `NOW` rows, brought once into `~/.openadhd/threads.jsonl` (the thread store, no init needed) and never changed. |
 | `refs.md` | Tracked · `init`, `/open-adhd:ship` | Candidate open-source libraries and templates read by `adhd.refs()`. |
 | `.gitignore` | Tracked · `init` | Ignores `runtime/` and `off`. |
-| `runtime/events.jsonl` | Ignored · `logEvent`, `appendAudit` | Hook audit log (`irreversible`, `forbidden-delete`, `heavy-block`, `scope-warn`, `install-pull`, `pull-prompt`, `killswitch`, `tool-failure`, `codemode`). |
+| `runtime/events.jsonl` | Ignored · `logEvent` | Hook audit log (`irreversible`, `forbidden-delete`, `heavy-block`, `scope-warn`, `install-pull`, `pull-prompt`, `killswitch`, `tool-failure`, `codemode`). |
 | `runtime/session.json` | Ignored · `updateSession` | Tracks `toolCallsSinceCommit`, `failureStreak`, and `lastPullKey`. |
 | `runtime/warned.json` | Ignored · `warnedRecently` | Six-hour (21,600,000 ms) warning deduplication timestamp map. |
 | `runtime/compass.seen` | Ignored · `hookResponse`, `hookResponseAgy` | Last injected `compassHash(root)` to avoid breaking prompt KV caches. |

@@ -2,7 +2,7 @@
 import { resolveLang, verdictLabel, t } from "./i18n.mjs";
 import { analyzePatterns } from "./patterns.mjs";
 import { VERSION, DEFAULT_BUDGET, DEFAULT_BET_WEEKS, findRoot, load, save, init, readEvents, repoOf } from "./state.mjs";
-import { betAdd, betDone, notNow, decide, verdict, lesson, demo, setNow, closeNow, nowThing, triage } from "./work.mjs";
+import { betAdd, betDone, notNow, lesson, setNow, closeNow, nowThing, triage } from "./work.mjs";
 import { lastThread, currentThread, targetThread, keepThread, daysAgo, oneLine } from "./thread.mjs";
 import { openParked, findParked, dropIdea } from "./parked.mjs";
 import { weekReport, weekLines } from "./week.mjs";
@@ -45,6 +45,12 @@ function need(root) {
   if (!root) { console.error(t("noStateErr")); process.exit(2); }
   return root;
 }
+// The replacement each folded command points to (printed with removedFolded).
+const FOLDED = {
+  verdict: 'close the thread with `open-adhd done "<artifact>"`, `open-adhd not "<why>"` or `open-adhd drop "<why>"`.',
+  decide: 'put the reason in the line that closes the thread (`open-adhd done|not|drop "<why>"`), or in `open-adhd drop "<idea>" --why "<reason>"`.',
+  demo: 'what you showed is the artifact of `open-adhd done "<artifact>"`.',
+};
 const str = (v) => (typeof v === "string" ? v : "");
 // The host session a shell command runs in: Claude Code's Bash tool sets CLAUDE_CODE_SESSION_ID; pi's bash tool sets
 // PI_SESSION_ID (pi docs/environment-variables.md). "" in a plain terminal.
@@ -82,7 +88,7 @@ export function main(argv = process.argv.slice(2)) {
         console.log(`open-adhd patterns · mode: ${p.mode} · signals: ${p.signals.length}`);
         if (!p.signals.length) console.log(ko ? "✅ 감지된 주의 패턴 없음" : "✅ No active warning patterns detected.");
         for (const sig of p.signals) console.log(`- [${sig.severity}] ${sig.id}: ${sig.short} → ${sig.action}`);
-        console.log(`rhythm: NOW done ${p.rhythm.nowDone14d}/${p.rhythm.nowDone14d + p.rhythm.nowNot14d} (14d) · pulls 24h=${p.rhythm.pulls24h} · dirty=${p.rhythm.dirtyFiles} · NOT NOW=${p.rhythm.notnowCount}`);
+        console.log(`rhythm: NOW done ${p.rhythm.nowDone14d}/${p.rhythm.nowDone14d + p.rhythm.nowNot14d} (14d) · pulls 24h=${p.rhythm.pulls24h} · NOT NOW=${p.rhythm.notnowCount}`);
         return 0;
       }
       case "set": {
@@ -124,24 +130,11 @@ export function main(argv = process.argv.slice(2)) {
         }
         return 0;
       }
-      case "decide": {
-        const root = need(findRoot(cwd));
-        const options = str(flag(args, "options", "")).split("|").filter(Boolean);
-        const chose = str(flag(args, "chose")); const why = str(flag(args, "why")); const undo = str(flag(args, "undo", ""));
-        if (!chose || !why) throw new Error('open-adhd decide "<question>" --options "A|B" --chose A --why "<reason>" [--undo "<how to undo>"]');
-        decide(root, { question: args.join(" "), options, chose, why, undo });
-        console.log(ko ? "결정 영수증을 남겼습니다: .openadhd/decisions.jsonl" : "Decision receipt recorded: .openadhd/decisions.jsonl");
-        return 0;
-      }
-      case "verdict": {
-        const root = need(findRoot(cwd));
-        const why = str(flag(args, "why"));
-        const st = verdict(root, args[0], why);
-        console.log(ko
-          ? ({ continue: "계속합니다.", narrow: "좁힙니다. 내기를 더 작게 다시 적으세요.", pivot: "방향을 바꿉니다. 0단계(정하기)로 돌아갔습니다.", stop: "멈췄습니다. 접는 것도 진전입니다 — 배운 것을 남기세요." }[args[0]] + ` (단계: ${st})`)
-          : `Verdict recorded: ${args[0]} (stage: ${st})`);
-        return 0;
-      }
+      // Folded into closing the thread (proposal: verdict → close, decide receipts → the why, demo → the artifact).
+      case "decide":
+      case "verdict":
+      case "demo":
+        throw new Error(t("removedFolded", { what: cmd, use: FOLDED[cmd] }));
       case "lesson": {
         const root = need(findRoot(cwd));
         const rule = str(flag(args, "rule"));
@@ -235,12 +228,6 @@ export function main(argv = process.argv.slice(2)) {
           : `Verdict: ${verdictLabel(v, "en")}. ${v === "now" ? "NOW updated — keep it to the thinnest slice." : "Return to NOW: " + (nowThing(root) || "(none)")}`);
         return 0;
       }
-      case "demo": {
-        const root = need(findRoot(cwd));
-        demo(root, args.join(" "));
-        console.log(ko ? "데모를 남겼습니다. 눈에 보이는 진전이 다음 일을 끌고 갑니다." : "Demo recorded. Visible progress pulls the next step forward.");
-        return 0;
-      }
       case "check": {
         const root = findRoot(cwd) || gitRoot(cwd) || cwd;
         const r = check(root);
@@ -298,9 +285,6 @@ export function main(argv = process.argv.slice(2)) {
   open-adhd triage "<pull>" --verdict now|notnow|never --why "..."
   open-adhd set north|who|pain|promise|nongoal|channel|budget <val>
   open-adhd bet add "<title>" --paths "src/a/**" [--weeks 2] | done|drop <id> [--json]
-  open-adhd decide "<question>" --options "A|B" --chose A --why "..." [--undo "..."]
-  open-adhd verdict continue|narrow|pivot|stop --why "..."
-  open-adhd demo "<what you showed>"
   open-adhd lesson "<mistake>" --rule "<guard>"
   open-adhd check [--json]
   open-adhd heavy run [--wait sec] -- <cmd>
