@@ -28,8 +28,7 @@ const TOOLS = [
   },
   {
     name: "openadhd_act",
-    description:
-      "Execute one typed open-adhd state mutation (init, set, now, now_close, notnow, triage, bet_add, bet_done, bet_drop, lesson).",
+    description: "Execute one typed open-adhd state mutation. Select an action and supply its documented params.",
     inputSchema: {
       type: "object",
       required: ["action"],
@@ -42,7 +41,17 @@ const TOOLS = [
             "bet_add", "bet_done", "bet_drop", "lesson",
           ],
         },
-        params: { type: "object", description: "Action-specific arguments" },
+        params: {
+          type: "object",
+          description: [
+            "Arguments by action (? means optional):",
+            "init {name?, northStar?}; set {key: north|who|pain|promise|nongoal|channel|budget, value};",
+            "now {thing}; now_close {did?: boolean (true = done, false = not done; defaults to false), output?, thread? (thread ID)};",
+            "notnow {idea}; triage {what, verdict: now|notnow|never, why?};",
+            "bet_add {title, paths?: string[], weeks?: number (default 2)}; bet_done / bet_drop {id};",
+            "lesson {mistake, rule}. Unless a type is specified, pass strings (use a number for the budget value).",
+          ].join(" "),
+        },
       },
       additionalProperties: false,
     },
