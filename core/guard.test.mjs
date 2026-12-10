@@ -220,10 +220,11 @@ test("kill switch: a command that only names it as text passes; one that sets, c
 test("a block of the original check always stands, except a kill-switch name used only as text", () => {
   for (const command of cases.originalBlocks) assert.ok(legacyCheck(command, d, d) && bash(command).block, command);
   // Property: across every fixture, whatever the original check blocks stays blocked, unless the only reason was the
-  // switch name and the bash reading shows it is text (switchMentionOnly).
+  // switch name and the bash reading shows it is text (switchMentionOnly), or the words of an irreversible command are
+  // quoted text that a printing command holds (destructiveTextOnly; mustPassQuoteOnly).
   for (const command of [...Object.values(cases).flat(), ...switchCases.writesBlock]) {
     const v = legacyCheck(command, d, d);
-    if (v && !(v.rule === "killswitch" && switchMentionOnly(lex(command)))) assert.ok(bash(command).block, command);
+    if (v && !(v.rule === "killswitch" && switchMentionOnly(lex(command))) && !cases.mustPassQuoteOnly.includes(command)) assert.ok(bash(command).block, command);
   }
 });
 
@@ -1112,4 +1113,43 @@ test("a lock that gains an entry open-adhd did not write during a job is left in
   assert.ok(fs.existsSync(stray));
   assert.equal(fs.readdirSync(lockDir()).filter((name) => name.startsWith("run-")).length, 1);
   assert.equal(k.liveHeavy()?.unavailable, true);
+});
+
+test("quote-only text is not blocked: a printing command that holds the words of an irreversible command is not that command", () => {
+  for (const command of cases.mustPassQuoteOnly) assert.deepEqual(bash(command), {}, JSON.stringify(command));
+});
+
+test("a real command, a shell, eval, sh -c, a pipe into a shell and a write to a file stay blocked, with quoted text next to them", () => {
+  for (const command of cases.mustBlockQuoteOnly) assert.ok(bash(command).block, JSON.stringify(command));
+  // The lift is limited to text that starts a command in the original check: DB words in an echo are still blocked.
+  assert.ok(legacyCheck('echo "a; DROP TABLE x"', d, d, () => lex('echo "a; DROP TABLE x"')));
+  assert.equal(legacyCheck('echo "a; git push --force origin main"', d, d, () => lex('echo "a; git push --force origin main"')), null);
+});
+
+test("the confirm marker: the block text names the form that works, and a marker covers only the command it ends", () => {
+  const text = bash("rm -rf build && git status --short").block;
+  assert.match(text, /with this command last and the marker at the very end: `# open-adhd:confirmed build`\./);
+  assert.match(text, /run any other command before it/);
+  // The form the text describes passes: the other commands first, this command last, the marker at the very end ...
+  assert.deepEqual(bash("rm -rf build # open-adhd:confirmed build"), {});
+  assert.deepEqual(bash("git status --short && rm -rf build # open-adhd:confirmed build"), {});
+  assert.deepEqual(bash("git status --short\nrm -rf build # open-adhd:confirmed build"), {});
+  // ... and the form that failed in the wild is still blocked, now with a text that does not promise it: the marker
+  // follows only the last command, and a marker with more lines after it is not read.
+  assert.ok(bash("rm -rf build && git status --short # open-adhd:confirmed build").block);
+  assert.ok(bash("rm -rf build # open-adhd:confirmed build\ngit status --short").block);
+  assert.ok(bash("rm -rf build # open-adhd:confirmed build\nrm -rf dist").block);
+  // The text of a marked-but-blocked line shows the target alone, not the marker it already carried.
+  assert.match(bash("rm -rf build # open-adhd:confirmed build\ngit status --short").block, /confirmed build`\./);
+});
+
+test("the block text never runs a fragment of the command into the marker hint", () => {
+  const long = "git push --force origin " + "feature/".repeat(20) + "x";
+  for (const command of [long, 'git push --force origin "weird branch"', "git push --force origin `x`", 'git push -f origin main"\nEOF"']) {
+    const text = bash(command).block;
+    assert.ok(text, command);
+    assert.match(text, /confirmed (<target>|[^\s"`']+( [^\s"`']+)*)`\./, text);
+    assert.ok(!text.includes("EOF") && !text.includes("weird branch") && !text.includes("feature/feature/feature/"), text);
+  }
+  assert.match(bash("git push --force origin main").block, /confirmed origin main`\./);
 });

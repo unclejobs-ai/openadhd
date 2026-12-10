@@ -41,7 +41,12 @@ const MAX_DEPTH = 16; // deeper substitutions are kept as raw text
 
 class Reader {
   // `incomplete`: a quote, backtick or substitution that never closes; the shell would reject the text.
-  constructor(s, nested, depth = 0) { this.s = s; this.n = s.length; this.nested = nested; this.depth = depth; this.unknown = ODD.test(s); this.incomplete = false; }
+  // `unknown` is true for anything outside the plain subset; a heredoc or here-string alone also makes it true, but not `bare`
+  // (which says that nothing else did), so a command that only has such a document can still be read as plain text.
+  constructor(s, nested, depth = 0) { this.s = s; this.n = s.length; this.nested = nested; this.depth = depth; this.other = ODD.test(s); this.doc = false; this.incomplete = false; }
+  get unknown() { return this.other || this.doc; }
+  set unknown(v) { if (v) this.other = true; }
+  get bare() { return !this.other; }
   open() { this.unknown = true; this.incomplete = true; }
 
   /** Read commands from i. With `stop`, end at an unmatched ")" and return its index (-1 when none closes). */
@@ -221,13 +226,13 @@ class Reader {
     i = this.word(i, w);
     if (i === at) this.unknown = true;
     if (op === "<<" || op === "<<-") {
-      this.unknown = true;
+      this.doc = true;
       const doc = { delim: w.value, quoted: w.quoted || /\\/.test(w.raw), strip: op === "<<-", body: "", cmd: cur };
       cur.docs.push(doc);
       pending.push(doc);
       return i;
     }
-    if (op === "<<<") { this.unknown = true; cur.strings.push(w); return i; }
+    if (op === "<<<") { this.doc = true; cur.strings.push(w); return i; }
     if (!/^(>|>>|<|&>|&>>|>&)$/.test(op) || (fd && !/^[012]$/.test(fd)) || w.dyn || w.glob || w.brace || w.ansi) this.unknown = true;
     cur.redirs.push({ fd, op, target: w });
     return i;
@@ -461,11 +466,12 @@ function substitutionsIn(text, depth) {
  * redirections, heredocs (`docs`), here-strings (`strings`), command substitutions (`subs`), the confirmation
  * marker on its own line (`marker`), the command feeding it through a pipe (`pipeIn`), and whether its output goes
  * into a pipe (`piped`).
- * `unknown` is true when anything outside the plain subset appears, and `incomplete` when a quote, backtick or
+ * `unknown` is true when anything outside the plain subset appears (`bare` is false only when something other than a
+ * heredoc or here-string does), and `incomplete` when a quote, backtick or
  * substitution never closes (the shell cannot read the text). `nested` text never carries a marker.
  */
 export function lex(text, nested = false) {
   const r = new Reader(String(text), nested);
   const out = r.list(0, false);
-  return { cmds: out.cmds, unknown: r.unknown, incomplete: r.incomplete };
+  return { cmds: out.cmds, unknown: r.unknown, bare: r.bare, incomplete: r.incomplete };
 }

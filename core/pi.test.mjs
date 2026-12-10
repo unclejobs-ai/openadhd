@@ -36,7 +36,7 @@ function cli(d, args, env = {}) {
 }
 
 /** One pi process: a fresh adapter instance whose handlers this fake host keeps, run with the repo as cwd. */
-async function piProcess(t, d) {
+async function piProcess(t, d, { widgets = false } = {}) {
   const prev = process.cwd();
   process.chdir(d);
   t.after(() => process.chdir(prev));
@@ -44,9 +44,11 @@ async function piProcess(t, d) {
   const h = {};
   openadhd({ on: (name, fn) => { h[name] = fn; } });
   const shown = [];
-  const ctxOf = (session, entries = []) => ({
+  // With `widgets` the UI has setWidget (as pi has): a line is put there and stays until cleared; `widget` is what is on screen now.
+  const screen = { widget: undefined, set: 0 };
+  const ctxOf = (session, entries = [], hasUI = true) => ({
     sessionManager: { getSessionId: () => session, getEntries: () => entries },
-    hasUI: true, ui: { notify: (text) => shown.push(text) },
+    hasUI, ui: { notify: (text) => shown.push(text), ...(widgets ? { setWidget: (key, lines) => { screen.widget = lines ? lines.join(" ") : undefined; if (lines) screen.set++; } } : {}) },
   });
   /** A prompt as pi runs it: input, then before_agent_start. Returns { model: the appended message, user, result }. */
   const prompt = (session, text, { source = "interactive", expanded = text, sections = {}, entries } = {}) => {
@@ -64,7 +66,7 @@ async function piProcess(t, d) {
   const end = (session, reason = "quit") => h.session_shutdown({ reason }, ctxOf(session));
   const ran = (session, command, { isError = false, out = "ok" } = {}) =>
     h.tool_result({ toolName: "bash", input: { command }, content: [{ type: "text", text: out }], isError }, ctxOf(session));
-  return { h, prompt, start, end, ran, ctxOf };
+  return { h, prompt, start, end, ran, ctxOf, screen };
 }
 
 test("pi gives the same thread, pull, park and dropped-recall notes as the Claude Code hooks, with the same records", TS, async (t) => {
@@ -269,4 +271,54 @@ test("pi: failed calls are counted per session, and the failure loop reaches the
   assert.equal(pi.ran("l-2", "npm test", { isError: true }), undefined, "another session has its own streak");
   pi.ran("l-1", "npm test");
   assert.deepEqual(outcomesOf(d, loop.id), ["recovered"]);
+});
+
+test("pi: the failure loop reaches the model in a repo with no init", TS, async (t) => {
+  const d = plainRepo();
+  const pi = await piProcess(t, d);
+  const fail = () => pi.ran("n-1", "cat missing-file.txt", { isError: true, out: "cat: missing-file.txt: No such file or directory" });
+  assert.equal(fail(), undefined);
+  assert.equal(fail(), undefined);
+  const third = fail();
+  assert.equal(third.content.length, 2);
+  assert.match(third.content[1].text, /cat missing-file\.txt/);
+  assert.equal(eventRows(d).find((e) => e.rule === "tool-failure" && e.id).count, 3);
+});
+
+test("pi: the last-thread line stays on screen, and is recorded as shown only when the person's UI got it", TS, async (t) => {
+  const d = plainRepo();
+  // An earlier session left a thread open.
+  const first = await piProcess(t, d, { widgets: true });
+  first.prompt("p-1", "Fix the login redirect loop on Safari");
+  first.end("p-1");
+  const shownRows = () => eventRows(d).filter((e) => e.rule === "thread-shown" && e.where === "session-start");
+  // No UI (print or json mode): the model gets it, the person does not, and nothing is recorded as shown.
+  const printMode = await piProcess(t, d, { widgets: true });
+  printMode.h.session_start({ reason: "startup" }, printMode.ctxOf("p-print", [], false));
+  assert.equal(printMode.screen.widget, undefined);
+  assert.equal(shownRows().length, 0, "a line nobody saw is not counted");
+  // With a UI: the line is in the widget (not a toast), and the row is written.
+  const ui = await piProcess(t, d, { widgets: true });
+  assert.deepEqual(ui.start("p-2"), "", "no notify toast");
+  assert.match(ui.screen.widget, /^open-adhd · last thread here \(today\): Fix the login redirect loop on Safari · continue, done, or drop\?$/);
+  assert.equal(shownRows().length, 1);
+  // It stays until a turn starts, and then goes.
+  assert.match(ui.screen.widget, /last thread here/);
+  ui.prompt("p-2", "ok, continue with the login fix");
+  assert.equal(ui.screen.widget, undefined, "the next turn clears it");
+});
+
+test("pi: the park offer stays readable until the next turn starts", TS, async (t) => {
+  const d = plainRepo();
+  const pi = await piProcess(t, d, { widgets: true });
+  pi.prompt("q-1", "Fix the login redirect loop on Safari");
+  const pull = pi.prompt("q-1", "should we try Storybook for the components?");
+  assert.equal(pull.user, "", "not a toast");
+  assert.match(pi.screen.widget, /^open-adhd · thread: Fix the login redirect loop on Safari · park this instead\? open-adhd park "<idea>"$/);
+  // Nothing else on pi clears it by itself: only the person's next prompt does.
+  pi.ran("q-1", "ls");
+  pi.h.agent_settled({ aborted: false }, pi.ctxOf("q-1"));
+  assert.match(pi.screen.widget, /park this instead/);
+  pi.prompt("q-1", "yes, park it");
+  assert.equal(pi.screen.widget, undefined);
 });

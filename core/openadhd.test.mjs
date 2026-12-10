@@ -167,7 +167,7 @@ test("stages and gates are gone: init writes none, the old commands fail with on
   // The pointer is shown in a folder with no open-adhd state too.
   const bare = spawnSync(process.execPath, [path.join(import.meta.dirname, "openadhd.mjs"), "set", "stage", "ship"], { cwd: os.tmpdir(), env: { ...process.env, OPENADHD_LANG: "ko" }, encoding: "utf8" });
   assert.equal(bare.status, 1);
-  assert.match(bare.stderr.trim(), /^open-adhd set stage was removed: /);
+  assert.match(bare.stderr.trim(), /^open-adhd set stage은\(는\) 없어졌습니다: /, "a Korean session gets the Korean line");
   assert.deepEqual(JSON.parse(run("status", "--json").stdout).gate, undefined);
   assert.equal(JSON.parse(run("status", "--json").stdout).stage, undefined);
 });
@@ -524,6 +524,20 @@ test("statusSnapshot gives the thread, the bet, patterns and the check in one ob
   assert.equal(k.matchPaths, undefined);
   assert.equal(snap.check.items.find((i) => i.id === "budget").label, "Active bet budget", "check respects explicit lang=en");
   assert.equal(snap.gate, undefined);
+});
+
+test("the failure-loop note needs no init: the third same failure in a plain repo reaches the model", () => {
+  const d = plainRepo();
+  assert.ok(!fs.existsSync(path.join(d, ".openadhd")));
+  const fail = () => k.hookResponse("PostToolUseFailure", { cwd: d, session_id: "loop-1", tool_name: "Bash", tool_input: { command: "cat missing-file.txt" }, error: "Exit code 1\ncat: missing-file.txt: No such file or directory" });
+  assert.equal(fail(), null);
+  assert.equal(fail(), null);
+  const third = fail();
+  assert.match(third.hookSpecificOutput.additionalContext, /failure loop|반복 실패/);
+  assert.match(third.hookSpecificOutput.additionalContext, /cat missing-file\.txt/);
+  const loop = homeRows(d).find((r) => r.rule === "tool-failure" && r.id);
+  assert.equal(loop.count, 3);
+  assert.ok(!fs.existsSync(path.join(d, ".openadhd")), "nothing is written into the repo");
 });
 
 test("Claude Code: failed commands arrive on PostToolUseFailure and trip the failure loop", (t) => {

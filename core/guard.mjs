@@ -15,9 +15,12 @@ import { lex, decodeEscapes, ansiC, afterLeaders } from "./shell.mjs";
 export function legacyCheck(cmd, cwd, root, read = null) {
   if (KILL_SWITCH_TOUCH.test(cmd) && !(read && mentionOnly(read))) return { rule: "killswitch" };
   const { confirmed, parts } = segments(cmd);
+  let textOnlyMention;
   for (const seg of parts) {
     const hit = DESTRUCTIVE.map((d) => ({ d, m: seg.match(d.re) })).find((x) => x.m);
     if (!hit) continue;
+    // Words of an irreversible command that a printing command only holds as text are not that command.
+    if (FROM_START.includes(hit.d) && (textOnlyMention ??= destructiveMentionOnly(read))) continue;
     const target = (hit.d.target(hit.m) || "").trim();
     if (/^rm|find/.test(hit.d.what) || hit.d.what === "xargs rm") {
       const bad = target ? forbiddenTarget(target, cwd, root, hit.d.what === "find -delete") : "";
@@ -74,17 +77,26 @@ function mentionHead(values) {
  * but the screen or a pipe of printing filters (so the name cannot be written into a file or run).
  */
 export function switchMentionOnly(lx) {
-  if (lx.unknown || lx.incomplete) return false;
+  return textOnly(lx, (text) => NAMES_SWITCH.test(text));
+}
+/**
+ * The shared reading of switchMentionOnly and destructiveTextOnly: true when the command reads as a plain list and
+ * every simple command whose words, heredoc or here-string satisfy `named(text)` only prints or reads them (see
+ * switchMentionOnly for the exact conditions).
+ */
+function textOnly(lx, named, { docs = false } = {}) {
+  if (docs ? !lx.bare : lx.unknown) return false;
+  if (lx.incomplete) return false;
   const cmds = lx.cmds;
   for (let i = 0; i < cmds.length; i++) {
     const c = cmds[i];
     const values = c.words.map((w) => w.value);
-    if (c.header || c.words.some((w) => w.subs?.length || w.dyn)) return false;
+    if (c.header || c.subs?.length || c.words.some((w) => w.subs?.length || w.dyn)) return false;
     if (c.assigns.length || SHELL_STATE.has(values[0])) return false;
     if (c.redirs.some((r) => NAMES_SWITCH.test(r.target?.value ?? ""))) return false;
-    const named = c.words.some((w) => NAMES_SWITCH.test(w.value) || NAMES_SWITCH.test(w.raw ?? ""))
-      || c.docs.some((d) => NAMES_SWITCH.test(String(d.body ?? ""))) || c.strings.some((s) => NAMES_SWITCH.test(`${s.value} ${s.raw}`));
-    if (!named) continue;
+    const isNamed = c.words.some((w) => named(w.value) || named(w.raw ?? ""))
+      || c.docs.some((d) => named(String(d.body ?? ""))) || c.strings.some((s) => named(`${s.value} ${s.raw}`));
+    if (!isNamed) continue;
     if (!mentionHead(values) || writesOut(c)) return false;
     for (let j = i + 1; cmds[j - 1].piped && j < cmds.length; j++) {
       const next = cmds[j].words.map((w) => w.value);
@@ -93,8 +105,29 @@ export function switchMentionOnly(lx) {
   }
   return true;
 }
+// The original patterns that read a command from the start of a part (rm, find, git push/reset/clean/branch, dd). Text
+// split at ; && || | and newlines can start such a part inside a quoted string; the others (xargs rm, DB drop, infra
+// destroy) match anywhere, so a quote cannot be told from a command and their blocks always stand.
+const FROM_START = DESTRUCTIVE.filter((d) => d.re.source.startsWith("^"));
+/** True when the text, split like the original check splits, has a part that starts with such a command. */
+const startsCommand = (text) => segments(String(text)).parts.some((seg) => FROM_START.some((d) => d.re.test(seg)));
+/**
+ * True when a FROM_START block of the original check comes only from text that a printing or reading command holds
+ * (an echo of a quoted line, a heredoc to cat, a git commit message), and at least one command holds it. The reading
+ * must be plain (textOnly; a heredoc or here-string is allowed, one with a substitution in it is not) and every command that holds such text must be a printing command whose output goes
+ * nowhere but the screen or a pipe of printing filters. A real command, a shell, an interpreter, eval, sh -c, a pipe
+ * into one, a write to a file and text the reader cannot place (a comment) are never lifted.
+ */
+export function destructiveTextOnly(lx) {
+  let found = false;
+  const ok = textOnly(lx, (text) => { const hit = startsCommand(text); found ||= hit; return hit; }, { docs: true });
+  return ok && found;
+}
 function mentionOnly(read) {
   try { return switchMentionOnly(read()); } catch { return false; }
+}
+function destructiveMentionOnly(read) {
+  try { return !!read && destructiveTextOnly(read()); } catch { return false; }
 }
 
 // ---------- option readers ----------

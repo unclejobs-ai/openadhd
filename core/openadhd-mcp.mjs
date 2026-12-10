@@ -50,7 +50,7 @@ const TOOLS = [
 ];
 
 // Removed with Code Mode: the tool and the four resources fail with one line that names the replacement.
-const CODEMODE_GONE = "openadhd_codemode and the open-adhd:// resources were removed: call openadhd_state for the snapshot, or run the open-adhd CLI with --json (open-adhd status|patterns|parked|check --json).";
+const codemodeGone = () => t("mcpCodemodeGone");
 // The thread scope of an MCP call: the Claude Code session it runs in, when the host passes one in the environment,
 // so a call never replaces or closes another session's live thread (thread.mjs).
 const nowScope = (root) => ({ root, cwd: root, session: process.env.CLAUDE_CODE_SESSION_ID || "" });
@@ -61,11 +61,7 @@ function requireRoot(cwd) {
 }
 
 // What a folded action points to: closing the thread (now_close), as in the CLI.
-const FOLDED = {
-  verdict: "close the thread with action now_close (params: did, output, thread); the reason goes in output.",
-  decide: "put the reason in the output of now_close, or park or drop the idea with its reason.",
-  demo: "what you showed is the output of now_close.",
-};
+const FOLDED = { verdict: "mcpFoldedVerdict", decide: "mcpFoldedDecide", demo: "mcpFoldedDemo" };
 // Stages and gates were removed; the call fails with the same line as the CLI.
 const removedStages = (what) => t("removedStages", { what });
 
@@ -77,7 +73,7 @@ function handleAct({ cwd = process.cwd(), action, params = {} } = {}) {
   }
   // Removed actions answer before the repo is looked up.
   if (action === "gate_tick" || action === "stage_next") throw new Error(removedStages(action));
-  if (FOLDED[action]) throw new Error(t("removedFolded", { what: action, use: FOLDED[action] }));
+  if (FOLDED[action]) throw new Error(t("removedFolded", { what: action, use: t(FOLDED[action]) }));
   if (action === "set" && (params.key === "stage" || params.key === "freeze")) throw new Error(removedStages(`set ${params.key}`));
   const root = requireRoot(dir);
   if (core.isOff(root)) throw new Error("open-adhd is disabled via kill switch.");
@@ -163,7 +159,7 @@ export function handleRequest(req) {
     if (method === "ping") return { jsonrpc: "2.0", id, result: {} };
     if (method === "tools/list") return { jsonrpc: "2.0", id, result: { tools: TOOLS } };
     if (method === "resources/list") return { jsonrpc: "2.0", id, result: { resources: [] } };
-    if (method === "resources/read") return { jsonrpc: "2.0", id, error: { code: -32602, message: CODEMODE_GONE } };
+    if (method === "resources/read") return { jsonrpc: "2.0", id, error: { code: -32602, message: codemodeGone() } };
     if (method === "tools/call") {
       const { name, arguments: args = {} } = params;
       let data;
@@ -177,7 +173,7 @@ export function handleRequest(req) {
       } else if (name === "openadhd_act") {
         data = handleAct(args);
       } else if (name === "openadhd_codemode") {
-        throw new Error(CODEMODE_GONE);
+        throw new Error(codemodeGone());
       } else {
         return { jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown tool: ${name}` } };
       }

@@ -44,11 +44,16 @@ function shellBlock(cmd, cwd, root, host, read) {
 export function shellCommand(tName, input) {
   return !PATCH_TOOLS.test(tName) && (SHELL_TOOLS.test(tName) || !WRITE_TOOLS.test(tName)) ? commandOf(input) : "";
 }
+// The target shown in a block text: one short plain line, or a placeholder (never a fragment of the command's own text).
+function shownTarget(target) {
+  const one = String(target ?? "").replace(/\s*#.*$/s, "").replace(/\s+/g, " ").trim();
+  return one && one.length <= 80 && !/[`"']/.test(one) ? one : "<target>";
+}
 function blockText(v) {
   if (v.rule === "killswitch") return t("killSwitchBlock");
-  if (v.rule === "forbidden-delete") return t("forbiddenDeleteBlock", { target: v.target });
+  if (v.rule === "forbidden-delete") return t("forbiddenDeleteBlock", { target: shownTarget(v.target) });
   if (v.rule === "unknown") return t("unknownTargetBlock", { what: v.what });
-  return t("irreversibleBlock", { what: v.what, target: v.target || "<target>" });
+  return t("irreversibleBlock", { what: v.what, target: shownTarget(v.target) });
 }
 /** The block of a shell call whose check failed: no error lets a shell call through. Never throws. */
 export const GUARD_FAILED = "open-adhd — the guard failed while checking this command, so it is blocked.";
@@ -59,7 +64,7 @@ function failedShell(cwd, e) {
 
 /**
  * Counts a finished call in its session: the failure streak and the last commit. Rows are written in
- * any repo; the loop warning is given only in an open-adhd root, as before.
+ * any repo, and the loop warning is given in any repo (no init needed).
  */
 export function recordToolResult({ tool = "", input = {}, error = "", cwd = process.cwd(), session = "" } = {}) {
   try {
@@ -88,7 +93,7 @@ export function recordToolResult({ tool = "", input = {}, error = "", cwd = proc
           const prev = ses.failureStreak || { sig: "", count: 0 };
           const count = prev.sig === sig ? prev.count + 1 : 1;
           ses.failureStreak = { sig, count, lastAt: ts() };
-          if (count >= 3 && root) {
+          if (count >= 3) {
             loopWarn = t("failureLoopWarn", { sig, count });
             fired = { rule: "tool-failure", tool: tName, sig, count };
           } else logEvent(scope, { rule: "tool-failure", tool: tName, sig, count });
