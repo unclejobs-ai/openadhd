@@ -77,6 +77,7 @@ function handleAct({ cwd = process.cwd(), action, params = {} } = {}) {
   }
   // Removed actions answer before the repo is looked up.
   if (action === "gate_tick" || action === "stage_next") throw new Error(removedStages(action));
+  if (FOLDED[action]) throw new Error(t("removedFolded", { what: action, use: FOLDED[action] }));
   if (action === "set" && (params.key === "stage" || params.key === "freeze")) throw new Error(removedStages(`set ${params.key}`));
   const root = requireRoot(dir);
   if (core.isOff(root)) throw new Error("open-adhd is disabled via kill switch.");
@@ -128,10 +129,6 @@ function handleAct({ cwd = process.cwd(), action, params = {} } = {}) {
       result = { id: params.id, status: action === "bet_done" ? "done" : "dropped", nextActive: next };
       break;
     }
-    case "decide":
-    case "verdict":
-    case "demo":
-      throw new Error(t("removedFolded", { what: action, use: FOLDED[action] }));
     case "lesson": {
       const count = core.lesson(root, String(params.mistake || ""), String(params.rule || ""));
       result = { count };
