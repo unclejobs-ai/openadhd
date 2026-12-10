@@ -124,18 +124,20 @@ function markWeek(repo, key) {
 }
 
 /**
- * The Monday line for the person, for a prompt of an attended session: the first week in this repo that has something to
- * say, once per calendar week (Monday start) per repo. Never for a sub-agent, a session with no id, or a session whose
- * first prompt was not typed by a person (a brief, a notification, a hand-back): that session never gets it. The line
+ * The Monday line for the person, with the first prompt of an attended session (`free`: no other line for the person
+ * is going out with it): the first time in a calendar week (Monday start) that this repo has something to say, once per
+ * repo. Never for a sub-agent, a session with no id, or a session whose first prompt was not typed by a person (a brief,
+ * a notification, a hand-back): that session never gets it. The line
  * goes to the person only, never to the model. Never throws; returns "" when nothing is due.
  */
-export function mondayLine(target, prompt, { attended = false, now = Date.now() } = {}) {
+export function mondayLine(target, prompt, { attended = false, free = true, now = Date.now() } = {}) {
   try {
     const s = asScope(target);
     if (!s.session || isOff(s.root)) return "";
-    let first = "";
-    updateSession(s, (ses) => { ses.firstPrompt ??= isTypedRequest(prompt) ? "typed" : "other"; first = ses.firstPrompt; });
-    if (!attended || first !== "typed" || !isTypedRequest(prompt)) return "";
+    // One chance per session: its first prompt. A session that began with a brief or a notification never gets one.
+    let chance = false;
+    updateSession(s, (ses) => { if (ses.firstPrompt === undefined) { ses.firstPrompt = isTypedRequest(prompt) ? "typed" : "other"; chance = ses.firstPrompt === "typed"; } });
+    if (!chance || !attended || !free) return "";
     const repo = repoOf(s);
     const key = weekStart(now);
     if (readWeek()[repo] === key) return "";

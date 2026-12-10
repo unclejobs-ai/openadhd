@@ -140,7 +140,7 @@ test("the Monday line is not given to a headless run, a sub-agent, a briefed ses
 test("the Monday line is shown after the week's own activity is recorded, and the report counts what followed it", () => {
   const d = plainRepo();
   fixture(d);
-  say(d, "s-a", "Fix the settings page layout");
+  say(d, "s-four", "Fix the settings page layout");
   // The person reviews a parked idea after the line: the report ties the close to the showing.
   const f = cli(d, ["drop", "Rewrite in Rust", "--why", "not now, not ever"]);
   assert.equal(f.code, 0, f.err);
@@ -170,4 +170,15 @@ test("pi: the Monday line is a notify to the person with a UI, and nothing in pr
   run("s-ui", true, "Fix the settings page layout");
   assert.equal(shown.length, 1);
   assert.match(shown[0], MONDAY);
+});
+
+test("the Monday line gives way to another line for the person, and that session does not get it later", () => {
+  const d = plainRepo();
+  fixture(d);
+  const first = say(d, "s-busy", "add a Redis cache for the settings");
+  assert.match(user(first), /you dropped Redis cache here/);
+  assert.doesNotMatch(user(first), MONDAY);
+  assert.doesNotMatch(user(say(d, "s-busy", "Fix the footer")), MONDAY, "no later prompt of that session");
+  assert.equal(readRows("events.jsonl").filter((e) => e.repo === d && e.rule === "week-shown").length, 0);
+  assert.match(user(say(d, "s-next", "Fix the footer")), MONDAY, "the next session gets it");
 });

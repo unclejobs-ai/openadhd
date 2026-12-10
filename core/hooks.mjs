@@ -79,8 +79,8 @@ function threadNotes(scope, { prompt, text, subagent = false, source, attended =
     notes.push(t("pullNote", { now: oneLine(thread.text).replace(/[.。]+$/, "") }));
     if (!user) user = t("pullPark", { thread: oneLine(thread.text) });
   }
-  // The Monday line goes to the person only, in a free slot of an attended session's typed prompt (week.mjs).
-  if (prompt && !subagent && !user) user = mondayLine(scope, text, { attended });
+  // The Monday line goes to the person only, with the first typed prompt of an attended session if nothing else is said (week.mjs).
+  if (prompt && !subagent) { const week = mondayLine(scope, text, { attended, free: !user }); if (week) user = week; }
   return { notes, user, captured };
 }
 /**
