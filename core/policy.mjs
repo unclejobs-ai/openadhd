@@ -59,7 +59,7 @@ function failedShell(cwd, e) {
 
 /**
  * Counts a finished call in its session: the failure streak and the last commit. Rows are written in
- * any repo; the loop warning is given only in an open-adhd root, as before.
+ * any repo, and the loop warning is given in any repo (no init needed).
  */
 export function recordToolResult({ tool = "", input = {}, error = "", cwd = process.cwd(), session = "" } = {}) {
   try {
@@ -88,7 +88,7 @@ export function recordToolResult({ tool = "", input = {}, error = "", cwd = proc
           const prev = ses.failureStreak || { sig: "", count: 0 };
           const count = prev.sig === sig ? prev.count + 1 : 1;
           ses.failureStreak = { sig, count, lastAt: ts() };
-          if (count >= 3 && root) {
+          if (count >= 3) {
             loopWarn = t("failureLoopWarn", { sig, count });
             fired = { rule: "tool-failure", tool: tName, sig, count };
           } else logEvent(scope, { rule: "tool-failure", tool: tName, sig, count });

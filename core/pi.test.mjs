@@ -270,3 +270,15 @@ test("pi: failed calls are counted per session, and the failure loop reaches the
   pi.ran("l-1", "npm test");
   assert.deepEqual(outcomesOf(d, loop.id), ["recovered"]);
 });
+
+test("pi: the failure loop reaches the model in a repo with no init", TS, async (t) => {
+  const d = plainRepo();
+  const pi = await piProcess(t, d);
+  const fail = () => pi.ran("n-1", "cat missing-file.txt", { isError: true, out: "cat: missing-file.txt: No such file or directory" });
+  assert.equal(fail(), undefined);
+  assert.equal(fail(), undefined);
+  const third = fail();
+  assert.equal(third.content.length, 2);
+  assert.match(third.content[1].text, /cat missing-file\.txt/);
+  assert.equal(eventRows(d).find((e) => e.rule === "tool-failure" && e.id).count, 3);
+});
