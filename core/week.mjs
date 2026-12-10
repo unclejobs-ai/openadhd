@@ -19,13 +19,13 @@ const count = (obj, key) => { obj[key] = (obj[key] || 0) + 1; };
 /**
  * What happened in this repo in the last `days` days. Counts only; no prompt or command text is read (the records
  * have none). `notes` is one entry per automatic note or guard block: how often it fired and what the outcome rows
- * of those firings say (outcomes not yet recorded are "open"). Never throws on an empty home.
+ * of those firings say (outcomes not yet recorded are "open"). Never throws on an empty home. The window is the last
+ * `days` days up to `now`, or the exact span `from`..`to` (times in ms) when given.
  */
-export function weekReport(target, { days = 7, now = Date.now() } = {}) {
+export function weekReport(target, { days = 7, now = Date.now(), from = now - days * DAY, to = now } = {}) {
   const s = asScope(target);
   const repo = repoOf(s);
-  const from = now - days * DAY;
-  const inWin = (row) => { const a = at(row); return a >= from && a <= now; };
+  const inWin = (row) => { const a = at(row); return a >= from && a <= to; };
 
   // A session's own thread (just set by the prompt that asks for the line) is not last week.
   const threads = threadsOf(s).filter((th) => !s.session || th.session !== s.session);
@@ -65,7 +65,7 @@ export function weekReport(target, { days = 7, now = Date.now() } = {}) {
     : 0;
 
   return {
-    repo, days, from: new Date(from).toISOString(), to: new Date(now).toISOString(),
+    repo, days, from: new Date(from).toISOString(), to: new Date(to).toISOString(),
     threads: { opened, closed, closedTotal: Object.values(closed).reduce((a, b) => a + b, 0), open: openThreads },
     parked: {
       added: parked.filter(inWin).length, closed: parkedClosed, open: parkedOpen.length,
@@ -107,11 +107,18 @@ export function mondayText(r) {
 
 // ---------- once per week per repo ----------
 const weekFile = () => path.join(homeDir(), "week.json");
+/**
+ * A week is Monday 00:00 to the next Monday 00:00 in the machine's local time zone (the zone `localDay` and "today"
+ * use). `weekStartAt` is the start of the week a time falls in, in ms; it moves by calendar days, so a clock change
+ * inside the week does not shift it.
+ */
+export function weekStartAt(time = Date.now(), weeksBack = 0) {
+  const d = new Date(time);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7) - 7 * weeksBack).getTime();
+}
 /** The local Monday ("YYYY-MM-DD") of the week a time falls in. */
 export function weekStart(time = Date.now()) {
-  const d = new Date(time);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return localDay(d.getTime());
+  return localDay(weekStartAt(time));
 }
 const readWeek = () => { try { return JSON.parse(fs.readFileSync(weekFile(), "utf8")) || {}; } catch { return {}; } };
 function markWeek(repo, key) {
@@ -125,8 +132,8 @@ function markWeek(repo, key) {
 
 /**
  * The Monday line for the person, with the first prompt of an attended session (`free`: no other line for the person
- * is going out with it): the first time in a calendar week (Monday start) that this repo has something to say, once per
- * repo. Never for a sub-agent, a session with no id, or a session whose first prompt was not typed by a person (a brief,
+ * is going out with it): the first time in a calendar week (Monday 00:00 local time to the next) that this repo has
+ * something to say about the previous complete week, once per repo. Never for a sub-agent, a session with no id, or a session whose first prompt was not typed by a person (a brief,
  * a notification, a hand-back): that session never gets it. The line
  * goes to the person only, never to the model. Never throws; returns "" when nothing is due.
  */
@@ -141,7 +148,8 @@ export function mondayLine(target, prompt, { attended = false, free = true, now 
     const repo = repoOf(s);
     const key = weekStart(now);
     if (readWeek()[repo] === key) return "";
-    const text = mondayText(weekReport(s, { now }));
+    // The previous complete week, Monday 00:00 to Sunday 23:59:59.999 (this week's own work is not "last week").
+    const text = mondayText(weekReport(s, { now, from: weekStartAt(now, 1), to: weekStartAt(now) - 1 }));
     if (!text) return "";
     markWeek(repo, key);
     logEvent(s, { rule: "week-shown", week: key });
