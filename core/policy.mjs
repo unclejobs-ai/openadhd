@@ -44,11 +44,16 @@ function shellBlock(cmd, cwd, root, host, read) {
 export function shellCommand(tName, input) {
   return !PATCH_TOOLS.test(tName) && (SHELL_TOOLS.test(tName) || !WRITE_TOOLS.test(tName)) ? commandOf(input) : "";
 }
+// The target shown in a block text: one short plain line, or a placeholder (never a fragment of the command's own text).
+function shownTarget(target) {
+  const one = String(target ?? "").replace(/\s*#.*$/s, "").replace(/\s+/g, " ").trim();
+  return one && one.length <= 80 && !/[`"']/.test(one) ? one : "<target>";
+}
 function blockText(v) {
   if (v.rule === "killswitch") return t("killSwitchBlock");
-  if (v.rule === "forbidden-delete") return t("forbiddenDeleteBlock", { target: v.target });
+  if (v.rule === "forbidden-delete") return t("forbiddenDeleteBlock", { target: shownTarget(v.target) });
   if (v.rule === "unknown") return t("unknownTargetBlock", { what: v.what });
-  return t("irreversibleBlock", { what: v.what, target: v.target || "<target>" });
+  return t("irreversibleBlock", { what: v.what, target: shownTarget(v.target) });
 }
 /** The block of a shell call whose check failed: no error lets a shell call through. Never throws. */
 export const GUARD_FAILED = "open-adhd — the guard failed while checking this command, so it is blocked.";
