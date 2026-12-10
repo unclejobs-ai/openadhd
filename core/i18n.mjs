@@ -92,6 +92,10 @@ const STRINGS = {
     foldedVerdict: 'close the thread with `open-adhd done "<artifact>"`, `open-adhd not "<why>"` or `open-adhd drop "<why>"`.',
     foldedDecide: 'put the reason in the line that closes the thread (`open-adhd done|not|drop "<why>"`), or in `open-adhd drop "<idea>" --why "<reason>"`.',
     foldedDemo: 'what you showed is the artifact of `open-adhd done "<artifact>"`.',
+    mcpFoldedVerdict: "close the thread with action now_close (params: did, output, thread); the reason goes in output.",
+    mcpFoldedDecide: "put the reason in the output of now_close, or park or drop the idea with its reason.",
+    mcpFoldedDemo: "what you showed is the output of now_close.",
+    mcpCodemodeGone: "openadhd_codemode and the open-adhd:// resources were removed: call openadhd_state for the snapshot, or run the open-adhd CLI with --json (open-adhd status|patterns|parked|check --json).",
   },
   ko: {
     none: "없음",
@@ -164,6 +168,10 @@ const STRINGS = {
     foldedVerdict: '일을 닫으려면 `open-adhd done "<낸 것>"`, `open-adhd not "<이유>"`, `open-adhd drop "<이유>"`를 쓰세요.',
     foldedDecide: '이유는 일을 닫는 줄에 적으세요(`open-adhd done|not|drop "<이유>"`). 아이디어는 `open-adhd drop "<아이디어>" --why "<이유>"`.',
     foldedDemo: '보여 준 것이 `open-adhd done "<낸 것>"`의 낸 것입니다.',
+    mcpFoldedVerdict: "일을 닫으려면 now_close 동작을 쓰세요(params: did, output, thread). 이유는 output에 적습니다.",
+    mcpFoldedDecide: "이유는 now_close의 output에 적거나, 아이디어는 이유와 함께 미루거나 버리세요.",
+    mcpFoldedDemo: "보여 준 것이 now_close의 output입니다.",
+    mcpCodemodeGone: "openadhd_codemode와 open-adhd:// 자료는 없어졌습니다: 상태는 openadhd_state를 부르거나 open-adhd CLI를 --json으로 실행하세요(open-adhd status|patterns|parked|check --json).",
   },
 };
 

@@ -1,4 +1,5 @@
 import "./fixture-env.test.mjs";
+process.env.OPENADHD_LANG = "en";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
