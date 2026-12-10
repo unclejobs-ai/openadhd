@@ -7,7 +7,7 @@
 // before_agent_start also adds the compass, frozen per session: Pi passes systemPrompt as a string, omp as string[].
 // Installed as a symlink; omp imports the real path. Pi loads through jiti — if the import fails there,
 // copy the core/ folder next to this file (see DESIGN.md).
-import { findRoot, isOff, compass, evaluateToolCall, recordToolResult, threadMoment, scopeOf, updateSession } from "../../core/openadhd.mjs";
+import { findRoot, isOff, compass, evaluateToolCall, recordToolResult, threadMoment, threadShown, scopeOf, updateSession } from "../../core/openadhd.mjs";
 
 interface ToolCallEvent { toolName: string; input: unknown }
 interface TextContent { type: "text"; text: string }
@@ -23,14 +23,35 @@ interface SettledEvent { aborted?: boolean }
 // records, failure streaks and warning dedupe are kept per session. omp may pass no ctx: then the repo is the scope.
 interface HandlerContext {
   sessionManager?: { getSessionId?: () => string; getEntries?: () => { type?: string }[] };
-  hasUI?: boolean; ui?: { notify?: (text: string, level?: string) => void };
+  hasUI?: boolean; ui?: { notify?: (text: string, level?: string) => void; setWidget?: (key: string, content: string[] | undefined) => void };
 }
 const sessionOf = (ctx?: HandlerContext): string => {
   try { const id = ctx?.sessionManager?.getSessionId?.(); return typeof id === "string" ? id : ""; } catch { return ""; }
 };
-// The line for the person (Claude Code's systemMessage). Pi shows notify only with a UI (not in -p or json mode).
-const notify = (ctx: HandlerContext | undefined, text: string): void => {
-  try { if (text && ctx?.hasUI) ctx.ui?.notify?.(text, "info"); } catch {}
+// The line for the person (Claude Code's systemMessage), with a UI only (not in -p or json mode). A notify toast
+// disappears after a few seconds, so the line is put in a widget above the editor (docs/extensions.md, setWidget),
+// where it stays until the person acts: the next prompt clears it (clearLine) before its own line, if any, is shown.
+// Hosts with no widget fall back to a notify. Returns true when the line was handed to the UI.
+const WIDGET = "open-adhd";
+const wrap = (text: string, width: number): string[] => {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    if (line && line.length + 1 + word.length > width) { lines.push(line); line = word; } else line = line ? line + " " + word : word;
+  }
+  return line ? [...lines, line] : lines;
+};
+const notify = (ctx: HandlerContext | undefined, text: string): boolean => {
+  try {
+    if (!text || !ctx?.hasUI || !ctx.ui) return false;
+    if (typeof ctx.ui.setWidget === "function") ctx.ui.setWidget(WIDGET, wrap(text, Math.max(40, (process.stdout?.columns || 100) - 4)));
+    else if (typeof ctx.ui.notify === "function") ctx.ui.notify(text, "info");
+    else return false;
+    return true;
+  } catch { return false; }
+};
+const clearLine = (ctx: HandlerContext | undefined): void => {
+  try { if (ctx?.hasUI) ctx.ui?.setWidget?.(WIDGET, undefined); } catch {}
 };
 const textOf = (content: unknown[]): string =>
   content.map((c) => (c && typeof c === "object" && (c as TextContent).type === "text" ? String((c as TextContent).text ?? "") : "")).join("\n").trim();
@@ -83,7 +104,8 @@ export default function openadhd(pi: HostAPI): void {
       else if (source === "startup" && (ctx?.sessionManager?.getEntries?.() || []).some((e) => e?.type === "message")) source = "resume";
       const m = threadMoment("start", { cwd: process.cwd(), session, source });
       if (m.notes.length) pending.set(session, m.notes);
-      notify(ctx, m.user);
+      // "Shown" is recorded only when the line reached the person's UI (not in print or json mode).
+      if (notify(ctx, m.user) && m.shown) threadShown(scopeOf(process.cwd(), session), m.shown, "session-start");
     } catch {}
     return undefined;
   });
@@ -131,6 +153,8 @@ export default function openadhd(pi: HostAPI): void {
       // A run started by a prompt (typed, RPC, or sent by an extension), not by an extension's custom message.
       const kept = typed.get(session);
       typed.delete(session);
+      // The line of the last moment (the park offer, the close question) stays until this turn starts.
+      clearLine(ctx);
       const text = kept?.text ?? event.prompt;
       const p = event.messageType !== "custom" && typeof text === "string"
         ? threadMoment("prompt", { cwd, session, text, subagent: !!kept?.extension, attended: !!ctx?.hasUI })
