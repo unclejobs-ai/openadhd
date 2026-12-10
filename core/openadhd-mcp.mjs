@@ -9,6 +9,7 @@ import readline from "node:readline";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as core from "./openadhd.mjs";
+import { t } from "./i18n.mjs";
 
 const PROTOCOL_VERSION = "2025-03-26";
 const MAX_OUTPUT_BYTES = 8192;
@@ -17,7 +18,7 @@ const TOOLS = [
   {
     name: "openadhd_state",
     description:
-      "Read compact open-adhd workspace snapshot in one call: compass, stage, north star, active NOW, active/queued bets, gate status, behavioral patterns, and optional repo check.",
+      "Read compact open-adhd workspace snapshot in one call: compass, north star, active NOW, active/queued bets, behavioral patterns, and optional repo check.",
     inputSchema: {
       type: "object",
       properties: {
@@ -32,7 +33,7 @@ const TOOLS = [
   {
     name: "openadhd_act",
     description:
-      "Execute one typed, receipt-audited open-adhd state mutation (init, set, now, now_close, notnow, triage, bet_add, bet_done, bet_drop, decide, verdict, demo, lesson, gate_tick, stage_next).",
+      "Execute one typed, receipt-audited open-adhd state mutation (init, set, now, now_close, notnow, triage, bet_add, bet_done, bet_drop, decide, verdict, demo, lesson).",
     inputSchema: {
       type: "object",
       required: ["action"],
@@ -43,7 +44,7 @@ const TOOLS = [
           enum: [
             "init", "set", "now", "now_close", "notnow", "triage",
             "bet_add", "bet_done", "bet_drop", "decide", "verdict",
-            "demo", "lesson", "gate_tick", "stage_next",
+            "demo", "lesson",
           ],
         },
         params: { type: "object", description: "Action-specific arguments" },
@@ -54,7 +55,7 @@ const TOOLS = [
   {
     name: "openadhd_codemode",
     description:
-      "Run a short read-only JavaScript expression/program inside an isolated vm sandbox (<=2000ms, no fs/process/net) with a typed `adhd` API (`state()`, `compass()`, `patterns()`, `check()`, `gate()`, `logs(kind, limit)`, `notnow()`, `refs()`, `git.status()`, `git.diffFiles()`, `git.branches()`, `matchPaths(files, globs)`). Return only the distilled JSON summary (capped at 8KB).",
+      "Run a short read-only JavaScript expression/program inside an isolated vm sandbox (<=2000ms, no fs/process/net) with a typed `adhd` API (`state()`, `compass()`, `patterns()`, `check()`, `logs(kind, limit)`, `notnow()`, `refs()`, `git.status()`, `git.diffFiles()`, `git.branches()`, `matchPaths(files, globs)`). Return only the distilled JSON summary (capped at 8KB).",
     inputSchema: {
       type: "object",
       required: ["code"],
@@ -143,7 +144,7 @@ export function runCodeMode({ cwd = process.cwd(), code = "", timeoutMs = 1000 }
   const timeout = Math.max(100, Math.min(2000, Number(timeoutMs) || 1000));
   const started = Date.now();
 
-  const needCheck = /\b(check|gate)\b/.test(src);
+  const needCheck = /\bcheck\b/.test(src);
   const needGitDiff = /\bdiffFiles\b/.test(src);
   const needGitBranches = /\bbranches\b/.test(src);
   const needLogs = /\blogs\b/.test(src);
@@ -156,13 +157,6 @@ export function runCodeMode({ cwd = process.cwd(), code = "", timeoutMs = 1000 }
   }
 
   const stateObj = core.load(root);
-  const gatesByStage = {};
-  if (needCheck) {
-    for (const st of [...core.STAGES, stateObj.stage]) {
-      if (st && !gatesByStage[st]) gatesByStage[st] = core.gate(root, st);
-    }
-  }
-
   const statusLines = gitRun(root, ["status", "--porcelain"]).split("\n").filter(Boolean);
   let diffFilesList = [];
   if (needGitDiff) {
@@ -177,7 +171,6 @@ export function runCodeMode({ cwd = process.cwd(), code = "", timeoutMs = 1000 }
     compass: core.compass(root),
     patterns: core.analyzePatterns(root),
     check: needCheck ? core.check(root) : null,
-    gates: gatesByStage,
     logs: logsData,
     notnow: notNowLines(root),
     refs: readTextSafe(path.join(root, ".openadhd", "refs.md")),
@@ -213,7 +206,6 @@ export function runCodeMode({ cwd = process.cwd(), code = "", timeoutMs = 1000 }
     compass: () => __D.compass,
     patterns: () => clone(__D.patterns),
     check: () => clone(__D.check),
-    gate: (stage) => clone(__D.gates[stage || __D.state.stage] || null),
     logs: (kind, limit = 50) => {
       const arr = __D.logs[kind] || [];
       const n = Math.max(1, Math.min(200, Number(limit) || 50));
@@ -260,10 +252,13 @@ export function runCodeMode({ cwd = process.cwd(), code = "", timeoutMs = 1000 }
   }
 }
 
+// Stages and gates were removed; the call fails with the same line as the CLI.
+const removedStages = (what) => t("removedStages", { what });
+
 function handleAct({ cwd = process.cwd(), action, params = {} } = {}) {
   const dir = cwd || process.cwd();
   if (action === "init") {
-    const r = core.init(dir, { name: params.name, northStar: params.northStar, stage: params.stage });
+    const r = core.init(dir, { name: params.name, northStar: params.northStar });
     return { ok: true, result: r, compass: core.compass(r.root) };
   }
   const root = requireRoot(dir);
@@ -278,11 +273,7 @@ function handleAct({ cwd = process.cwd(), action, params = {} } = {}) {
       else if (key === "nongoal") s.nonGoals.push(String(value || ""));
       else if (key === "channel") s.channel = String(value || "");
       else if (key === "budget") s.budget = Math.max(1, Number(value) || 1);
-      else if (key === "stage") {
-        if (![...core.STAGES, "stopped"].includes(value)) throw new Error(`Invalid stage: ${value}`);
-        core.decide(root, { question: "direct stage change", chose: value, why: String(params.why || "openadhd_act set stage"), from: s.stage });
-        s.stage = value;
-      } else if (key === "freeze") s.freezeInShip = value !== false && value !== "off";
+      else if (key === "stage" || key === "freeze") throw new Error(removedStages(`set ${key}`));
       else throw new Error("Unsupported set key");
       fs.writeFileSync(path.join(root, ".openadhd", "state.json"), JSON.stringify(s, null, 2) + "\n");
       result = { key, value };
@@ -348,16 +339,9 @@ function handleAct({ cwd = process.cwd(), action, params = {} } = {}) {
       result = { count };
       break;
     }
-    case "gate_tick": {
-      core.gateTick(root, String(params.id || ""), String(params.evidence || ""), params.stage);
-      result = { id: params.id, ticked: true };
-      break;
-    }
-    case "stage_next": {
-      const stage = core.stageNext(root, { force: Boolean(params.force), why: String(params.why || "") });
-      result = { stage };
-      break;
-    }
+    case "gate_tick":
+    case "stage_next":
+      throw new Error(removedStages(action));
     default:
       throw new Error(`Unknown action: ${action}`);
   }

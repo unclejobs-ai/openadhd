@@ -1,12 +1,12 @@
 // open-adhd core · command-line interface (`open-adhd <command>`).
-import { resolveLang, stageLabel, verdictLabel, t } from "./i18n.mjs";
+import { resolveLang, verdictLabel, t } from "./i18n.mjs";
 import { analyzePatterns } from "./patterns.mjs";
-import { VERSION, STAGES, DEFAULT_BUDGET, DEFAULT_BET_WEEKS, findRoot, load, save, init, readEvents, repoOf } from "./state.mjs";
+import { VERSION, DEFAULT_BUDGET, DEFAULT_BET_WEEKS, findRoot, load, save, init, readEvents, repoOf } from "./state.mjs";
 import { betAdd, betDone, notNow, decide, verdict, lesson, demo, setNow, closeNow, nowThing, triage } from "./work.mjs";
 import { lastThread, currentThread, targetThread, keepThread, daysAgo, oneLine } from "./thread.mjs";
 import { openParked, findParked, dropIdea } from "./parked.mjs";
 import { weekReport, weekLines } from "./week.mjs";
-import { check, gate, gateTick, stageNext } from "./check.mjs";
+import { check } from "./check.mjs";
 import { compass, statusSnapshot } from "./compass.mjs";
 import { gitRoot } from "./commands.mjs";
 import { heavyRun } from "./heavy.mjs";
@@ -94,9 +94,8 @@ export function main(argv = process.argv.slice(2)) {
         else if (key === "nongoal") s.nonGoals.push(val);
         else if (key === "channel") s.channel = val;
         else if (key === "budget") s.budget = Math.max(1, Number(val) || DEFAULT_BUDGET);
-        else if (key === "stage") { if (![...STAGES, "stopped"].includes(val)) throw new Error("stage: " + STAGES.join(", ")); decide(root, { question: "direct stage change", chose: val, why: "open-adhd set stage", from: s.stage }); s.stage = val; }
-        else if (key === "freeze") s.freezeInShip = val !== "off";
-        else throw new Error("set north|who|pain|promise|nongoal|channel|budget|stage|freeze <value>");
+        else if (key === "stage" || key === "freeze") throw new Error(t("removedStages", { what: `set ${key}` }));
+        else throw new Error("set north|who|pain|promise|nongoal|channel|budget <value>");
         save(root, s);
         console.log(ko ? "저장했습니다." : "Saved.");
         return 0;
@@ -250,27 +249,10 @@ export function main(argv = process.argv.slice(2)) {
         for (const i of r.items) console.log(`${ICON[i.status]} ${i.label}${i.detail ? " — " + i.detail : ""}`);
         return 0;
       }
-      case "gate": {
-        const root = need(findRoot(cwd));
-        const asJson = !!flag(args, "json");
-        if (args[0] === "tick") {
-          gateTick(root, args[1], str(flag(args, "evidence")));
-          console.log(ko ? `${args[1]}: 근거와 함께 체크했습니다.` : `${args[1]}: checked with evidence.`);
-          return 0;
-        }
-        const g = gate(root, str(flag(args, "stage")) || undefined);
-        if (asJson) { console.log(JSON.stringify(g, null, 2)); return 0; }
-        console.log(`gate · ${g.stage} (${stageLabel(g.stage)}) · ${g.passed ? (ko ? "통과" : "passed") : (ko ? "아직" : "pending")}`);
-        for (const i of g.items) console.log(`${i.passed ? "✅" : "⬜"} ${i.label}${i.auto ? " [auto]" : (ko ? " [근거]" : " [evidence]")} — ${i.detail}`);
-        return 0;
-      }
-      case "stage": {
-        const root = need(findRoot(cwd));
-        if (args[0] !== "next") throw new Error('open-adhd stage next [--force --why "..."]');
-        const force = !!flag(args, "force");
-        console.log(`${ko ? "다음 단계" : "Next stage"}: ${stageNext(root, { force, why: str(flag(args, "why", "")) })}`);
-        return 0;
-      }
+      case "gate":
+      case "stage":
+        // Removed: a pointer, not a silent success.
+        throw new Error(t("removedStages", { what: cmd }));
       case "heavy": {
         if (args[0] !== "run") throw new Error("open-adhd heavy run [--wait sec] -- <cmd>");
         const wait = Number(flag(args, "wait", 3600)) || 3600;
@@ -314,13 +296,13 @@ export function main(argv = process.argv.slice(2)) {
   open-adhd park "<idea>" · open-adhd parked [--json] · any repo, no init (notnow is the old name)
   open-adhd drop "<idea>" --why "<reason>" · remembered: a later prompt or install naming it says so
   open-adhd triage "<pull>" --verdict now|notnow|never --why "..."
-  open-adhd set north|who|pain|promise|nongoal|channel|budget|stage|freeze <val>
+  open-adhd set north|who|pain|promise|nongoal|channel|budget <val>
   open-adhd bet add "<title>" --paths "src/a/**" [--weeks 2] | done|drop <id> [--json]
   open-adhd decide "<question>" --options "A|B" --chose A --why "..." [--undo "..."]
   open-adhd verdict continue|narrow|pivot|stop --why "..."
   open-adhd demo "<what you showed>"
   open-adhd lesson "<mistake>" --rule "<guard>"
-  open-adhd check [--json] · open-adhd gate [tick <id> --evidence "..."] [--json] · open-adhd stage next
+  open-adhd check [--json]
   open-adhd heavy run [--wait sec] -- <cmd>
   open-adhd stats [--json]
   open-adhd week [--days 7] [--json] · what closed, stayed open, was parked or dropped, and what each note led to

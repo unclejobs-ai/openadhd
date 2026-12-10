@@ -25,7 +25,6 @@ const hooks: HookItem[] = [
 	{ key: 'Check', chip: 'irreversible' },
 	{ key: 'Queue', chip: 'heavy run' },
 	{ key: 'Warn per path', chip: '6h' },
-	{ key: 'Freeze', chip: 'ship-freeze' },
 ];
 
 const sides: SideCard[] = [
@@ -43,7 +42,7 @@ const steps: StepItem[] = [
 	{ num: 3, row: 7, title: 'Sharpen', meta: 'Experiment vs Taste', nextLabel: 'Build' },
 	{ num: 4, row: 9, title: 'Build one slice', meta: 'Stay inside bet paths', nextLabel: 'Audit' },
 	{ num: 5, row: 11, title: 'Verify', meta: 'Fresh · read-only', nextLabel: 'PASS', stackFeedback: 'FAIL: fix → back to 4' },
-	{ num: 6, row: 13, title: 'Demo & gate', chip: 'open-adhd demo', human: { text: 'Decide the release', connLabel: 'ship?', connDir: 'right' } },
+	{ num: 6, row: 13, title: 'Demo', chip: 'open-adhd demo', human: { text: 'Decide the release', connLabel: 'ship?', connDir: 'right' } },
 ];
 
 const wideRails = [

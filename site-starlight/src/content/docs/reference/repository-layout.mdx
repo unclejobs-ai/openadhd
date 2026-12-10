@@ -29,7 +29,7 @@ import SourceLinks from '../../../components/SourceLinks.astro';
   - verifier.md Stateless read-only Goldfish verifier
 - assets/ Dark and light SVG diagrams for README plus icon.svg
 - core/
-  - check.mjs Repo check (up to 14 items) and 20 stage gates
+  - check.mjs Repo check (up to 14 items)
   - cli.mjs Command parser and help output
   - commands.mjs Destructive, pull, and write-target matchers
   - compass.mjs 3–4 line compass + hash for KV-cache stability
@@ -80,7 +80,7 @@ import SourceLinks from '../../../components/SourceLinks.astro';
   - verifier.md Stateless read-only Goldfish verifier
 - assets/ Dark and light SVG diagrams for README plus icon.svg
 - core/
-  - check.mjs Repo check (up to 14 items) and 20 stage gates
+  - check.mjs Repo check (up to 14 items)
   - cli.mjs Command parser and help output
   - commands.mjs Destructive, pull, and write-target matchers
   - compass.mjs 3–4 line compass + hash for KV-cache stability
@@ -124,7 +124,6 @@ import SourceLinks from '../../../components/SourceLinks.astro';
 - LICENSE
 - PHILOSOPHY.md
 - README.md
-- ROADMAP.md
 - install.mjs Dry-run-first installer (`--apply`, `--only`, `--uninstall`, `--doctor`)
 - package.json Node >=20 ESM manifest, bin entries, 0 runtime dependencies
 </FileTree>
@@ -135,16 +134,16 @@ Running `open-adhd init` creates `.openadhd/` at the repository root along with 
 
 | Path (under `.openadhd/`) | Status & writer | Purpose |
 |---|---|---|
-| `state.json` | Tracked · `init`, `save`, `openadhd_act` | Schema v2: `name`, `northStar`, `nonGoals`, `channel`, `stage`, `budget` (`1`), `freezeInShip` (`true`), `bets`, `gates`, `createdAt`. |
+| `state.json` | Tracked · `init`, `save`, `openadhd_act` | Schema v2: `name`, `northStar`, `nonGoals`, `channel`, `budget` (`1`), `bets`, `createdAt`. |
 | `notnow.md` | Legacy · read only | Old parked ideas; open lines are brought once into `~/.openadhd/parked.jsonl` and never changed. |
-| `decisions.jsonl` | Tracked · `decide`, `verdict`, `stage next --force` | Append-only decision receipts (`question`, `options`, `chose`, `why`, `undo`). |
+| `decisions.jsonl` | Tracked · `decide`, `verdict` | Append-only decision receipts (`question`, `options`, `chose`, `why`, `undo`). |
 | `lessons.jsonl` | Tracked · `lesson` | Append-only mistake/rule log; latest 15 entries sync into the root `AGENTS.md` block. |
 | `demos.jsonl` | Tracked · `demo` | Visible demo log used for the `demo_drought` (`>7d`) detector. |
 | `triage.jsonl` | Tracked · `triage` | 30-second triage verdicts (`what`, `verdict`, `why`, `now`) for `pull_storm` and `pullToNowRatio`. |
 | `now.jsonl` | Legacy · read only | Old daily `NOW` rows, brought once into `~/.openadhd/threads.jsonl` (the thread store, no init needed) and never changed. |
 | `refs.md` | Tracked · `init`, `/open-adhd:ship` | Candidate open-source libraries and templates read by `adhd.refs()`. |
 | `.gitignore` | Tracked · `init` | Ignores `runtime/` and `off`. |
-| `runtime/events.jsonl` | Ignored · `logEvent`, `appendAudit` | Hook audit log (`irreversible`, `forbidden-delete`, `heavy-block`, `ship-freeze`, `scope-warn`, `install-pull`, `pull-prompt`, `killswitch`, `tool-failure`, `codemode`). |
+| `runtime/events.jsonl` | Ignored · `logEvent`, `appendAudit` | Hook audit log (`irreversible`, `forbidden-delete`, `heavy-block`, `scope-warn`, `install-pull`, `pull-prompt`, `killswitch`, `tool-failure`, `codemode`). |
 | `runtime/session.json` | Ignored · `updateSession` | Tracks `toolCallsSinceCommit`, `failureStreak`, and `lastPullKey`. |
 | `runtime/warned.json` | Ignored · `warnedRecently` | Six-hour (21,600,000 ms) warning deduplication timestamp map. |
 | `runtime/compass.seen` | Ignored · `hookResponse`, `hookResponseAgy` | Last injected `compassHash(root)` to avoid breaking prompt KV caches. |

@@ -7,7 +7,7 @@ import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as k from "./openadhd.mjs";
-import { runCodeMode } from "./openadhd-mcp.mjs";
+import { runCodeMode, handleRequest } from "./openadhd-mcp.mjs";
 
 const MCP_BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "openadhd-mcp.mjs");
 
@@ -167,4 +167,23 @@ test("Claude Code plugin: MCP server is declared only in plugin.json and starts 
   const [init] = await sendRpc(d, [{ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } } }], argv);
   assert.equal(init.id, 1);
   assert.ok(init.result?.serverInfo?.name, "initialize answered by the manifest's server");
+});
+
+test("openadhd_act: stage and gate actions fail with one line naming the replacement; the snapshot has no stage or gate", () => {
+  const d = repo();
+  const prev = process.cwd();
+  const act = (action, params = {}) => handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "openadhd_act", arguments: { cwd: d, action, params } } }).result;
+  for (const [action, params, what] of [["gate_tick", { id: "ci", evidence: "x" }, "gate_tick"], ["stage_next", {}, "stage_next"], ["set", { key: "stage", value: "ship" }, "set stage"], ["set", { key: "freeze", value: "off" }, "set freeze"]]) {
+    const r = act(action, params);
+    assert.equal(r.isError, true, action);
+    const { error } = JSON.parse(r.content[0].text);
+    assert.equal(error, `open-adhd ${what} was removed: stages and gates are gone. For the checklist of where your product is, use /open-adhd:ship; for repo health, run \`open-adhd check\`.`);
+  }
+  assert.equal(handleRequest({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }).result.tools.find((t) => t.name === "openadhd_act").inputSchema.properties.action.enum.some((a) => /gate|stage/.test(a)), false);
+  process.chdir(d);
+  try {
+    const snap = JSON.parse(handleRequest({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "openadhd_state", arguments: { cwd: d } } }).result.content[0].text);
+    assert.equal(snap.stage, undefined);
+    assert.equal(snap.gate, undefined);
+  } finally { process.chdir(prev); }
 });

@@ -1,12 +1,12 @@
 // open-adhd core · compass text and status snapshot. Split out of openadhd.mjs; the entry file re-exports everything here.
 import fs from "node:fs";
-import { resolveLang, stageLabel, t } from "./i18n.mjs";
+import { resolveLang, t } from "./i18n.mjs";
 import { analyzePatterns } from "./patterns.mjs";
-import { VERSION, STAGES, kpath, load, days } from "./state.mjs";
+import { VERSION, kpath, load, days } from "./state.mjs";
 import { nowThing } from "./work.mjs";
 import { currentThread } from "./thread.mjs";
 import { openParked } from "./parked.mjs";
-import { check, gate } from "./check.mjs";
+import { check } from "./check.mjs";
 
 // ---------- compass (facts, short, KV-cache friendly) ----------
 export function compass(root, { lang = resolveLang(), includePattern = true, session = "" } = {}) {
@@ -20,10 +20,9 @@ export function compass(root, { lang = resolveLang(), includePattern = true, ses
     const due = left === null ? "" : left < 0 ? ` · ${t("dueOverdue", { n: -left }, lang)}` : ` · ${t("dueLeft", { n: left }, lang)}`;
     return `${b.id} ${b.title}${b.paths?.length ? ` (${b.paths.join(", ")})` : ""}${due}`;
   }).join(" / ") || t("none", {}, lang);
-  const idx = STAGES.indexOf(s.stage) >= 0 ? STAGES.indexOf(s.stage) + " " : "";
   const nonGoals = s.nonGoals?.length ? t("compassNonGoals", { items: s.nonGoals.slice(0, 3).join(" · ") }, lang) : "";
   const out = [
-    t("compassLine1", { name: s.name, idx, stage: stageLabel(s.stage, lang), north: ns || t("notSet", {}, lang) }, lang),
+    t("compassLine1", { name: s.name, north: ns || t("notSet", {}, lang) }, lang),
     t("compassLine2", { bet, queued, parked, nonGoals }, lang),
     t("compassLine3", { now: nowThing({ root, cwd: root, session }) || t("noNowHint", {}, lang) }, lang),
   ];
@@ -55,15 +54,12 @@ export function statusSnapshot(root, { includeCheck = false, includePatterns = t
     root,
     lang: resolveLang(lang),
     compass: compass(root, { lang, includePattern: includePatterns }),
-    stage: s.stage,
-    stageLabel: stageLabel(s.stage, lang),
     northStar: s.northStar,
     nonGoals: s.nonGoals || [],
     channel: s.channel || "",
     now: nowThing(root) || null,
     activeBet,
     queuedBets,
-    gate: gate(root, undefined, { lang }),
   };
   if (includePatterns) snap.patterns = analyzePatterns(root, { lang });
   if (includeCheck) snap.check = check(root, { lang });

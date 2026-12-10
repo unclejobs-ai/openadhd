@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { main } from "./cli.mjs";
 
 export { analyzePatterns, normalizeCommandSig } from "./patterns.mjs";
-export { resolveLang, stageLabel, verdictLabel } from "./i18n.mjs";
+export { resolveLang, verdictLabel } from "./i18n.mjs";
 export * from "./state.mjs";
 export * from "./work.mjs";
 export * from "./thread.mjs";

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as k from "./openadhd.mjs";
 
@@ -24,10 +24,10 @@ const bash = (d, command) => k.evaluateToolCall({ tool: "Bash", input: { command
 test("init, compass is short and factual (ko and en)", () => {
   const d = repo();
   const cKo = k.compass(d, { lang: "ko" });
-  assert.match(cKo, /정하기 단계/);
+  assert.doesNotMatch(cKo, /단계/, "no stage in the compass");
   assert.ok(cKo.length < 450, "compass should stay small: " + cKo.length);
   const cEn = k.compass(d, { lang: "en" });
-  assert.match(cEn, /stage 0 frame/);
+  assert.doesNotMatch(cEn, /stage/i, "no stage in the compass");
   assert.ok(cEn.length < 450, "en compass should stay small: " + cEn.length);
 });
 
@@ -85,8 +85,9 @@ test("patch tools: no command checks on patch text, scope checks on patch paths"
   const v = k.evaluateToolCall({ tool: "apply_patch", input: { command: patch }, cwd: d });
   assert.ok(!v.block, "patch text must not trip the DROP TABLE rule");
   assert.match(v.warn || "", /범위/);
-  const s = k.load(d); s.stage = "ship"; fs.writeFileSync(path.join(d, ".openadhd", "state.json"), JSON.stringify(s));
-  assert.ok(k.evaluateToolCall({ tool: "patch", input: { patchText: patch }, cwd: d }).block, "ship freeze applies to patch adds");
+  // There is no ship freeze: even a repo whose old state.json still says stage "ship" is not blocked on new files.
+  const s = k.load(d); s.stage = "ship"; s.freezeInShip = true; fs.writeFileSync(path.join(d, ".openadhd", "state.json"), JSON.stringify(s));
+  assert.ok(!k.evaluateToolCall({ tool: "patch", input: { patchText: patch }, cwd: d, blocksOnly: true }).block, "no ship freeze on patch adds");
   assert.deepEqual(k.patchPaths("[src/a.ts#1a2b]\nfoo").map((x) => x.path), ["src/a.ts"]);
 });
 
@@ -104,7 +105,6 @@ test("verdicts: stop and pivot are first-class", () => {
   assert.throws(() => k.verdict(d, "stop"), /--why/);
   assert.equal(k.verdict(d, "pivot", "대상이 돈을 안 냄"), "frame");
   assert.equal(k.verdict(d, "stop", "수요 없음"), "stopped");
-  assert.throws(() => k.stageNext(d), /멈춤/);
 });
 
 test("lessons are written into AGENTS.md in one managed block", () => {
@@ -154,11 +154,25 @@ test("lessons block caps AGENTS.md at latest 15 while keeping full lessons.jsonl
   }
 });
 
-test("gate needs evidence; stage next needs a passed gate or a reason", () => {
+test("stages and gates are gone: init writes none, the old commands fail with one line naming the replacement", () => {
   const d = repo();
-  assert.throws(() => k.gateTick(d, "commitment", ""), /근거/);
-  assert.throws(() => k.stageNext(d), /관문/);
-  assert.equal(k.stageNext(d, { force: true, why: "실험" }), "prove");
+  const st = k.load(d);
+  assert.equal(st.stage, undefined);
+  assert.equal(st.gates, undefined);
+  assert.equal(st.freezeInShip, undefined);
+  assert.equal(k.stageNext, undefined);
+  assert.equal(k.gate, undefined);
+  assert.equal(k.STAGES, undefined);
+  const run = (...args) => spawnSync(process.execPath, [path.join(import.meta.dirname, "openadhd.mjs"), ...args], { cwd: d, env: { ...process.env, OPENADHD_LANG: "en" }, encoding: "utf8" });
+  for (const args of [["stage", "next"], ["gate"], ["gate", "tick", "commitment", "--evidence", "x"], ["set", "stage", "ship"], ["set", "freeze", "off"]]) {
+    const r = run(...args);
+    assert.equal(r.status, 1, args.join(" "));
+    assert.equal(r.stdout, "", "nothing on stdout");
+    assert.match(r.stderr.trim(), /^open-adhd (stage|gate|set stage|set freeze) was removed: stages and gates are gone\. .*\/open-adhd:ship.*`open-adhd check`\.$/, args.join(" "));
+    assert.equal(r.stderr.trim().split("\n").length, 1, "one line");
+  }
+  assert.deepEqual(JSON.parse(run("status", "--json").stdout).gate, undefined);
+  assert.equal(JSON.parse(run("status", "--json").stdout).stage, undefined);
 });
 
 test("check: empty payment, secrets, personal paths, private IPs; tests in code dirs ignored", () => {
@@ -469,12 +483,12 @@ test("statusSnapshot and matchPaths work cleanly for Code Mode", () => {
   k.setNow(d, "ship v0.5");
   k.betAdd(d, "core", ["core/**"]);
   const snap = k.statusSnapshot(d, { includeCheck: true, includePatterns: true, lang: "en" });
-  assert.equal(snap.stage, "frame");
+  assert.equal(snap.stage, undefined);
   assert.equal(snap.now, "ship v0.5");
   assert.equal(snap.activeBet.id, "B1");
   assert.ok(snap.patterns && snap.check);
   assert.equal(snap.check.items.find((i) => i.id === "budget").label, "Active bet budget", "check respects explicit lang=en");
-  assert.equal(snap.gate.items.find((i) => i.id === "northStar").label, "One-sentence north star", "gate respects explicit lang=en");
+  assert.equal(snap.gate, undefined);
   const mp = k.matchPaths(["core/a.mjs", "skills/focus/SKILL.md"], ["core/**"]);
   assert.deepEqual(mp.inside, ["core/a.mjs"]);
   assert.deepEqual(mp.outside, ["skills/focus/SKILL.md"]);

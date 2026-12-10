@@ -38,7 +38,7 @@ The human — never the agent — records the verdict (`now`, `notnow`, or `neve
 
 Keep at most one active bet and two queued bets, each scoped with `--paths` and a 1–2 week due date. Overdue bets are narrowed or dropped rather than silently extended.
 
-For direction, stack, pricing, or gate-override calls, compare two to three options across cost, risk, and reversibility, then record a receipt in `.openadhd/decisions.jsonl` with `open-adhd decide`.
+For direction, stack or pricing calls, compare two to three options across cost, risk, and reversibility, then record a receipt in `.openadhd/decisions.jsonl` with `open-adhd decide`.
 
 ## Seven behavioral signals
 
@@ -76,11 +76,6 @@ open-adhd lesson "Ran two heavy builds at once" --rule "Wrap builds in open-adhd
     title="Role Agent & Workflow"
     description="See how the verifier agent and the tracer workflow fit together."
     href={withBase('/core/agents/')}
-  />
-  <LinkCard
-    title="Stages & Gates"
-    description="See how continue, narrow, pivot, and stop verdicts interact with stages."
-    href={withBase('/core/stages-and-gates/')}
   />
 </CardGrid>
 

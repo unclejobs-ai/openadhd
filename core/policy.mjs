@@ -1,10 +1,9 @@
 // open-adhd core · tool-call policy: decide block / warn for one call, count failures (shared by every adapter).
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { t } from "./i18n.mjs";
 import { normalizeCommandSig } from "./patterns.mjs";
-import { STAGES, load, isOff, ts, logEvent, updateSession, warnedRecently, scopeOf, hash, fire, settle } from "./state.mjs";
+import { load, isOff, ts, logEvent, updateSession, warnedRecently, scopeOf, hash, fire, settle } from "./state.mjs";
 import { nowThing } from "./work.mjs";
 import { recallDropped } from "./parked.mjs";
 import { SHELL_TOOLS, WRITE_TOOLS, PATCH_TOOLS, INSTALL_CMD, segments, expandHome, commandOf, writeTargets } from "./commands.mjs";
@@ -191,7 +190,7 @@ function shellCall(tName, cmd, cwd, blocksOnly, deadline, session) {
   return {};
 }
 
-/** A write, patch or other call: block (kill switch, ship freeze), warn or {}. Errors fail open (evaluateToolCall). */
+/** A write, patch or other call: block (kill switch), warn or {}. Errors fail open (evaluateToolCall). */
 function otherCall(tName, input, cwd, blocksOnly, session) {
   const scope = scopeOf(cwd, session);
   const root = scope.root;
@@ -206,7 +205,7 @@ function otherCall(tName, input, cwd, blocksOnly, session) {
       return { block: t("killSwitchBlock") };
     }
   }
-  if (!root) return {};
+  if (!root || blocksOnly) return {};
   const s = load(root);
   const active = s.bets.filter((b) => b.status === "active");
   const outside = [];
@@ -214,19 +213,8 @@ function otherCall(tName, input, cwd, blocksOnly, session) {
     const abs = path.resolve(cwd, expandHome(w.path));
     const rel = path.relative(root, abs);
     if (rel.startsWith("..") || ALWAYS_OK.test(rel)) continue;
-    const inside = insideBets(rel, active);
-    const isNew = w.kind === "add" || (w.kind === "write" && !fs.existsSync(abs));
-    if (s.stage === "ship" && s.freezeInShip && inside === false && isNew) {
-      record({ rule: "ship-freeze", path: rel });
-      return { block: t("shipFreezeBlock", { rel }) };
-    }
-    if (blocksOnly) continue;
-    if (inside === false) outside.push(rel);
-    if (inside === null && STAGES.indexOf(s.stage) <= 1 && !active.length && !warnedRecently(scope, "nobet")) {
-      return { warn: t("noBetWarn") };
-    }
+    if (insideBets(rel, active) === false) outside.push(rel);
   }
-  if (blocksOnly) return {};
   const fresh = outside.filter((rel) => !warnedRecently(scope, "scope:" + rel));
   if (fresh.length) {
     logEvent(scope, { rule: "scope-warn", paths: fresh });

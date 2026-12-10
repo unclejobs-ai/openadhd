@@ -7,7 +7,6 @@ import { execFileSync } from "node:child_process";
 import { resolveLang } from "./i18n.mjs";
 
 export const VERSION = "0.5.0";
-export const STAGES = ["frame", "prove", "ship", "learn", "grow"];
 export const DEFAULT_BUDGET = 1; // active build bets; more ideas wait in the queue
 export const QUEUE_MAX = 2;
 export const DEFAULT_BET_WEEKS = 2;
@@ -68,7 +67,7 @@ export function readLogs(root, kind, limit = 50) {
   return rows.slice(-n);
 }
 
-export function init(dir, { name, northStar = "", stage = "frame" } = {}) {
+export function init(dir, { name, northStar = "" } = {}) {
   const root = path.resolve(dir);
   if (fs.existsSync(kpath(root, "state.json"))) return { root, created: false };
   fs.mkdirSync(kpath(root, "runtime"), { recursive: true });
@@ -78,11 +77,8 @@ export function init(dir, { name, northStar = "", stage = "frame" } = {}) {
     northStar: { who: "", pain: "", promise: "", sentence: northStar },
     nonGoals: [],
     channel: "",
-    stage,
     budget: DEFAULT_BUDGET,
-    freezeInShip: true,
     bets: [],
-    gates: {},
     createdAt: ts(),
   });
   // NOT NOW lives in the home store (parked.mjs); an older notnow.md is read once and never written.
