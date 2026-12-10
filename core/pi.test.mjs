@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import * as k from "./openadhd.mjs";
 
 process.env.OPENADHD_LANG = "en";
+delete process.env.REX_BLOCK;
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CLI = path.join(REPO_ROOT, "core", "openadhd.mjs");
 const ADAPTER = path.join(REPO_ROOT, "adapters", "pi", "openadhd.ts");
@@ -66,7 +67,7 @@ async function piProcess(t, d, { widgets = false } = {}) {
   const end = (session, reason = "quit") => h.session_shutdown({ reason }, ctxOf(session));
   const ran = (session, command, { isError = false, out = "ok" } = {}) =>
     h.tool_result({ toolName: "bash", input: { command }, content: [{ type: "text", text: out }], isError }, ctxOf(session));
-  return { h, prompt, start, end, ran, ctxOf, screen };
+  return { h, prompt, start, end, ran, ctxOf, screen, shown };
 }
 
 test("pi gives the same thread, pull, park and dropped-recall notes as the Claude Code hooks, with the same records", TS, async (t) => {
@@ -306,6 +307,127 @@ test("pi: the last-thread line stays on screen, and is recorded as shown only wh
   assert.match(ui.screen.widget, /last thread here/);
   ui.prompt("p-2", "ok, continue with the login fix");
   assert.equal(ui.screen.widget, undefined, "the next turn clears it");
+});
+
+test("pi: the Korean resume picker fits a 200-character title on one terminal row", TS, async (t) => {
+  const d = plainRepo();
+  const columns = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+  Object.defineProperty(process.stdout, "columns", { value: 72, configurable: true });
+  t.after(() => {
+    if (columns) Object.defineProperty(process.stdout, "columns", columns);
+    else delete process.stdout.columns;
+  });
+  const lang = process.env.OPENADHD_LANG;
+  process.env.OPENADHD_LANG = "ko";
+  t.after(() => { process.env.OPENADHD_LANG = lang; });
+  const pi = await piProcess(t, d, { widgets: true });
+  k.setNow({ cwd: d, session: "older" }, "Another thread");
+  k.setNow({ cwd: d, session: "old" }, "한".repeat(10) + "\n" + "글".repeat(190));
+  const ctx = pi.ctxOf("picker");
+  const calls = [];
+  ctx.ui.select = async (...args) => { calls.push(args); };
+  assert.equal(pi.h.session_start({ reason: "startup" }, ctx), undefined, "startup does not wait on the picker");
+  const [[header, options]] = calls;
+  const [question, gap, title, detail, , esc] = header.split("\n");
+  assert.match(question, /^이어서 할까요\? +2개 열림$/);
+  const cells = (line) => [...line].reduce((n, char) => n + (/\p{Script=Hangul}/u.test(char) ? 2 : 1), 0);
+  assert.equal(cells(question), 70, "the count is right-aligned inside Pi's padding");
+  assert.equal(gap, "");
+  assert.match(title, /^한{10} 글+…$/);
+  assert.ok(cells(title) <= 70, `title occupies ${cells(title)} cells plus padding`);
+  assert.equal(detail, `오늘 · ${path.basename(d)}`);
+  assert.equal(esc, "Esc  나중에");
+  assert.deepEqual(options.map((option) => option.split("  ·  ")[0]), ["이어서", "끝났어요", "버리기"]);
+  assert.equal(pi.screen.widget, undefined);
+});
+
+for (const [label, action] of [["Continue", null], ["Done", "done"], ["Drop", "drop"], [null, null]]) {
+  test(`pi: resume ${label ?? "Escape"} ${action ? `records ${action} for the displayed thread` : "leaves the thread open"}`, TS, async (t) => {
+    const d = plainRepo();
+    const pi = await piProcess(t, d, { widgets: true });
+    const other = k.setNow({ cwd: d, session: "other" }, "Older thread");
+    const target = k.setNow({ cwd: d, session: "old" }, "Previous thread");
+    const ctx = pi.ctxOf("picker");
+    let choose, calls = 0;
+    ctx.ui.select = (_header, options) => new Promise((resolve) => {
+      calls++;
+      choose = () => resolve(options.find((option) => option.startsWith(`${label}  ·  `)));
+    });
+    const before = eventRows(d);
+    assert.equal(pi.h.session_start({ reason: "startup" }, ctx), undefined);
+    assert.equal(calls, 1);
+    choose();
+    await new Promise(setImmediate);
+    pi.h.session_start({ reason: "startup" }, ctx);
+    assert.equal(calls, 1, "not asked again in this session");
+    assert.deepEqual(threadRows(d).filter((r) => r.op === "close").map((r) => [r.id, r.how]), action ? [[target.id, action]] : []);
+    assert.ok(k.targetThread({ cwd: d }, other.id), "the other open thread is untouched");
+    if (!label) assert.deepEqual(eventRows(d), before, "Escape records nothing");
+    assert.equal(pi.screen.widget, undefined);
+    assert.deepEqual(pi.shown, action ? ["✓ closed · Previous thread"] : []);
+  });
+}
+
+test("pi: headless, RPC and unavailable selectors keep the original startup path", TS, async (t) => {
+  const d = plainRepo();
+  const pi = await piProcess(t, d, { widgets: true });
+  k.setNow({ cwd: d, session: "old" }, "Previous thread");
+  let calls = 0;
+  const select = async () => { calls++; throw new Error("unavailable"); };
+  for (const [mode, hasUI] of [["print", false], ["json", false], ["rpc", true], ["tui", true]]) {
+    const ctx = pi.ctxOf(mode, [], hasUI);
+    ctx.mode = mode;
+    ctx.ui.select = select;
+    const before = pi.screen.set;
+    pi.h.session_start({ reason: "startup" }, ctx);
+    await new Promise(setImmediate);
+    assert.equal(pi.screen.set, before + Number(hasUI));
+    if (hasUI) assert.equal(pi.screen.widget, "open-adhd · last thread here (today): Previous thread · continue, done, or drop?");
+  }
+  assert.equal(calls, 1, "only the terminal attempted a picker");
+});
+
+test("pi: Rex success does not reopen the picker or replay the close; invalid results fall back", TS, async (t) => {
+  const d = plainRepo();
+  // Stub the installed action's CLI, not the adapter. Its answer arrives over stdout.
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "open-adhd-rex-bin-"));
+  const requestFile = path.join(bin, "request.json");
+  fs.writeFileSync(path.join(bin, "rex"), `#!/bin/sh\nprintf '%s' "$6" > "$REX_REQUEST_FILE"\nprintf '%s' "$REX_REPLY"\n`, { mode: 0o700 });
+  const pathBefore = process.env.PATH;
+  Object.assign(process.env, { PATH: `${bin}:${pathBefore}`, REX_BLOCK: "pane-test", REX_REQUEST_FILE: requestFile });
+  t.after(() => {
+    process.env.PATH = pathBefore;
+    delete process.env.REX_BLOCK;
+    delete process.env.REX_REQUEST_FILE;
+    delete process.env.REX_REPLY;
+  });
+  const pi = await piProcess(t, d, { widgets: true });
+  const title = 'Previous "thread" with $ punctuation';
+  const th = k.setNow({ cwd: d, session: "old" }, title);
+  const cases = [
+    { choice: "done", ok: true, code: 0, output: "closed" },
+    { choice: "done", ok: false, code: 1, output: "failed" },
+    { choice: "error", reason: "no_client" },
+    { choice: "continue", thread: "wrong-id" },
+    "not JSON",
+  ];
+  for (const [i, response] of cases.entries()) {
+    const expectedFallback = i > 0;
+    process.env.REX_REPLY = typeof response === "string" ? response : JSON.stringify({ thread: th.id, ...response });
+    const ctx = pi.ctxOf(`rex-${i}`);
+    let fallback = false;
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Rex picker did not finish")), 2000);
+      const finish = () => { clearTimeout(timer); resolve(); };
+      ctx.ui.select = async () => { fallback = true; finish(); };
+      ctx.ui.notify = (text) => { pi.shown.push(text); finish(); };
+      assert.equal(pi.h.session_start({ reason: "startup" }, ctx), undefined);
+    });
+    assert.equal(fallback, expectedFallback);
+    assert.deepEqual(JSON.parse(fs.readFileSync(requestFile, "utf8")), { thread: th.id, title, age: "today", project: path.basename(d), open: 1 });
+  }
+  assert.deepEqual(pi.shown, [`✓ closed · ${title}`]);
+  assert.equal(threadRows(d).filter((r) => r.op === "close").length, 0, "Pi does not repeat Rex's close");
 });
 
 test("pi: the park offer stays readable until the next turn starts", TS, async (t) => {
