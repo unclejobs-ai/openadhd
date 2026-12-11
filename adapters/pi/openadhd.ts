@@ -7,7 +7,10 @@
 // before_agent_start also adds the compass, frozen per session: Pi passes systemPrompt as a string, omp as string[].
 // Installed as a symlink; omp imports the real path. Pi loads through jiti — if the import fails there,
 // copy the core/ folder next to this file (see DESIGN.md).
-import { findRoot, isOff, compass, evaluateToolCall, recordToolResult, threadMoment, threadShown, scopeOf, updateSession } from "../../core/openadhd.mjs";
+import childProcess from "node:child_process";
+import { basename } from "node:path";
+import { closeNow, findRoot, isOff, compass, evaluateToolCall, recordToolResult, repoOf, threadMoment, threadShown, scopeOf, updateSession } from "../../core/openadhd.mjs";
+import { t } from "../../core/i18n.mjs";
 
 interface ToolCallEvent { toolName: string; input: unknown }
 interface TextContent { type: "text"; text: string }
@@ -23,7 +26,13 @@ interface SettledEvent { aborted?: boolean }
 // records, failure streaks and warning dedupe are kept per session. omp may pass no ctx: then the repo is the scope.
 interface HandlerContext {
   sessionManager?: { getSessionId?: () => string; getEntries?: () => { type?: string }[] };
-  hasUI?: boolean; ui?: { notify?: (text: string, level?: string) => void; setWidget?: (key: string, content: string[] | undefined) => void };
+  mode?: string;
+  hasUI?: boolean;
+  ui?: {
+    notify?: (text: string, level?: string) => void;
+    setWidget?: (key: string, content: string[] | undefined) => void;
+    select?: (title: string, options: string[], opts?: { signal?: AbortSignal; timeout?: number }) => Promise<string | undefined>;
+  };
 }
 const sessionOf = (ctx?: HandlerContext): string => {
   try { const id = ctx?.sessionManager?.getSessionId?.(); return typeof id === "string" ? id : ""; } catch { return ""; }
@@ -55,6 +64,44 @@ const notify = (ctx: HandlerContext | undefined, text: string): boolean => {
 const clearLine = (ctx: HandlerContext | undefined): void => {
   try { if (ctx?.hasUI) ctx.ui?.setWidget?.(WIDGET, undefined); } catch {}
 };
+type ResumeChoice = "continue" | "done" | "drop";
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const clipLine = (text: string, width: number): string => {
+  const line = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  let used = 0, visible = "";
+  for (const { segment } of graphemes.segment(line)) {
+    // The existing column helper counts CJK; budget at least two cells for emoji and astral glyphs.
+    used += Math.max(cols(segment), /[\p{Extended_Pictographic}\u{10000}-\u{10ffff}\u20e3]/u.test(segment) ? 2 : 0);
+    if (used > width) return visible.trimEnd() + "…";
+    if (used < width) visible += segment; // Reserve the last cell for the ellipsis if more text follows.
+  }
+  return line;
+};
+const resumeChoices = () => new Map<string, ResumeChoice>([
+  [`${t("resumeContinue")}  ·  ${t("resumeContinueDetail")}`, "continue"],
+  [`${t("resumeDone")}  ·  ${t("resumeDoneDetail")}`, "done"],
+  [`${t("resumeDrop")}  ·  ${t("resumeDropDetail")}`, "drop"],
+]);
+type ResumeAnswer = ResumeChoice | "later";
+interface RexResumeArgs {
+  thread: string; title: string; age: string; project: string; open: number;
+  labels: Record<ResumeAnswer | "question", string>;
+}
+// adapters/rex/CONTRACT.md: Rex only asks. Null means it failed; Later means the person dismissed it.
+async function askViaRex(block: string, args: RexResumeArgs, signal: AbortSignal): Promise<ResumeAnswer | null> {
+  try {
+    const argv = ["do", "openadhd_resume", "-b", block, "--autostart=false", "--timeout", "60s", "--json", "--args", JSON.stringify(args)];
+    const stdout = await new Promise<string>((resolve, reject) => {
+      childProcess.execFile("rex", argv, { signal, timeout: 60_000, maxBuffer: 64 * 1024 },
+        (error, output) => error ? reject(error) : resolve(output));
+    });
+    const result = JSON.parse(stdout);
+    if (result?.thread !== args.thread) return null;
+    const choice = result.choice;
+    if (choice === "continue" || choice === "done" || choice === "drop" || choice === "later") return choice;
+  } catch {}
+  return null;
+}
 const textOf = (content: unknown[]): string =>
   content.map((c) => (c && typeof c === "object" && (c as TextContent).type === "text" ? String((c as TextContent).text ?? "") : "")).join("\n").trim();
 interface HostAPI {
@@ -98,16 +145,76 @@ export default function openadhd(pi: HostAPI): void {
   // has messages counts as resumed. The last-thread line waits for the first run's message.
   const pending = new Map<string, string[]>();
   const typed = new Map<string, { text: string; extension: boolean }>();
+  const resumeAsked = new Map<string, { controller: AbortController; prompted: boolean }>();
   pi.on("session_start", (event: SessionEvent, ctx?: HandlerContext) => {
     try {
       const session = sessionOf(ctx);
+      const cwd = process.cwd();
       let source = event?.reason || "startup";
       if (source === "new") source = "clear";
       else if (source === "startup" && (ctx?.sessionManager?.getEntries?.() || []).some((e) => e?.type === "message")) source = "resume";
-      const m = threadMoment("start", { cwd: process.cwd(), session, source });
+      const m = threadMoment("start", { cwd, session, source });
       if (m.notes.length) pending.set(session, m.notes);
-      // "Shown" is recorded only when the line reached the person's UI (not in print or json mode).
-      if (notify(ctx, m.user) && m.shown) threadShown(scopeOf(process.cwd(), session), m.shown, "session-start");
+      if (!m.shown) return;
+      const scope = scopeOf(cwd, session);
+      let recorded = false;
+      const recordShown = () => {
+        if (recorded) return;
+        threadShown(scope, m.shown, "session-start");
+        recorded = true;
+      };
+      const fallback = () => { if (notify(ctx, m.user)) recordShown(); };
+      // Pi RPC has a UI protocol but no terminal picker; keep forwarding the old widget there.
+      if (!m.resume || !ctx?.hasUI || ctx.mode === "rpc" || !ctx.ui?.select) return fallback();
+      if (resumeAsked.has(session)) return;
+      const controller = new AbortController();
+      const { signal } = controller;
+      const picker = { controller, prompted: false };
+      resumeAsked.set(session, picker);
+      const ui = ctx.ui;
+      // Pi's native selector pads the heading one cell on each side and accepts multiline text.
+      const width = Math.max(1, (process.stdout.columns || 100) - 2);
+      const labels = { question: t("resumeQuestion"), continue: t("resumeContinue"), done: t("resumeDone"), drop: t("resumeDrop"), later: t("resumeLater") };
+      const { question } = labels;
+      const count = t("resumeOpen", { n: m.resume.open });
+      const title = clipLine(m.resume.title, width);
+      const project = basename(repoOf(scope));
+      const detail = clipLine(`${m.resume.age} · ${project}`, width);
+      const heading = cols(question) + cols(count) < width
+        ? question + " ".repeat(width - cols(question) - cols(count)) + count
+        : clipLine(`${question}  ${count}`, width);
+      const choices = resumeChoices();
+      // Do not await in session_start: Pi awaits its startup handlers, not just their synchronous work.
+      void (async () => {
+        const block = process.env.REX_BLOCK;
+        const rex = block ? await askViaRex(block, { thread: m.shown.id, title, age: m.resume.age, project, open: m.resume.open, labels }, signal) : null;
+        if (signal.aborted) return;
+        let action = rex;
+        if (rex) {
+          // A valid receipt (including Later) is the Rex contract's proof that it showed the picker.
+          recordShown();
+        } else {
+          if (picker.prompted || typed.has(session)) return;
+          try {
+            const answer = ui.select!(`${heading}\n\n${title}\n${detail}\n\nEsc  ${labels.later}`, [...choices.keys()], { signal, timeout: 120_000 });
+            recordShown();
+            action = choices.get((await answer) ?? "") ?? null;
+          } catch {
+            if (!signal.aborted && !picker.prompted && !typed.has(session)) fallback();
+            return;
+          }
+        }
+        if (signal.aborted || (action !== "done" && action !== "drop")) return;
+        try {
+          if (!closeNow(scope, action, "", m.shown.id)) throw new Error();
+        } catch {
+          ui.notify?.(t("resumeCloseFailed"), "warning");
+          return;
+        }
+        if (pending.get(session) === m.notes) pending.delete(session); // No longer open when the first prompt runs.
+        if (!picker.prompted) clearLine(ctx); // A newer prompt may own the widget now.
+        ui.notify?.(clipLine(t("resumeClosed", { text: title }), width), "info");
+      })().catch(() => {});
     } catch {}
     return undefined;
   });
@@ -135,6 +242,8 @@ export default function openadhd(pi: HostAPI): void {
   pi.on("session_shutdown", (event: SessionEvent, ctx?: HandlerContext) => {
     try {
       const session = sessionOf(ctx);
+      resumeAsked.get(session)?.controller.abort();
+      resumeAsked.delete(session);
       pending.delete(session);
       typed.delete(session);
       // A reload keeps the same session running.
@@ -155,6 +264,8 @@ export default function openadhd(pi: HostAPI): void {
       // A run started by a prompt (typed, RPC, or sent by an extension), not by an extension's custom message.
       const kept = typed.get(session);
       typed.delete(session);
+      const picker = resumeAsked.get(session);
+      if (picker) picker.prompted = true;
       // The line of the last moment (the park offer, the close question) stays until this turn starts.
       clearLine(ctx);
       const text = kept?.text ?? event.prompt;
