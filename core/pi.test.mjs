@@ -465,6 +465,38 @@ test("pi: Rex v2 answers use Pi's close path; failures fall back only before a p
   }
 });
 
+for (const [host, action] of [["Rex", "done"], ["Pi", "drop"]]) {
+  test(`pi: a late ${host} ${action} answer closes the old thread without clearing the new prompt's widget`, TS, async (t) => {
+    const d = plainRepo();
+    const pi = await piProcess(t, d, { widgets: true });
+    const old = k.setNow({ cwd: d, session: "old" }, "Previous thread");
+    const session = "picker";
+    const ctx = pi.ctxOf(session);
+    let answer;
+    if (host === "Rex") {
+      process.env.REX_BLOCK = "pane-test";
+      t.after(() => { delete process.env.REX_BLOCK; });
+      t.mock.method(childProcess, "execFile", (_file, _argv, _options, callback) => {
+        answer = () => callback(null, JSON.stringify({ choice: action, thread: old.id }));
+      });
+    }
+    ctx.ui.select = (_header, options) => new Promise((resolve) => {
+      answer = () => resolve(options.find((option) => option.startsWith("Drop  ·  ")));
+    });
+    pi.h.session_start({ reason: "startup" }, ctx);
+    pi.prompt(session, "Fix the login redirect loop on Safari");
+    pi.prompt(session, "should we try Storybook for the components?");
+    const widget = pi.screen.widget;
+    assert.match(widget, /park this instead/);
+
+    answer();
+    await new Promise(setImmediate);
+    assert.deepEqual(threadRows(d).filter((row) => row.op === "close").map((row) => [row.id, row.how]), [[old.id, action]]);
+    assert.deepEqual(pi.shown, ["✓ closed · Previous thread"]);
+    assert.equal(pi.screen.widget, widget);
+  });
+}
+
 test("pi: the park offer stays readable until the next turn starts", TS, async (t) => {
   const d = plainRepo();
   const pi = await piProcess(t, d, { widgets: true });

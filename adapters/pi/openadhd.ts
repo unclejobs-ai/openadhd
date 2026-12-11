@@ -87,7 +87,7 @@ interface RexResumeArgs {
   thread: string; title: string; age: string; project: string; open: number;
   labels: Record<ResumeAnswer | "question", string>;
 }
-// CONTRACT-V2.md: Rex only asks. Null means it failed; Later means the person dismissed it.
+// adapters/rex/CONTRACT.md: Rex only asks. Null means it failed; Later means the person dismissed it.
 async function askViaRex(block: string, args: RexResumeArgs, signal: AbortSignal): Promise<ResumeAnswer | null> {
   try {
     const argv = ["do", "openadhd_resume", "-b", block, "--autostart=false", "--timeout", "60s", "--json", "--args", JSON.stringify(args)];
@@ -212,7 +212,7 @@ export default function openadhd(pi: HostAPI): void {
           return;
         }
         if (pending.get(session) === m.notes) pending.delete(session); // No longer open when the first prompt runs.
-        clearLine(ctx);
+        if (!picker.prompted) clearLine(ctx); // A newer prompt may own the widget now.
         ui.notify?.(clipLine(t("resumeClosed", { text: title }), width), "info");
       })().catch(() => {});
     } catch {}

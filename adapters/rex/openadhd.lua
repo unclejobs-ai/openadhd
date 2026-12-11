@@ -2,11 +2,11 @@
 --
 -- Define the `openadhd_resume` action: show `rex.ui.pick` in the connected Rex
 -- app(s) and return the person's choice as data. The action NEVER writes: the
--- caller (pi) records done/drop itself (CONTRACT-V2, pure picker).
+-- caller (pi) records done/drop itself.
 --
 -- Install (config): copy or symlink this file to ~/.config/rex/openadhd.lua and
 -- add `require("openadhd")` to ~/.config/rex/init.lua, then `rex config reload`.
--- See README.md in this directory and CONTRACT-V2.md for the shell contract.
+-- See README.md for setup and CONTRACT.md for the caller contract.
 
 local MAX_TITLE_COLS = 60
 local PICK_TIMEOUT = 55  -- seconds; must stay below the caller's 60 s wait

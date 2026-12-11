@@ -23,7 +23,7 @@ rex do openadhd_resume --args '{"thread":"demo","title":"한 줄 제목","age":"
 ```
 
 The palette appears in your Rex app(s); the command waits and prints the choice as
-JSON. Caller contract: `…/openadhd-resume-picker-1211/CONTRACT-V2.md`.
+JSON. See the [caller contract](CONTRACT.md).
 
 ## Limits
 
