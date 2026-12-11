@@ -50,7 +50,7 @@ export const sessionOf = (payload = {}) => [payload.session_id, payload.agent_id
  */
 function threadNotes(scope, { prompt, text, subagent = false, source, attended = false, headless = false, logShown = true }) {
   const notes = [];
-  let user = "", shown = null;
+  let user = "", shown = null, resume;
   const { thread, captured } = prompt ? threadOnPrompt(scope, text, { subagent, attended: !headless }) : {};
   if (captured) {
     notes.push(t("threadSet", { text: oneLine(thread.text) }));
@@ -65,9 +65,11 @@ function threadNotes(scope, { prompt, text, subagent = false, source, attended =
     if (last) {
       const n = daysAgo(last.at);
       const v = { age: n === 0 ? t("ageToday") : n === 1 ? t("ageYesterday") : t("ageDays", { n }), text: oneLine(last.text), more: open > 1 ? t("threadMore", { n: open }) : "", id: last.id };
-      user = t("threadLastUser", { ...v, text: glanceLine(last.text) });
+      const title = glanceLine(last.text);
+      user = t("threadLastUser", { ...v, text: title });
       notes.push(t("threadLastModel", v));
-      if (logShown) threadShown(scope, last, "session-start"); else shown = last;
+      if (logShown) threadShown(scope, last, "session-start");
+      else { shown = last; resume = { title, age: v.age, open }; }
     }
   }
   // A typed request (never a brief, notification, hand-back or sub-agent prompt) naming an idea dropped in this repo.
@@ -85,7 +87,7 @@ function threadNotes(scope, { prompt, text, subagent = false, source, attended =
   }
   // The Monday line goes to the person only, with the first typed prompt of an attended session if nothing else is said (week.mjs).
   if (prompt && !subagent) { const week = mondayLine(scope, text, { attended, free: !user }); if (week) user = week; }
-  return { notes, user, captured, shown };
+  return { notes, user, captured, shown, ...(resume && { resume }) };
 }
 /**
  * A new prompt settles what the session left open: a block never re-run is "abandoned"; a pull note or dropped recall
@@ -107,7 +109,7 @@ function settleOnPrompt(scope) {
  *   "prompt": text the run started with; subagent for text no person typed (it settles, but notes and writes nothing).
  *   "stop": the session went idle; attended when a person can see and answer the close-ask (askClose).
  *   "end": the session's threads are marked ended (an unanswered close-ask is recorded so).
- * Returns { notes: lines for the model, user: a line for the person, captured, shown }. Never throws. The session-start
+ * Returns { notes, user, captured, shown }, plus resume { title, age, open } for a session-start picker. Never throws. The session-start
  * line is not logged as shown here: the host calls threadShown(scope, shown, "session-start") once the person has it.
  */
 export function threadMoment(event, { cwd = process.cwd(), session = "", text = "", source, subagent = false, attended = false } = {}) {
